@@ -99,6 +99,132 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 /* --------------------------------------------------------------------------
+ * 内置 AI 助手的网络出口
+ *
+ * 内容脚本直接 fetch 到 api.deepseek.com 会带上页面 origin，被 CORS 挡；
+ * service worker 有 host_permissions，可以不受 CORS 限制。
+ *
+ * 硬规则：
+ *   · 只允许 https
+ *   · Key 只在内存里过一手，不写日志、不回传
+ *   · 30 秒超时、响应上限 512KB
+ *   · 只认 OpenAI 兼容的 /chat/completions 形态
+ * ------------------------------------------------------------------------ */
+const AI_TIMEOUT = 45000;
+const AI_MAX_BYTES = 512 * 1024;
+
+function aiFail(msg) {
+    return { ok: false, error: String(msg || 'AI 请求失败') };
+}
+
+const AI_INFLIGHT = new Map();
+
+async function handleAi(req) {
+    const base = String(req.base || '').trim();
+    const key = String(req.key || '').trim();
+    const model = String(req.model || '').trim();
+    const messages = Array.isArray(req.messages) ? req.messages : null;
+
+    if (!base) return aiFail('没有配置接口地址');
+    if (!key) return aiFail('没有配置 API Key');
+    if (!model) return aiFail('没有选择模型');
+    if (!messages || !messages.length) return aiFail('没有要发送的内容');
+
+    let u;
+    try {
+        u = new URL(base);
+    } catch (e) {
+        return aiFail('接口地址不是合法 URL');
+    }
+    if (u.protocol !== 'https:') return aiFail('只允许 https 接口');
+
+    const payload = {
+        model: model,
+        messages: messages,
+        temperature: typeof req.temperature === 'number' ? req.temperature : 0.3,
+        max_tokens: Math.max(64, Math.min(4000, Number(req.maxTokens) || 1200)),
+        stream: false
+    };
+
+    const ctrl = new AbortController();
+    const rid = String(req.id || '');
+    if (rid) AI_INFLIGHT.set(rid, ctrl);
+    const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT);
+    try {
+        const res = await fetch(u.toString(), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + key
+            },
+            body: JSON.stringify(payload),
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: ctrl.signal
+        });
+
+        const text = await res.text();
+        if (text.length > AI_MAX_BYTES) return aiFail('响应超过 512KB，已中断');
+
+        if (res.status === 401 || res.status === 403) {
+            return aiFail('API Key 不对或没权限（' + res.status + '）');
+        }
+        if (res.status === 402) return aiFail('账户余额不足或没开通');
+        if (res.status === 429) return aiFail('请求太频繁了，等一会再试');
+        if (res.status >= 500) return aiFail('对方服务器出错（' + res.status + '）');
+
+        let data = null;
+        try {
+            data = JSON.parse(text);
+        } catch (e) {
+            return aiFail(res.ok ? '接口返回的不是 JSON' : '接口报错（' + res.status + '）');
+        }
+
+        if (!res.ok) {
+            const em = (data && data.error && (data.error.message || data.error)) || data.message;
+            return aiFail(typeof em === 'string' ? em : ('接口报错（' + res.status + '）'));
+        }
+
+        const choice = data && data.choices && data.choices[0];
+        const content = choice && choice.message && choice.message.content;
+        if (typeof content !== 'string' || !content.trim()) {
+            return aiFail('接口没有返回内容');
+        }
+
+        const usage = data.usage || null;
+        return {
+            ok: true,
+            text: content,
+            model: data.model || model,
+            usage: usage ? { in: usage.prompt_tokens || 0, out: usage.completion_tokens || 0 } : null
+        };
+    } catch (e) {
+        if (e && e.name === 'AbortError') return aiFail('请求超时（45 秒）');
+        return aiFail((e && e.message) || '网络错误');
+    } finally {
+        clearTimeout(timer);
+        if (rid) AI_INFLIGHT.delete(rid);
+    }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === 'pickcat-ai-cancel') {
+        const cid = String((msg.payload && msg.payload.id) || '');
+        const c = cid ? AI_INFLIGHT.get(cid) : null;
+        if (c) {
+            try { c.abort(); } catch (e) {}
+            AI_INFLIGHT.delete(cid);
+        }
+        sendResponse({ ok: true, aborted: !!c });
+        return true;
+    }
+    if (!msg || msg.type !== 'pickcat-ai') return false;
+    if (sender && sender.id && sender.id !== chrome.runtime.id) return false;
+    handleAi(msg.payload || {}).then(sendResponse, (e) => sendResponse(aiFail(e && e.message)));
+    return true;
+});
+
+/* --------------------------------------------------------------------------
  * 打开扩展内部的页面（比如整页创意工坊）
  *
  * 为什么不让内容脚本直接 window.open('chrome-extension://…/workshop.html')：

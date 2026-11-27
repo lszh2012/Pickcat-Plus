@@ -1,0 +1,1297 @@
+/* ============================================================
+ * PICKCAT Plus · 主题套装 / 设计稿复刻版
+ * pages.css —— 站内页面（首页 / 作品 / 论坛 / 详情 / 发布）
+ *
+ * 画板基准（1920×1080）：
+ *   内容左缘 196 · 左栏 1090 · 右栏 430（首页精选 594 出血）
+ *   卡片网格 210×210，间距 10，行距 220
+ *   首页 Banner (153,295) 1177×448 · 创作卡行 y735
+ *   论坛帖卡 1090×220 间距 10 · 作品播放器 1090×613
+ * ============================================================ */
+
+/* ============ 通用 ============ */
+html.pickcat-suite-winui .pcs-page {
+    padding-left: var(--pc-content-x);
+    padding-right: 0;
+}
+/* 套装页面内清掉浏览器默认间距，由本文件精确控制 */
+html.pickcat-suite-winui .pcs-page h1,
+html.pickcat-suite-winui .pcs-page h2,
+html.pickcat-suite-winui .pcs-page h3,
+html.pickcat-suite-winui .pcs-page h4,
+html.pickcat-suite-winui .pcs-page p {
+    margin: 0;
+}
+
+/* 分区标题（开始创作 / 点猫精选 / 我的收藏 / 板块…） */
+html.pickcat-suite-winui .pcs-seclabel {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 500;
+    color: var(--pc-text);
+}
+html.pickcat-suite-winui .pcs-secrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 28px;
+}
+html.pickcat-suite-winui .pcs-secrow .pcs-seclink {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 16px;
+    color: var(--pc-teal);
+    cursor: pointer;
+    background: none;
+    border: 0;
+    padding: 0;
+    font-family: inherit;
+}
+html.pickcat-suite-winui .pcs-secrow .pcs-seclink:hover { opacity: 0.82; }
+html.pickcat-suite-winui .pcs-secrow .pcs-seclink .pcs-ico { width: 18px; height: 18px; }
+
+/* 头像 */
+html.pickcat-suite-winui .pcs-avatar-14 { width: 14px; height: 14px; }
+html.pickcat-suite-winui .pcs-avatar-18 { width: 18px; height: 18px; }
+html.pickcat-suite-winui .pcs-avatar-20 { width: 20px; height: 20px; }
+html.pickcat-suite-winui .pcs-avatar-22 { width: 22px; height: 22px; }
+html.pickcat-suite-winui .pcs-avatar-24 { width: 24px; height: 24px; }
+html.pickcat-suite-winui .pcs-avatar-28 { width: 28px; height: 28px; }
+html.pickcat-suite-winui .pcs-avatar-30 { width: 30px; height: 30px; }
+html.pickcat-suite-winui .pcs-avatar-32 { width: 32px; height: 32px; }
+html.pickcat-suite-winui .pcs-avatar-50 { width: 50px; height: 50px; }
+html.pickcat-suite-winui .pcs-avatar-75 { width: 75px; height: 75px; }
+html.pickcat-suite-winui .pcs-avatar { border-radius: 50%; object-fit: cover; display: block; background: #f0f4f6; }
+
+/* 排序 tab（推荐 / 最新发布） */
+html.pickcat-suite-winui .pcs-tabs { display: inline-flex; align-items: center; gap: 34px; }
+html.pickcat-suite-winui .pcs-tab {
+    border: 0;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    font-size: 20px;
+    color: var(--pc-text2);
+    cursor: pointer;
+}
+html.pickcat-suite-winui .pcs-tab:hover { color: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-tab.is-active { color: var(--pc-teal); font-weight: 500; }
+
+/* 话题标签 #xxx */
+html.pickcat-suite-winui .pcs-tag {
+    display: inline-flex;
+    align-items: center;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--pc-teal);
+    margin-right: 12px;
+}
+html.pickcat-suite-winui .pcs-tag:hover { text-decoration: underline; }
+
+/* 统计图标组（👁 190k 👍 19k） */
+html.pickcat-suite-winui .pcs-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    line-height: 20px;
+    color: #fff;
+}
+html.pickcat-suite-winui .pcs-stat .pcs-ico { width: 16px; height: 16px; stroke-width: 1.9; }
+
+/* ============ 作品卡（210 网格，首页精选 / 我的收藏 / 更多推荐共用） ============ */
+html.pickcat-suite-winui .pcs-work {
+    position: relative;
+    display: block;
+    width: 210px;
+    cursor: pointer;
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-cover {
+    position: relative;
+    display: block;
+    width: 210px;
+    height: 170px;
+    overflow: hidden;
+    background: #dfe8ee;
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0) 34%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.46) 100%);
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-stats {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    display: flex;
+    gap: 12px;
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-avatars {
+    position: absolute;
+    left: 10px;
+    bottom: 34px;
+    display: flex;
+    align-items: center;
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-avatars img {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1.5px solid #fff;
+    object-fit: cover;
+    background: #dfe8ee;
+}
+html.pickcat-suite-winui .pcs-work .pcs-work-avatars img + img { margin-left: -7px; }
+html.pickcat-suite-winui .pcs-work-title {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 9px;
+    color: #fff;
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-work-desc {
+    display: block;
+    margin-top: 6px;
+    font-size: 15px;
+    line-height: 21px;
+    color: var(--pc-text3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-work:hover .pcs-work-img { filter: brightness(1.04); }
+
+/* 大卡（推荐位 430×430） */
+html.pickcat-suite-winui .pcs-work.is-big { width: 430px; }
+html.pickcat-suite-winui .pcs-work.is-big .pcs-work-cover { width: 430px; height: 430px; }
+html.pickcat-suite-winui .pcs-work.is-big .pcs-work-title {
+    font-size: 18px;
+    line-height: 25px;
+    bottom: 14px;
+    left: 16px;
+    right: 16px;
+}
+html.pickcat-suite-winui .pcs-work.is-big .pcs-work-avatars { left: 16px; bottom: 44px; }
+
+/* ============ 首页 ============ */
+html.pickcat-suite-winui .pcs-page[data-suite-page="home"] { padding-top: 242px; }
+
+html.pickcat-suite-winui .pcs-home {
+    display: grid;
+    grid-template-columns: 1090px 650px;
+    column-gap: 40px;
+    align-items: start;
+}
+
+/* Banner 槽：1177×448，左缘 -43 出到内容外（原稿如此） */
+html.pickcat-suite-winui .pcs-hero {
+    position: relative;
+    width: 1177px;
+    height: 448px;
+    margin-left: -43px;
+    margin-top: 25px;   /* 242 + 标签行(28) + 25 = y295 */
+    background: transparent;
+}
+html.pickcat-suite-winui .pcs-hero-slide {
+    position: absolute;
+    inset: 0;
+    display: block;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+html.pickcat-suite-winui .pcs-hero-slide.is-active { opacity: 1; }
+html.pickcat-suite-winui .pcs-hero-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+html.pickcat-suite-winui .pcs-hero-dots {
+    position: absolute;
+    left: 43px;
+    bottom: 18px;
+    display: flex;
+    gap: 8px;
+    z-index: 2;
+}
+html.pickcat-suite-winui .pcs-hero-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 0;
+    padding: 0;
+    background: rgba(255, 255, 255, 0.55);
+    cursor: pointer;
+}
+html.pickcat-suite-winui .pcs-hero-dot.is-active { background: #fff; }
+
+/* 创作入口行：整行原稿素材 + 五个热区 */
+html.pickcat-suite-winui .pcs-create-row {
+    position: relative;
+    width: 1090px;
+    height: 210px;
+    margin-top: 0;
+}
+html.pickcat-suite-winui .pcs-create-row > img {
+    width: 1090px;
+    height: 210px;
+    display: block;
+}
+html.pickcat-suite-winui .pcs-create-row a {
+    position: absolute;
+    top: 0;
+    height: 210px;
+    width: 210px;
+    display: block;
+}
+html.pickcat-suite-winui .pcs-create-row a:nth-of-type(1) { left: 0; }
+html.pickcat-suite-winui .pcs-create-row a:nth-of-type(2) { left: 220px; }
+html.pickcat-suite-winui .pcs-create-row a:nth-of-type(3) { left: 440px; }
+html.pickcat-suite-winui .pcs-create-row a:nth-of-type(4) { left: 660px; }
+html.pickcat-suite-winui .pcs-create-row a:nth-of-type(5) { left: 880px; }
+
+/* 右栏：点猫精选 */
+html.pickcat-suite-winui .pcs-featured { position: relative; }
+html.pickcat-suite-winui .pcs-featured .pcs-secrow { margin-bottom: 25px; }
+html.pickcat-suite-winui .pcs-featured-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 210px);
+    column-gap: 10px;
+    row-gap: 23px;
+}
+
+/* 悬浮预览卡（frame 0 右下 350×393） */
+html.pickcat-suite-winui .pcs-preview {
+    position: absolute;
+    left: -70px;
+    top: 338px;
+    width: 350px;
+    height: 393px;
+    background: #fff;
+    box-shadow: 0 12px 34px rgba(38, 74, 92, 0.16), 0 3px 10px rgba(38, 74, 92, 0.10);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+html.pickcat-suite-winui .pcs-preview-cover {
+    position: relative;
+    height: 270px;
+    flex: 0 0 auto;
+    overflow: hidden;
+    background: #dfe8ee;
+}
+html.pickcat-suite-winui .pcs-preview-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+html.pickcat-suite-winui .pcs-preview-pill {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    padding: 6px 12px;
+    background: rgba(45, 125, 154, 0.92);
+    color: #fff;
+    font-size: 14px;
+    line-height: 18px;
+    border-radius: 3px;
+    max-width: 240px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-preview-hint {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    color: #fff;
+    font-size: 14px;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.45);
+}
+html.pickcat-suite-winui .pcs-preview-info {
+    flex: 1;
+    padding: 10px 14px 0;
+    min-height: 0;
+}
+html.pickcat-suite-winui .pcs-preview-user {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+html.pickcat-suite-winui .pcs-preview-user img {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #f0f4f6;
+}
+html.pickcat-suite-winui .pcs-preview-user .pcs-preview-name {
+    font-size: 15px;
+    color: var(--pc-text2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-preview-user .pcs-preview-stats {
+    margin-left: auto;
+    display: flex;
+    gap: 12px;
+}
+html.pickcat-suite-winui .pcs-preview-user .pcs-stat { color: var(--pc-text2); }
+html.pickcat-suite-winui .pcs-preview-title {
+    margin-top: 8px;
+    font-size: 20px;
+    line-height: 27px;
+    font-weight: 600;
+    color: var(--pc-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-preview-desc {
+    margin-top: 4px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--pc-text3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-preview-foot {
+    flex: 0 0 auto;
+    height: 35px;
+    background: var(--pc-teal);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font-size: 13px;
+    line-height: 18px;
+}
+html.pickcat-suite-winui .pcs-preview-foot .pcs-preview-star { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ============ 作品页 ============ */
+html.pickcat-suite-winui .pcs-page[data-suite-page="works"] { padding-top: 242px; }
+
+html.pickcat-suite-winui .pcs-works { display: block; }
+html.pickcat-suite-winui .pcs-works-top {
+    display: grid;
+    grid-template-columns: 870px 650px;
+    column-gap: 40px;
+    align-items: start;
+}
+html.pickcat-suite-winui .pcs-works .pcs-secrow { margin-bottom: 25px; }
+html.pickcat-suite-winui .pcs-fav-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 210px);
+    column-gap: 10px;
+    row-gap: 5px;
+}
+
+/* 更多 卡片 */
+html.pickcat-suite-winui .pcs-more-tile {
+    position: relative;
+    width: 210px;
+    height: 214px;
+    background: #fff;
+    display: block;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-more-tile span {
+    position: absolute;
+    top: 15px;
+    left: 20px;
+    font-size: 22px;
+    line-height: 28px;
+    color: var(--pc-teal);
+    font-weight: 500;
+}
+html.pickcat-suite-winui .pcs-more-tile .pcs-ico {
+    position: absolute;
+    right: 0;
+    bottom: 14px;
+    width: 90px;
+    height: 90px;
+    stroke-width: 1.1;
+    color: var(--pc-teal);
+    transition: transform 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-more-tile:hover .pcs-ico { transform: translateX(3px); }
+
+/* 推荐位（430 大卡 + 右侧两张 210） */
+html.pickcat-suite-winui .pcs-reco {
+    display: grid;
+    grid-template-columns: 430px 210px;
+    column-gap: 10px;
+    row-gap: 5px;
+}
+html.pickcat-suite-winui .pcs-reco .pcs-work.is-big { grid-row: span 2; }
+
+/* 作品分类卡 */
+html.pickcat-suite-winui .pcs-cat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 210px);
+    column-gap: 10px;
+    row-gap: 8px;
+}
+html.pickcat-suite-winui .pcs-cat-card {
+    position: relative;
+    width: 210px;
+    height: 209px;
+    background: #fff;
+    display: block;
+    cursor: pointer;
+    padding: 2px 16px 0;
+    box-sizing: border-box;
+    transition: box-shadow 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-cat-card:hover { box-shadow: 0 6px 18px rgba(38, 74, 92, 0.12); }
+html.pickcat-suite-winui .pcs-cat-card .pcs-cat-name {
+    font-size: 22px;
+    line-height: 30px;
+    color: var(--pc-blue);
+    font-weight: 500;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+html.pickcat-suite-winui .pcs-cat-card .pcs-ico {
+    position: absolute;
+    right: 12px;
+    bottom: 6px;
+    width: 90px;
+    height: 90px;
+    stroke-width: 1.1;
+    color: var(--pc-teal);
+}
+
+/* 下半区（作品分类 + 创作活动推荐） */
+html.pickcat-suite-winui .pcs-works-bottom {
+    display: grid;
+    grid-template-columns: 870px 650px;
+    column-gap: 40px;
+    align-items: start;
+    margin-top: 61px;
+}
+html.pickcat-suite-winui .pcs-works-bottom .pcs-secrow { margin-bottom: 38px; }
+
+/* 作品页：收藏/推荐/活动小卡为「封面图 + 白色描述区」连体卡（frame 卡高 214） */
+html.pickcat-suite-winui .pcs-works .pcs-work { background: #fff; }
+html.pickcat-suite-winui .pcs-works .pcs-work .pcs-work-cover { height: 177px; }
+html.pickcat-suite-winui .pcs-works .pcs-work-desc {
+    margin: 0;
+    padding: 10px 14px 6px;
+    box-sizing: border-box;
+}
+
+html.pickcat-suite-winui .pcs-player:hover .pcs-player-play {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* ============ 论坛 ============ */
+html.pickcat-suite-winui .pcs-page[data-suite-page="forum"] { padding-top: 237px; }
+
+html.pickcat-suite-winui .pcs-forum {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1090px 430px;
+    column-gap: 40px;
+    align-items: start;
+}
+
+/* 分类页返回箭头（标题在顶栏 overlay 里，箭头挂在列表上方） */
+html.pickcat-suite-winui .pcs-forum-back {
+    position: absolute;
+    left: -50px;
+    top: -104px;
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--pc-text);
+    cursor: pointer;
+    padding: 0;
+}
+html.pickcat-suite-winui .pcs-forum-back .pcs-ico { width: 26px; height: 26px; stroke-width: 2.1; }
+html.pickcat-suite-winui .pcs-forum-back:hover { color: var(--pc-teal); }
+
+/* 帖子列表头：面包屑 + 排序 */
+html.pickcat-suite-winui .pcs-forum-listhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 28px;
+    margin-bottom: 30px;
+}
+html.pickcat-suite-winui .pcs-forum-crumbs {
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    color: var(--pc-teal);
+    gap: 10px;
+}
+html.pickcat-suite-winui .pcs-forum-crumbs .pcs-crumbs-label { color: var(--pc-text2); }
+
+/* 帖子卡 1090×220 */
+html.pickcat-suite-winui .pcs-topic {
+    display: block;
+    width: 1090px;
+    min-height: 220px;
+    background: #fff;
+    margin-bottom: 10px;
+    height: 220px;
+    padding: 30px 28px 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    cursor: pointer;
+    transition: box-shadow 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-topic:hover { box-shadow: 0 8px 22px rgba(38, 74, 92, 0.10); }
+html.pickcat-suite-winui .pcs-topic-head {
+    display: flex;
+    align-items: center;
+    gap: 0;
+}
+html.pickcat-suite-winui .pcs-topic-pin {
+    width: 32px;
+    height: 32px;
+    margin-right: -3px;
+    color: var(--pc-teal);
+    flex: 0 0 auto;
+}
+html.pickcat-suite-winui .pcs-topic-pin .pcs-ico { transform: rotate(-38deg); stroke-width: 2; }
+html.pickcat-suite-winui .pcs-topic-title {
+    font-size: 22px;
+    line-height: 30px;
+    font-weight: 600;
+    color: var(--pc-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.pickcat-suite-winui .pcs-topic-tags { margin-top: 12px; }
+html.pickcat-suite-winui .pcs-topic-excerpt {
+    margin-top: 2px;
+    font-size: 16px;
+    line-height: 30px;
+    color: var(--pc-text2);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+html.pickcat-suite-winui .pcs-topic-foot {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-topic-foot .pcs-topic-date { color: var(--pc-text3); }
+html.pickcat-suite-winui .pcs-topic-stats {
+    margin-left: auto;
+    display: flex;
+    gap: 24px;
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-topic-stats > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+html.pickcat-suite-winui .pcs-topic-stats .pcs-ico { width: 20px; height: 20px; stroke-width: 1.8; }
+
+/* 右栏：分享你的想法 + 板块 */
+html.pickcat-suite-winui .pcs-compose {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 430px;
+    height: 100px;
+    border: 1.5px solid var(--pc-teal);
+    background: transparent;
+    padding: 0 24px;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-compose:hover { background: rgba(45, 125, 154, 0.06); }
+html.pickcat-suite-winui .pcs-compose .pcs-compose-icon { color: var(--pc-teal); display: flex; }
+html.pickcat-suite-winui .pcs-compose .pcs-compose-icon .pcs-ico { width: 24px; height: 24px; stroke-width: 2; }
+html.pickcat-suite-winui .pcs-compose-text {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex: 1;
+    margin-left: 12px;
+}
+html.pickcat-suite-winui .pcs-compose-text strong {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--pc-teal);
+}
+html.pickcat-suite-winui .pcs-compose-text small {
+    font-size: 14px;
+    color: var(--pc-teal);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+html.pickcat-suite-winui .pcs-compose-text small .pcs-ico { width: 13px; height: 13px; }
+
+/* 分区标题（板块 / 更多推荐…）。挂在 h3 上，需高于顶部 margin reset 的特异性 */
+html.pickcat-suite-winui .pcs-page .pcs-side-title {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 500;
+    color: var(--pc-text);
+    margin: 42px 0 22px;
+}
+html.pickcat-suite-winui .pcs-boards {
+    display: grid;
+    grid-template-columns: repeat(2, 210px);
+    column-gap: 10px;
+    row-gap: 10px;
+}
+html.pickcat-suite-winui .pcs-board {
+    position: relative;
+    width: 210px;
+    height: 210px;
+    background: #fff;
+    display: block;
+    padding: 18px 18px 0;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-board:hover { box-shadow: 0 6px 18px rgba(38, 74, 92, 0.12); }
+html.pickcat-suite-winui .pcs-board .pcs-board-title {
+    display: block;
+    margin-top: -5px;
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 500;
+    color: var(--pc-text);
+}
+html.pickcat-suite-winui .pcs-board .pcs-board-desc {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--pc-text3);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+html.pickcat-suite-winui .pcs-board .pcs-board-icon {
+    position: absolute;
+    right: 20px;
+    bottom: 20px;
+    color: var(--pc-teal);
+}
+html.pickcat-suite-winui .pcs-board .pcs-board-icon .pcs-ico { width: 52px; height: 52px; stroke-width: 1.6; }
+/* 选中态（分类页筛选，frame 4） */
+html.pickcat-suite-winui .pcs-board.is-selected { background: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-board.is-selected .pcs-board-title { color: #fff; }
+html.pickcat-suite-winui .pcs-board.is-selected .pcs-board-desc { color: rgba(255, 255, 255, 0.75); }
+html.pickcat-suite-winui .pcs-board.is-selected .pcs-board-icon { color: #fff; }
+html.pickcat-suite-winui .pcs-board.is-selected:hover { box-shadow: none; }
+
+/* ============ 作品详情 ============ */
+html.pickcat-suite-winui .pcs-page[data-suite-page="work"] { padding-top: 130px; }
+
+html.pickcat-suite-winui .pcs-workd { display: block; }
+html.pickcat-suite-winui .pcs-workd-head {
+    position: relative;
+    height: 44px;
+    margin-bottom: 51px;
+}
+html.pickcat-suite-winui .pcs-workd-back {
+    position: absolute;
+    left: -62px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--pc-text);
+    cursor: pointer;
+    padding: 0;
+}
+html.pickcat-suite-winui .pcs-workd-back .pcs-ico { width: 26px; height: 26px; stroke-width: 2.1; }
+html.pickcat-suite-winui .pcs-workd-back:hover { color: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-workd-head h1 {
+    display: none;
+    font-size: 34px;
+    line-height: 44px;
+    font-weight: 600;
+    color: var(--pc-text);
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+html.pickcat-suite-winui .pcs-workd-grid {
+    display: grid;
+    grid-template-columns: 1090px 430px;
+    column-gap: 40px;
+    align-items: start;
+}
+
+/* 播放器 1090×613 */
+html.pickcat-suite-winui .pcs-player {
+    position: relative;
+    width: 1090px;
+    height: 613px;
+    background: #fff;
+    overflow: hidden;
+}
+html.pickcat-suite-winui .pcs-player-cover {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+html.pickcat-suite-winui .pcs-player-play {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 22px 34px;
+    border: 0;
+    border-radius: 6px;
+    background: rgba(27, 27, 27, 0.55);
+    color: #fff;
+    font-size: 15px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+html.pickcat-suite-winui .pcs-player-play:hover { background: rgba(27, 27, 27, 0.72); }
+html.pickcat-suite-winui .pcs-player-play .pcs-ico { width: 34px; height: 34px; }
+html.pickcat-suite-winui .pcs-player-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #fff;
+}
+
+/* 操作条 1090×70 */
+html.pickcat-suite-winui .pcs-action-bar {
+    width: 1090px;
+    height: 70px;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    padding: 0 26px;
+    gap: 30px;
+}
+html.pickcat-suite-winui .pcs-action-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    font-size: 15px;
+    color: var(--pc-text);
+    cursor: pointer;
+}
+html.pickcat-suite-winui .pcs-action-item .pcs-ico { width: 20px; height: 20px; stroke-width: 1.9; }
+html.pickcat-suite-winui .pcs-action-item.is-accent .pcs-ico { color: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-action-item:hover { color: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-action-spacer { flex: 1; }
+html.pickcat-suite-winui .pcs-action-btn {
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--pc-teal);
+    cursor: pointer;
+    padding: 0;
+}
+html.pickcat-suite-winui .pcs-action-btn .pcs-ico { width: 22px; height: 22px; stroke-width: 1.9; }
+html.pickcat-suite-winui .pcs-action-btn:hover { color: var(--pc-blue); }
+
+/* 作者信息卡 430×613 */
+html.pickcat-suite-winui .pcs-info-card {
+    position: relative;
+    width: 430px;
+    height: 613px;
+    background: #fff;
+    padding: 34px 40px 50px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+html.pickcat-suite-winui .pcs-info-user {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+html.pickcat-suite-winui .pcs-info-user img {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #f0f4f6;
+}
+html.pickcat-suite-winui .pcs-info-user .pcs-info-name {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--pc-text);
+}
+html.pickcat-suite-winui .pcs-info-block { margin-top: 48px; min-height: 0; }
+html.pickcat-suite-winui .pcs-info-block + .pcs-info-block { margin-top: 10px; }
+html.pickcat-suite-winui .pcs-info-block h3 {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 600;
+    color: var(--pc-text);
+    margin: 0 0 16px;
+}
+html.pickcat-suite-winui .pcs-info-block p {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--pc-text2);
+    white-space: pre-line;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 6;
+    -webkit-box-orient: vertical;
+}
+html.pickcat-suite-winui .pcs-info-foot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 50px;
+    background: var(--pc-teal);
+    color: #fff;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 20px;
+}
+
+/* 更多推荐 */
+html.pickcat-suite-winui .pcs-related { margin-top: 51px; }
+html.pickcat-suite-winui .pcs-related .pcs-side-title { margin: 0 0 25px; }
+html.pickcat-suite-winui .pcs-related-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 210px);
+    column-gap: 10px;
+    row-gap: 23px;
+}
+
+/* 评论区 */
+html.pickcat-suite-winui .pcs-comments-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 52px 0 20px;
+}
+html.pickcat-suite-winui .pcs-comments-head h2 {
+    font-size: 22px;
+    line-height: 30px;
+    font-weight: 600;
+    color: var(--pc-text);
+    margin: 0;
+}
+html.pickcat-suite-winui .pcs-comments-head h2 span {
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--pc-text3);
+    margin-left: 6px;
+}
+
+/* 评论输入行 1090×70 */
+html.pickcat-suite-winui .pcs-comment-form {
+    position: relative;
+    width: 1090px;
+    height: 70px;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    box-sizing: border-box;
+    margin-bottom: 10px;
+}
+html.pickcat-suite-winui .pcs-comment-form textarea {
+    flex: 1;
+    height: 40px;
+    border: 0 !important;
+    background: transparent !important;
+    outline: none !important;
+    resize: none;
+    font-size: 16px;
+    font-family: inherit;
+    color: var(--pc-text);
+    padding: 0 !important;
+    line-height: 40px;
+}
+html.pickcat-suite-winui .pcs-comment-form textarea::placeholder { color: var(--pc-text3); }
+html.pickcat-suite-winui .pcs-comment-form .pcs-form-icons {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    color: var(--pc-text3);
+}
+html.pickcat-suite-winui .pcs-comment-form .pcs-form-icons .pcs-ico { width: 20px; height: 20px; stroke-width: 1.8; }
+html.pickcat-suite-winui .pcs-comment-form .pcs-form-icons .is-send { color: var(--pc-teal); cursor: pointer; }
+html.pickcat-suite-winui .pcs-comment-form-bar { display: none; }
+
+/* 评论卡 1090×220（内容自适应，最小 220） */
+html.pickcat-suite-winui .pcs-comment {
+    position: relative;
+    width: 1090px;
+    min-height: 220px;
+    background: #fff;
+    margin-bottom: 10px;
+    padding: 30px 30px 26px 29px;
+    box-sizing: border-box;
+}
+html.pickcat-suite-winui .pcs-comment > .pcs-avatar { position: absolute; left: 29px; top: 30px; }
+html.pickcat-suite-winui .pcs-comment-main { margin-left: 79px; }
+html.pickcat-suite-winui .pcs-comment-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-comment-author { color: var(--pc-text2); }
+html.pickcat-suite-winui .pcs-reply-to { color: var(--pc-text2); }
+html.pickcat-suite-winui .pcs-meta-dot {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--pc-text3);
+    display: inline-block;
+    margin: 0 4px;
+}
+html.pickcat-suite-winui .pcs-comment-text {
+    margin: 12px 0 0;
+    font-size: 16px;
+    line-height: 26px;
+    color: var(--pc-text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+html.pickcat-suite-winui .pcs-comment-actions {
+    margin-top: 20px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-size: 14px;
+    color: var(--pc-text3);
+}
+html.pickcat-suite-winui .pcs-comment-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 0;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--pc-text2);
+    cursor: pointer;
+}
+html.pickcat-suite-winui .pcs-comment-btn .pcs-ico { width: 17px; height: 17px; stroke-width: 1.8; }
+html.pickcat-suite-winui .pcs-comment-btn:hover { color: var(--pc-teal); }
+/* 嵌套回复：缩进 29px（frame 9） */
+html.pickcat-suite-winui .pcs-comment.is-reply {
+    width: auto;
+    margin-left: 29px;
+    padding-left: 29px;
+}
+html.pickcat-suite-winui .pcs-comment.is-reply > .pcs-avatar { left: 29px; }
+html.pickcat-suite-winui .pcs-comment.is-reply .pcs-comment-main { margin-left: 79px; }
+
+/* ============ 帖子详情（无独立画板，沿用同一设计语言） ============ */
+html.pickcat-suite-winui .pcs-page[data-suite-page="post"] { padding-top: 130px; }
+html.pickcat-suite-winui .pcs-postd { display: block; }
+html.pickcat-suite-winui .pcs-postd-head {
+    position: relative;
+    margin-bottom: 40px;
+}
+html.pickcat-suite-winui .pcs-postd-title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+html.pickcat-suite-winui .pcs-postd-title-row h1 {
+    font-size: 34px;
+    line-height: 44px;
+    font-weight: 600;
+    color: var(--pc-text);
+    margin: 0;
+}
+html.pickcat-suite-winui .pcs-postd-pin {
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    background: var(--pc-teal);
+    color: #fff;
+    font-size: 12px;
+    border-radius: 3px;
+}
+html.pickcat-suite-winui .pcs-postd-meta {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-postd-meta .pcs-inline-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-postd-grid {
+    display: grid;
+    grid-template-columns: 1090px 430px;
+    column-gap: 40px;
+    align-items: start;
+}
+html.pickcat-suite-winui .pcs-post-card {
+    background: #fff;
+    padding: 34px 40px;
+    margin-bottom: 10px;
+}
+html.pickcat-suite-winui .pcs-post-body {
+    font-size: 15px;
+    line-height: 25px;
+    color: var(--pc-text);
+    word-break: break-word;
+}
+html.pickcat-suite-winui .pcs-post-body p { margin: 0 0 14px; }
+html.pickcat-suite-winui .pcs-post-body h1,
+html.pickcat-suite-winui .pcs-post-body h2,
+html.pickcat-suite-winui .pcs-post-body h3 { margin: 22px 0 12px; line-height: 1.4; }
+html.pickcat-suite-winui .pcs-post-body h1 { font-size: 22px; }
+html.pickcat-suite-winui .pcs-post-body h2 { font-size: 19px; }
+html.pickcat-suite-winui .pcs-post-body h3 { font-size: 17px; }
+html.pickcat-suite-winui .pcs-post-body img { max-width: 100%; height: auto; max-height: 440px; border-radius: 2px; }
+html.pickcat-suite-winui .pcs-post-body a { color: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-post-body code {
+    background: #f4f7f9;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 13px;
+}
+html.pickcat-suite-winui .pcs-post-body pre {
+    background: #f4f7f9;
+    padding: 16px 18px;
+    border-radius: 4px;
+    overflow: auto;
+    font-size: 13px;
+    line-height: 20px;
+}
+html.pickcat-suite-winui .pcs-post-body pre code { background: none; padding: 0; }
+html.pickcat-suite-winui .pcs-post-body blockquote {
+    margin: 14px 0;
+    padding: 4px 0 4px 14px;
+    border-left: 3px solid var(--pc-teal);
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-post-footer {
+    margin-top: 24px;
+    padding-top: 18px;
+    border-top: 1px solid var(--pc-border);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+html.pickcat-suite-winui .pcs-post-like {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--pc-teal);
+    background: none;
+    border-radius: 4px;
+    height: 36px;
+    padding: 0 16px;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--pc-teal);
+    cursor: pointer;
+}
+html.pickcat-suite-winui .pcs-post-like:hover { background: rgba(45, 125, 154, 0.08); }
+html.pickcat-suite-winui .pcs-post-footer-note { font-size: 12px; color: var(--pc-text3); }
+html.pickcat-suite-winui .pcs-reply {
+    position: relative;
+    width: 1090px;
+    min-height: 160px;
+    background: #fff;
+    margin-bottom: 10px;
+    padding: 28px 30px 24px 29px;
+    box-sizing: border-box;
+}
+html.pickcat-suite-winui .pcs-reply > .pcs-avatar { position: absolute; left: 29px; top: 28px; }
+html.pickcat-suite-winui .pcs-reply-main { margin-left: 62px; }
+html.pickcat-suite-winui .pcs-reply-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--pc-text3);
+    flex-wrap: wrap;
+}
+html.pickcat-suite-winui .pcs-reply-author { font-size: 14px; color: var(--pc-text2); font-weight: 500; }
+html.pickcat-suite-winui .pcs-badge {
+    height: 20px;
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    background: rgba(45, 125, 154, 0.1);
+    color: var(--pc-teal);
+    font-size: 11px;
+    border-radius: 3px;
+}
+html.pickcat-suite-winui .pcs-reply-floor { color: var(--pc-text3); }
+html.pickcat-suite-winui .pcs-reply-body { margin-top: 10px; font-size: 14px; line-height: 22px; }
+html.pickcat-suite-winui .pcs-reply-body p { margin: 0 0 10px; }
+html.pickcat-suite-winui .pcs-reply-actions { margin-top: 14px; display: flex; gap: 22px; }
+html.pickcat-suite-winui .pcs-reply-children { margin-top: 10px; }
+html.pickcat-suite-winui .pcs-reply-children .pcs-reply {
+    width: auto;
+    margin-left: 29px;
+    margin-bottom: 10px;
+    padding-left: 29px;
+    min-height: 0;
+}
+html.pickcat-suite-winui .pcs-reply-children .pcs-reply > .pcs-avatar { top: 24px; }
+html.pickcat-suite-winui .pcs-post-side { display: flex; flex-direction: column; gap: 10px; }
+html.pickcat-suite-winui .pcs-post-toc-card,
+html.pickcat-suite-winui .pcs-post-tags-card {
+    background: #fff;
+    padding: 24px 26px;
+}
+html.pickcat-suite-winui .pcs-post-toc-card h3,
+html.pickcat-suite-winui .pcs-post-tags-card h3 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--pc-text);
+    margin: 0 0 12px;
+}
+html.pickcat-suite-winui .pcs-post-toc { display: flex; flex-direction: column; gap: 8px; }
+html.pickcat-suite-winui .pcs-toc-item {
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--pc-text2);
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+html.pickcat-suite-winui .pcs-toc-item:hover { color: var(--pc-teal); }
+html.pickcat-suite-winui .pcs-toc-item.is-level-2 { padding-left: 14px; }
+html.pickcat-suite-winui .pcs-toc-item.is-level-3 { padding-left: 28px; }
+html.pickcat-suite-winui .pcs-toc-item.is-level-4 { padding-left: 42px; }
+html.pickcat-suite-winui .pcs-toc-empty { font-size: 13px; color: var(--pc-text3); }
+html.pickcat-suite-winui .pcs-post-side-links { padding: 4px 2px; }
+html.pickcat-suite-winui .pcs-post-side-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--pc-text2);
+}
+html.pickcat-suite-winui .pcs-post-side-links a:hover { color: var(--pc-teal); }
+
+/* ============ 发布页（原生表单，属性模式，frame 5/6） ============ */
+html.pickcat-suite-winui main[data-pickcat-suite-editor] { padding-bottom: 80px; }
+html.pickcat-suite-winui main[data-pickcat-suite-editor] form,
+html.pickcat-suite-winui main[data-pickcat-suite-editor] .pcr-root,
+html.pickcat-suite-winui main[data-pickcat-suite-editor] textarea {
+    font-family: inherit;
+}
+/* 输入件统一为设计稿的方形白底 */
+html.pickcat-suite-winui main[data-pickcat-suite-editor] input[type="text"],
+html.pickcat-suite-winui main[data-pickcat-suite-editor] textarea,
+html.pickcat-suite-winui main[data-pickcat-suite-editor] select {
+    background: #fff !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    color: var(--pc-text) !important;
+    font-family: inherit !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+html.pickcat-suite-winui main[data-pickcat-suite-editor] input[type="checkbox"] { accent-color: var(--pc-teal); }
+html.pickcat-suite-winui main[data-pickcat-suite-editor] input[type="radio"] { accent-color: var(--pc-teal); }
+html.pickcat-suite-winui main[data-pickcat-suite-editor] button {
+    font-family: inherit;
+}
+/* 隐藏 rail（发布页为专注模式） */
+html.pickcat-suite-winui:has(main[data-pickcat-suite-editor]) .pcs-rail { display: none; }
+html.pickcat-suite-winui:has(main[data-pickcat-suite-editor]) .v3-scroll-content { padding-left: 0 !important; }
+
+/* 发布页左上角返回箭头（frame 5/6：位于 rail 区域） */
+html.pickcat-suite-winui .pcs-editor-back {
+    position: fixed;
+    left: 28px;
+    top: 138px;
+    width: 40px;
+    height: 40px;
+    z-index: 960;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--pc-text);
+    cursor: pointer;
+    padding: 0;
+}
+html.pickcat-suite-winui .pcs-editor-back:hover { color: var(--pc-teal); }

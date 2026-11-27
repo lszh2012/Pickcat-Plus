@@ -167,6 +167,58 @@ html.pickcat-theme-mint article {
 - 装饰层是 `position:fixed` + `pointer-events:none`，不挡点击；
 - 想加新的装饰件（雪花、樱花、点赞粒子……）就提 Issue 说清楚画什么，实现一次之后所有主题都能用。
 
+### 2.6.3 整站自定义（用户级设置，非清单字段）
+
+存储键：`pickcatSiteTheme`（对象，或 `null` 表示关闭）。
+
+```json
+{
+  "colors": { "primary": "", "bg": "", "shell": "", "card": "", "text": "", "muted": "", "border": "", "radius": "" },
+  "header": { "hide": false, "height": "", "bg": "", "text": "" },
+  "footer": { "hide": false, "bg": "", "text": "", "padding": "" },
+  "aside":  { "hide": false, "width": "" },
+  "main":   { "width": "" },
+  "card":   { "shadow": "" },
+  "css": ""
+}
+```
+
+- 生成一张 `<style id="pickcat-site-theme-style">` 挂在 `<head>` 末尾，只改 CSS，不动 DOM。
+- `colors.*` 映射到站点的 `--ui-primary` / `--ui-bg` / `--ui-bg-shell` / `--ui-card-translucent` / `--ui-text` / `--ui-text-muted` / `--ui-border` / `--ui-radius`。
+- `colors.radius` 在面板里是 **0–32px 滑动条**（存成 `"12px"` 这样的字符串）；点旁边的「跟随站点」按钮会把该字段清成 `""`，交还给站点自己的 `--ui-radius`。读取旧值时会用 `siteThemeRadiusPx()` 把 `0.5rem` / `12px` 换算成滑块位置（`rem/em` 按 16px 计，无单位按 px）。
+- `card.shadow` 只有 `none` / `soft` / `mid` / `strong` 四个值，作用在 `html body article`。
+- `css` 会先过消毒：去掉 `@import`、`url(http…)` 外链、`<script>`、`javascript:`、`expression(`，最长 20000 字。
+- **优先级**：整站自定义 > 主题包。`applySkin()` 结束时会把这张样式表重新 append 到末尾，保证压得住主题的 `!important`。
+- 主题**不能**替用户改整站自定义（和 `pickcatLogo` 一样属于用户自己的设置）。
+### 2.6.2 站点 Logo（用户级设置，非清单字段）
+
+`pickcatLogo` 是**用户自己**的设置项，不属于主题包能力：主题不能替用户换 logo。
+
+- 存储键：`pickcatLogo`（图床直链，或 `data:image/png;base64,...`）
+- 应用方式：`applyLogo()` 把 `a[href="/"] img[src*="pickcat-logo"]` 与站点里所有 `img[src*="pickcat-logo"]` 的 `src` 换掉，并在 SPA 重渲染后补一次
+- 还原：换过的节点打 `data-pickcat-logo` 标记，原值存 `data-pickcat-orig-src`；清空设置即按标记还原
+- 本地图片上限：上传时压到 512px 宽（PNG），避免撑爆 `chrome.storage.local`
+
+> 源自社区衍生版 Pickcat Plus Pro（Helen.S）。
+
+**链接写法（2.7.2）**：`normalizeImgInput()` 统一归一化，以下写法等价——
+
+| 你贴的 | 实际存进去的 |
+| --- | --- |
+| `01a1b2c3-…`（只有 ID） | `https://pickcat.dao3.fun/api/v1/files/01a1b2c3-…` |
+| `/api/v1/files/01a1b2c3-…` | 同上 |
+| `api/v1/files/01a1b2c3-…` | 同上 |
+| `https://pickcat.dao3.fun/api/v1/files/01a1b2c3-…` | 原样 |
+| `example.com/a.png` | `https://example.com/a.png` |
+| `![01a1b45d-…]` / `[01a1b45d-…]`（帖子里贴图那种写法） | `https://pickcat.dao3.fun/api/v1/files/01a1b45d-…` |
+| `data:image/png;base64,…` | 原样（上传本地图走这条） |
+**明暗两套（2.7.1）**：勾上「明暗分别设置」后可以用 `pickcatLogoLight` / `pickcatLogoDark` 各存一张。
+
+- 判定依据：按该 `<img>` 的**原始** src 里有没有 `dark` 决定用哪张（站点用 `pickcat-logo-light.png` / `pickcat-logo-dark.png` 区分）
+- 缺一张就两张都用有的那张（`logoPair()` 里兜底），不会出现切换后一半没换
+- 开关本身存 `pickcatLogoSplit`（布尔），关掉时回到 `pickcatLogo` 的单图行为
+
+
 ### 2.6.1 图标与预览图（icon / preview.image）
 
 图标三种写法，任选其一：
@@ -413,41 +465,19 @@ node tools/check.mjs --fix
 `validate.mjs` 做的是**和扩展内完全一样的检查**：字段合法性、id 唯一、路径存在、CSS 红线、插件禁词、sha256 比对、体积上限。
 全绿再提交，能省掉一轮来回。
 
-> 合并后扩展里还会再查一次（扩展才是最终防线），所以本地过了不代表审核一定过，但基本不会因为格式被打回。
+> 合并后扩展里还会再查一次（扩展才是最终防线），所以本地过了不代表一定没问题，但基本不会因为格式被打回。
 
-**CI 会自动跑同一套检查**：提了 PR 之后，GitHub 的「创意工坊检查」会立刻跑一遍 —— 绿勾 = 格式没问题，红叉 = 点 Details 看是哪条。另有一条扩展体积上限（2MB），超了也是红叉。
+**现在不再有 CI 自动检查**：以前提 PR 会跑「创意工坊检查」，这条工作流已随自动审核一起删掉；提交前请自己在本地跑 `node tools/validate.mjs`。
 
 ---
 
 ## 5. 怎么提交
 
-### 方式 A：提 Issue（推荐，不用懂 git —— 而且**全自动**）
+> **2026-11-27 起：自动审核机器人已下线。** Issue 表单、GitHub Actions（`auto-publish.yml` / `workshop-check.yml`）和 `tools/css-audit.mjs`、`tools/publish.mjs`、`tools/issue-to-submission.mjs` 都删掉了。现在投稿一律**人工合并**，下面两种方式任选。
 
-打开 [新建 Issue](../../issues/new/choose)，选「🎨 创意工坊投稿」，按表单填：
+### 方式 A：把文件发给我（最省事）
 
-- 作品类型、名字、署名、简介
-- CSS 或 JS 的**完整内容**（直接粘贴）
-- 用到的权限和原因（插件）
-
-提交之后不需要等任何人：
-
-```
-你点提交
-   ↓  几秒
-GitHub Actions 自动跑：解析表单 → 审计代码 → 写文件 → 更新清单 → 提交 main
-   ↓
-成功：机器人在 Issue 里回一张回执，然后把 Issue 关掉
-失败：机器人在 Issue 里回一张「哪里不合格 → 怎么改」的对照表，Issue 保持开着
-   ↓
-改完直接编辑这条 Issue（不用重新提）→ 自动重跑
-```
-
-上线延迟：raw 源 **5 分钟**、客户端清单 **10 分钟**内自动同步（等不及可以让用户点一下工坊里的「🌐 同步」）。
-
-**注意「自动」的边界**：
-
-- **主题（纯 CSS）是真全自动**。CSS 改不了网页行为，我们能把它审计到「只允许画图」的程度（白名单见 2.4），所以机器判过就上架。
-- **插件（JS）是「自动上架 + 事后可秒撤」**。JS 没法在事前证明无害，机器只能挡住明显越界的写法（读 DOM、`eval`、外链、白名单外联网……）。**不要**写一个看起来像正常插件、实际干坏事的东西 —— 用户点右下角的 ⚑ 举报，维护者在手机上改 `workshop/revoked.json` 一行，最多 10 分钟全量停用并弹「已下架」。**下架本身很快，但维护者周中拿不到手机，举报统一在周末 / 节假日处理。**
+不用懂 git：把 `.css` / `.js` 内容和清单里要加的那几行发到社区帖、群里，或提一条普通 Issue 附上附件。我手动写进 `workshop/` 并提交。
 
 ### 方式 B：提 PR（会 git 的话更快）
 
@@ -457,7 +487,9 @@ GitHub Actions 自动跑：解析表单 → 审计代码 → 写文件 → 更�
 4. `node tools/validate.mjs` 全绿
 5. 提 PR，说明：作品名、用了哪些权限、为什么需要、是否联网（发给谁）
 
-PR 只要**动的是 `workshop/` 里面的文件**、CI 全绿、且不是草稿，就会被自动 squash 合并；碰了 `tools/`、`.github/`、`content.js` 的 PR 一律等人工 —— 不然有人能顺手改掉校验器本身。
+现在**没有**自动合并了，PR 会等我本人 review 之后手动 merge。
+
+上线延迟：raw 源 **5 分钟**、客户端清单 **10 分钟**内自动同步（等不及可以让用户点一下工坊里的「🌐 同步」）。
 
 ---
 
@@ -465,9 +497,9 @@ PR 只要**动的是 `workshop/` 里面的文件**、CI 全绿、且不是草稿
 
 - 社区条目会显示作者署名和「🌐 社区 · 未经审核」标记，用户安装前会看到权限清单。
 - 维护者只会给随扩展打包的条目打「✅ 内置」，社区条目永远是「未经审核」——这是设计，不是歧视。
-- **更新**：改文件 + 升 `version` + 若是插件同步更新 `sha256`，重新提交一次即可（Issue 通道直接编辑原 Issue）。用户那边最长 10 分钟就会自动同步到（也可让用户点「🌐 同步」立刻拉）。
-- **自动闸门（机器做的）**：id / 路径 / 类型 / 字段白名单 / CSS 逐条属性白名单 / 插件禁词 / 体积 / sha256 / `network` 与 `hosts` 必须成对。全在 `tools/css-audit.mjs` + `tools/publish.mjs`，CI 与本地跑的是同一份。
-- **人只做机检做不了的事**：读一遍这段代码到底想干什么、权限要得合不合理。**这是事后抽查，不阻塞上架**（维护者只有周末在电脑前）。
+- **更新**：改文件 + 升 `version` + 若是插件同步更新 `sha256`，重新提交一次即可。用户那边最长 10 分钟就会自动同步到（也可让用户点「🌐 同步」立刻拉）。
+- **没有自动闸门了**：以前那条「CSS 属性白名单 / 插件禁词 / CI 审计」的链路已随机器人一起删掉；现在 `node tools/validate.mjs` 只做结构校验（字段、路径、体积、sha256 对不对），安全性靠我读一遍 + 用户装之前的那次确认 + 事后的撤回表。
+- **人只做机检做不了的事**：读一遍这段代码到底想干什么、权限要得合不合理。
 - **出了问题怎么办**：见 §6.1。
 
 ### 6.1 撤回表（`workshop/revoked.json`）

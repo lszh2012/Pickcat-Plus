@@ -21,6 +21,8 @@
     ];
     const CACHE_KEY = 'pickcat_ws_catalog_cache';
     const TIER_KEY = 'pickcat_ws_tier';
+    const SITE_THEME_KEY = 'pickcat_site_theme';   // 内容脚本写进来的站点明暗
+    const WS_THEME_KEY = 'pickcat_ws_theme';       // 本页手选：auto / light / dark
     const FREE_KEY = 'pickcat_ws_free_consent';
     const STATE_KEY = 'pickcat_ws_state';
     const CONSENT_KEY = 'pickcat_ws_consent';
@@ -61,6 +63,8 @@ const IMG_HOST_RE = /^https:\/\/pickcat\.dao3\.fun\/api\/v1\/files\/[A-Za-z0-9_-
         empty: document.getElementById('empty'),
         mask: document.getElementById('mask'),
         drawer: document.getElementById('drawer'),
+        drawerX: document.getElementById('drawerX'),
+        theme: document.getElementById('theme'),
         drawerHead: document.getElementById('drawerHead'),
         drawerBody: document.getElementById('drawerBody'),
         drawerFoot: document.getElementById('drawerFoot'),
@@ -80,6 +84,7 @@ const IMG_HOST_RE = /^https:\/\/pickcat\.dao3\.fun\/api\/v1\/files\/[A-Za-z0-9_-
         cols: 1,
         openId: null,
         syncedAt: 0,
+        siteTheme: '',
         remoteUpdated: '',
         tabAvailable: null
     };
@@ -262,13 +267,124 @@ const IMG_HOST_RE = /^https:\/\/pickcat\.dao3\.fun\/api\/v1\/files\/[A-Za-z0-9_-
 
     /* ---------------- 状态 ---------------- */
     async function refreshState() {
-        const res = await get([STATE_KEY, TIER_KEY, 'pickcat_ws_revoked']);
+        const res = await get([STATE_KEY, TIER_KEY, 'pickcat_ws_revoked', SITE_THEME_KEY, WS_THEME_KEY]);
         const st = res[STATE_KEY] || {};
         app.installed = st.installed || {};
         app.safeMode = !!st.safeMode;
         app.tier = TIERS.indexOf(res[TIER_KEY]) >= 0 ? res[TIER_KEY] : 'balanced';
         el.tier.value = app.tier;
         el.tier.classList.toggle('free', app.tier === 'free');
+        syncDd();
+
+        enhanceSelect(el.tier);
+        enhanceSelect(el.cols);
+
+        app.siteTheme = res[SITE_THEME_KEY] === 'dark' ? 'dark' : (res[SITE_THEME_KEY] === 'light' ? 'light' : '');
+        const saved = res[WS_THEME_KEY];
+        uiTheme = THEME_ORDER.indexOf(saved) >= 0 ? saved : 'auto';
+        applyUiTheme();
+    }
+
+    /* ---------------- 自定义下拉 ---------------- */
+    const ddList = [];
+
+    function enhanceSelect(sel) {
+        if (!sel || sel.dataset.dd === '1') return null;
+        sel.dataset.dd = '1';
+
+        const wrap = document.createElement('div');
+        wrap.className = 'dd' + (sel.classList.contains('free') ? ' free' : '');
+        sel.parentNode.insertBefore(wrap, sel);
+        wrap.appendChild(sel);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'dd-btn';
+        wrap.appendChild(btn);
+
+        const menu = document.createElement('div');
+        menu.className = 'dd-menu';
+        wrap.appendChild(menu);
+
+        const sync = () => {
+            const opt = sel.options[sel.selectedIndex];
+            btn.textContent = opt ? opt.textContent : '';
+            menu.innerHTML = Array.prototype.map.call(sel.options, (o, i) =>
+                '<div class="dd-item" data-i="' + i + '" aria-selected="' + (i === sel.selectedIndex) + '">' +
+                '<span>' + o.textContent + '</span>' +
+                (i === sel.selectedIndex ? '<span class="tick">✓</span>' : '') +
+                '</div>').join('');
+            wrap.classList.toggle('free', sel.classList.contains('free'));
+        };
+
+        const close = () => {
+            wrap.classList.remove('open');
+            document.removeEventListener('mousedown', onDocDown, true);
+            document.removeEventListener('keydown', onKey, true);
+        };
+        let ddOpenedAt = 0;
+        const onDocDown = (e) => {
+            if (Date.now() - ddOpenedAt < 160) return;   // 刚点开时那一下 mousedown 不算
+            if (!wrap.contains(e.target)) close();
+        };
+        const onKey = (e) => {
+            if (e.key === 'Escape') { close(); btn.focus(); }
+        };
+
+        btn.addEventListener('click', () => {
+            const willOpen = !wrap.classList.contains('open');
+            close();
+            if (!willOpen) return;
+            sync();
+            ddOpenedAt = Date.now();
+            wrap.classList.add('open');
+            document.addEventListener('mousedown', onDocDown, true);
+            document.addEventListener('keydown', onKey, true);
+        });
+
+        menu.addEventListener('click', (e) => {
+            const row = e.target.closest('.dd-item');
+            if (!row) return;
+            const i = Number(row.dataset.i);
+            sel.selectedIndex = i;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            sync();
+            close();
+            btn.focus();
+        });
+
+        sel.addEventListener('change', sync);
+        sync();
+        ddList.push(sync);
+        return sync;
+    }
+
+    function syncDd() { ddList.forEach((f) => f()); }
+
+    /* ---------------- 外观（亮/暗） ---------------- */
+    const THEME_ORDER = ['auto', 'light', 'dark'];
+    const THEME_LABEL = { auto: '跟随', light: '亮色', dark: '深色' };
+    let uiTheme = 'auto';
+
+    function applyUiTheme() {
+        const root = document.documentElement;
+        let want = uiTheme;
+        if (want === 'auto') want = app.siteTheme || '';
+        if (want === 'light' || want === 'dark') root.setAttribute('data-theme', want);
+        else root.removeAttribute('data-theme');
+        if (el.theme) {
+            el.theme.textContent = THEME_LABEL[uiTheme] || '跟随';
+            el.theme.title = uiTheme === 'auto'
+                ? ('跟随站点当前的明暗（现在：' + (app.siteTheme === 'dark' ? '深色' : app.siteTheme === 'light' ? '亮色' : '跟系统') + '）')
+                : '这一页固定用「' + THEME_LABEL[uiTheme] + '」';
+        }
+    }
+
+    function cycleUiTheme() {
+        const i = THEME_ORDER.indexOf(uiTheme);
+        uiTheme = THEME_ORDER[(i + 1) % THEME_ORDER.length];
+        try { chrome.storage.local.set({ [WS_THEME_KEY]: uiTheme }); } catch (e) {}
+        applyUiTheme();
     }
 
     /* ---------------- 渲染 ---------------- */
@@ -627,12 +743,15 @@ const IMG_HOST_RE = /^https:\/\/pickcat\.dao3\.fun\/api\/v1\/files\/[A-Za-z0-9_-
         if (card && card.dataset.id) openDetail(card.dataset.id);
     });
     el.mask.addEventListener('click', closeDetail);
+    if (el.drawerX) el.drawerX.addEventListener('click', closeDetail);
     el.modalMask.addEventListener('click', (e) => { if (e.target === el.modalMask) closeModal(); });
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
         if (el.modalMask.classList.contains('open')) closeModal();
         else if (el.drawer.classList.contains('open')) closeDetail();
     });
+    if (el.theme) el.theme.addEventListener('click', cycleUiTheme);
+
     el.openPanel.addEventListener('click', () => {
         chrome.tabs.query({ url: ['*://pickcat.dao3.fun/*'] }, (tabs) => {
             if (chrome.runtime.lastError || !tabs || !tabs.length) {
@@ -645,6 +764,10 @@ const IMG_HOST_RE = /^https:\/\/pickcat\.dao3\.fun\/api\/v1\/files\/[A-Za-z0-9_-
 
     chrome.storage.onChanged.addListener((ch, area) => {
         if (area !== 'local') return;
+        if (ch[SITE_THEME_KEY] || ch[WS_THEME_KEY]) {
+            refreshState().then(() => render());
+            return;
+        }
         if (ch[STATE_KEY] || ch[TIER_KEY]) { refreshState().then(() => { render(); if (app.openId) openDetail(app.openId); }); }
     });
 

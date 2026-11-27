@@ -13,17 +13,23 @@
  *   - snapshots/（我们自己留的版本快照，体积大且与发行无关）
  *   - 仓库里的大图原稿与历史 zip
  *   - AI-HANDOFF.md（给 AI 看的协作文档，明确不上传、不打包）
+ *   - cookie.txt（本地登录态，绝不进发行包）
  */
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync, unlinkSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { join, relative } from 'node:path';
 
 const MANIFEST = JSON.parse(readFileSync('manifest.json', 'utf8'));
-const OUT = `PICKCAT-Plus-v${MANIFEST.version}.zip`;
+// 渠道名写在 version_name 里（Chrome 的 version 只认数字），文件名跟着渠道走
+const CHANNEL = /beta/i.test(MANIFEST.version_name || '') ? '-beta' : '';
+const OUT = `PICKCAT-Plus-v${MANIFEST.version}${CHANNEL}.zip`;
 
-const SKIP_DIRS = new Set(['.git', 'snapshots', 'node_modules']);
-const SKIP_FILES = new Set(['AI-HANDOFF.md', 'white_logo.png', 'black_logo.png', 'icon.png']);
+// pickcat-plus-pro / pickcat-plus-* 是「参考源码」（别的衍生版仓库），只用来对照，不进发行包
+const SKIP_DIRS = new Set(['.git', 'snapshots', 'node_modules', 'pickcat-plus-pro', 'pickcat-plus-pro++', 'pickcat-plus-liquid-glass']);
+const SKIP_FILES = new Set(['AI-HANDOFF.md', 'todo.md', 'cookie.txt', 'white_logo.png', 'black_logo.png', 'icon.png']);
 const SKIP_RE = /^(PICKCAT-Plus-.*\.zip$|\.)/;
+// 仓库根目录下的 svg 是散落的素材/下载物，不是扩展资源（扩展用到的 svg 都在子目录里）
+const SKIP_ROOT_RE = /\.svg$/i;
 
 const CRC = (() => {
     const t = new Int32Array(256);
@@ -49,6 +55,8 @@ function walk(dir, out) {
             if (name.charAt(0) === '.' && name !== '.github') continue;
             walk(full, out);
         } else {
+            const isRoot = relative('.', dir) === '';
+            if (isRoot && SKIP_ROOT_RE.test(name)) { console.warn('[pack] 跳过根目录素材：' + name); continue; }
             if (SKIP_FILES.has(name)) continue;
             if (SKIP_RE.test(name) && name.charAt(0) === '.') continue;
             if (/^PICKCAT-Plus-.*\.zip$/.test(name)) continue;

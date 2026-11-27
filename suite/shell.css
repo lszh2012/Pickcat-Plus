@@ -1,6 +1,12 @@
 /* ============================================================
- * PICKCAT Plus · 主题套装 / WinUI
- * shell.css —— 左侧 Fluent NavigationView（紧凑栏 / 展开栏）
+ * PICKCAT Plus · 主题套装 / 设计稿复刻版
+ * shell.css —— 左侧 100px 导航栏
+ *
+ * 基准（1920×1080 画板）：
+ *   rail 白底 x0..100，右边框 2px #EAEAEA
+ *   汉堡 (50,40) · 首页图标中心 y140 · 作品 y250 · 论坛 y360
+ *   激活态：左缘 4px 青色竖条（中心对齐图标）
+ *   底部：头像中心 y828 · 铃铛 y944 · 齿轮 y1032
  * ============================================================ */
 
 html.pickcat-suite-winui .pcs-rail {
@@ -8,133 +14,122 @@ html.pickcat-suite-winui .pcs-rail {
     top: 0;
     bottom: 0;
     left: 0;
-    width: 72px;
-    z-index: 60;
+    width: var(--pc-rail-w);
+    z-index: 950;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 12px 0 14px;
-    background: rgba(252, 253, 254, 0.72);
-    border-right: 1px solid rgba(22, 52, 68, 0.07);
-    box-shadow: 1px 0 0 rgba(255, 255, 255, 0.6) inset;
-    backdrop-filter: blur(30px) saturate(1.45);
-    -webkit-backdrop-filter: blur(30px) saturate(1.45);
-    transition: width 0.22s cubic-bezier(0.2, 0, 0, 1), padding 0.22s cubic-bezier(0.2, 0, 0, 1);
-    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+    background: #ffffff;
+    border-right: 2px solid var(--pc-border);
+    font-family: inherit;
+    transition: width 0.22s cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* ---- 汉堡 ---- */
 html.pickcat-suite-winui .pcs-burger {
-    width: 40px;
-    height: 40px;
-    margin-bottom: 10px;
+    position: relative;
+    width: 48px;
+    height: 48px;
+    margin-top: 16px;
+    margin-bottom: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
-    color: #303030;
+    color: var(--pc-text);
     cursor: pointer;
     padding: 0;
+    flex: 0 0 auto;
     transition: background 0.15s ease;
 }
+html.pickcat-suite-winui .pcs-burger:hover { background: rgba(27, 27, 27, 0.05); }
+html.pickcat-suite-winui .pcs-burger .pcs-ico { width: 26px; height: 26px; stroke-width: 2.3; }
 
-html.pickcat-suite-winui .pcs-burger:hover {
-    background: rgba(22, 52, 68, 0.07);
-}
-
+/* ---- 主导航 ---- */
 html.pickcat-suite-winui .pcs-nav {
+    position: relative;
     width: 100%;
+    margin-top: 48px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 16px;
+    gap: 54px;
 }
 
 html.pickcat-suite-winui .pcs-item {
     position: relative;
-    width: 48px;
-    height: 48px;
+    width: 56px;
+    height: 56px;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: 14px;
     padding: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: 4px;
     background: transparent;
-    color: #3b3b3b;
+    color: var(--pc-text);
     text-decoration: none;
     cursor: pointer;
     font: inherit;
+    flex: 0 0 auto;
     transition: background 0.15s ease, color 0.15s ease;
 }
+html.pickcat-suite-winui .pcs-item:hover { background: rgba(27, 27, 27, 0.05); }
 
-html.pickcat-suite-winui .pcs-item:hover {
-    background: rgba(22, 52, 68, 0.06);
-    color: #1b1b1b;
+html.pickcat-suite-winui .pcs-item .pcs-ico {
+    width: 30px;
+    height: 30px;
+    stroke-width: 2.3;
 }
 
-html.pickcat-suite-winui .pcs-item.is-active {
-    color: var(--ui-primary);
-    background: rgba(46, 125, 155, 0.1);
-}
-
+/* 激活态：图标变主色 + 左缘竖条 */
+html.pickcat-suite-winui .pcs-item.is-active { color: var(--pc-teal); }
 html.pickcat-suite-winui .pcs-item.is-active::before {
     content: "";
     position: absolute;
-    left: -12px;
+    left: calc((100vw - var(--pc-rail-w)) * 0 + -28px); /* 由 rail 内定位修正 */
+    left: -28px;
     top: 50%;
-    width: 3px;
-    height: 28px;
+    width: 4px;
+    height: 60px;
     transform: translateY(-50%);
     border-radius: 0 3px 3px 0;
-    background: var(--ui-primary);
-}
-
-html.pickcat-suite-winui .pcs-item.is-active .pcs-ico {
-    stroke: var(--ui-primary);
-}
-
-html.pickcat-suite-winui .pcs-ico {
-    width: 23px;
-    height: 23px;
-    flex: 0 0 auto;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.55;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    background: var(--pc-teal);
 }
 
 html.pickcat-suite-winui .pcs-label {
     display: none;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 500;
     white-space: nowrap;
 }
 
-html.pickcat-suite-winui .pcs-fill {
-    flex: 1;
-}
+/* ---- 底部工具 ---- */
+html.pickcat-suite-winui .pcs-fill { flex: 1; }
 
 html.pickcat-suite-winui .pcs-avatar {
-    width: 34px;
-    height: 34px;
-    margin: 8px 0 6px;
+    position: absolute;
+    bottom: 230px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    cursor: pointer;
+    border: 0;
     border-radius: 50%;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #fff;
-    border: 1px solid rgba(22, 52, 68, 0.12);
-    box-shadow: 0 1px 3px rgba(22, 52, 68, 0.12);
-    text-decoration: none;
+    background: #f2f6f8;
     flex: 0 0 auto;
+    transition: box-shadow 0.15s ease;
 }
-
+html.pickcat-suite-winui .pcs-avatar:hover { box-shadow: 0 0 0 2px rgba(45, 125, 154, 0.35); }
 html.pickcat-suite-winui .pcs-avatar img {
     width: 100%;
     height: 100%;
@@ -142,47 +137,46 @@ html.pickcat-suite-winui .pcs-avatar img {
     display: block;
 }
 
-/* 展开态 */
+html.pickcat-suite-winui .pcs-rail .pcs-item[data-action] {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 44px;
+    height: 44px;
+    border-radius: 4px;
+}
+html.pickcat-suite-winui .pcs-rail .pcs-item[data-action] .pcs-ico {
+    width: 26px;
+    height: 26px;
+    stroke-width: 1.9;
+}
+html.pickcat-suite-winui .pcs-rail .pcs-item[data-action="notify"] { bottom: 114px; }
+html.pickcat-suite-winui .pcs-rail .pcs-item[data-action="settings"] { bottom: 26px; }
+
+/* ---- 展开态（功能性保留，非设计稿状态） ---- */
 html.pickcat-suite-winui .pcs-rail.is-open {
-    width: 240px;
+    width: 248px;
     align-items: stretch;
-    padding-left: 8px;
-    padding-right: 8px;
+    padding: 16px 12px 26px;
 }
-
-html.pickcat-suite-winui .pcs-rail.is-open .pcs-burger {
-    align-self: flex-start;
-}
-
-html.pickcat-suite-winui .pcs-rail.is-open .pcs-nav {
-    align-items: stretch;
-}
-
+html.pickcat-suite-winui .pcs-rail.is-open .pcs-burger { align-self: flex-start; margin-bottom: 24px; }
+html.pickcat-suite-winui .pcs-rail.is-open .pcs-nav { align-items: stretch; gap: 10px; }
 html.pickcat-suite-winui .pcs-rail.is-open .pcs-item {
+    position: relative;
     width: 100%;
     justify-content: flex-start;
-    padding-left: 12px;
+    padding-left: 14px;
+    bottom: auto;
+    left: auto;
+    transform: none;
 }
-
-html.pickcat-suite-winui .pcs-rail.is-open .pcs-item.is-active::before {
-    left: -8px;
-}
-
-html.pickcat-suite-winui .pcs-rail.is-open .pcs-label {
-    display: inline;
-}
-
+html.pickcat-suite-winui .pcs-rail.is-open .pcs-item.is-active::before { left: -12px; }
+html.pickcat-suite-winui .pcs-rail.is-open .pcs-label { display: inline; }
 html.pickcat-suite-winui .pcs-rail.is-open .pcs-avatar {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    transform: none;
     align-self: flex-start;
-    margin-left: 7px;
-}
-
-/* 内容让位（只加在真正的滚动内容层） */
-html.pickcat-suite-winui .v3-scroll-content {
-    padding-left: 72px;
-    transition: padding-left 0.22s cubic-bezier(0.2, 0, 0, 1);
-}
-
-html.pickcat-suite-winui.pickcat-suite-rail-open .v3-scroll-content {
-    padding-left: 240px;
+    margin: 8px 0 14px 4px;
 }

@@ -1,46 +1,44 @@
-// PICKCAT 小桌宠 · 工坊插件版
-// 一只会陪你逛帖子的小红猫，点一下就有惊喜。
-// 作者: Helencpu
+/*
+ * PICKCAT 小桌宠（重制版）
+ * 原作：Helen.S（@Helencpu）的 pickcat-desktop-pet
+ * 说明：原版是独立扩展、能往页面里塞一张浮动小猫图。工坊插件跑在沙盒里没有页面 DOM，
+ *       所以这里按沙盒能给的能力重做一版：在帖子左下角加一颗「🐱 逗猫」按钮，
+ *       点一下小猫会冒一句话，并按天记住它今天陪你玩了几次。
+ * 依赖权限：ui-interaction（加按钮 / 弹提示）、storage（记住次数）
+ */
 
-const CAT_LINES = [
-  "喵~ 这个帖子看起来很有意思呢！",
-  "喵呜~ 这个话题我也想凑凑热闹！",
-  "嘿嘿，被你戳到小肉垫了喵！",
-  "喵！你今天逛了好多帖子呀，喝口水吧~",
-  "喵呜，这个作者好厉害呀！",
-  "蹭蹭蹭~ 再来点有趣的帖子吧喵",
-  "喵~ 点我一下，我就喵一声给你听！",
-  "你看你看，这个评论区好热闹呀喵！",
+const KEY = 'settings';
+
+const LINES = [
+    '喵～（蹭了蹭你的手）',
+    '这只帖子看起来不错嘛。',
+    '别卷了，歇会儿吧。',
+    '我蹲在这里陪你逛，慢慢看。',
+    '今天的你也辛苦啦。',
+    '喵？（歪头）',
+    '再点一下我就翻个身。',
+    '有我在，没人能偷走你的注意力——大概。'
 ];
 
-async function main() {
-  // 读取历史撸猫次数
-  let count = 0;
-  try {
-    const saved = await PickcatPlus.storage.get("petCount");
-    if (typeof saved === "number") count = saved;
-  } catch (_) {}
-
-  function nextLine() {
-    count += 1;
-    try { PickcatPlus.storage.set("petCount", count); } catch (_) {}
-    const line = CAT_LINES[Math.floor(Math.random() * CAT_LINES.length)];
-    return line + "\n\n（你已经撸我 " + count + " 次啦 🐾）";
-  }
-
-  // 在帖子交互栏加一个 🐱 按钮
-  await PickcatPlus.addInteractionButton({ icon: "🐱", label: "小桌宠" }, async () => {
-    const cardId = await PickcatPlus.showCard({
-      title: "🐱 PICKCAT 小桌宠",
-      text: nextLine(),
-    });
-    // 4 秒后自动收起卡片
-    setTimeout(function () {
-      try { PickcatPlus.closeCard(cardId); } catch (_) {}
-    }, 4000);
-  });
-
-  PickcatPlus.log("PICKCAT 小桌宠已上线 🐱，累计撸猫次数:", count);
+function todayKey() {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
 }
 
-main();
+const saved = (await PickcatPlus.storage.get(KEY)) || {};
+
+await PickcatPlus.addInteractionButton({ icon: '🐱', label: '逗猫' }, async () => {
+    const now = (await PickcatPlus.storage.get(KEY)) || saved || {};
+    const key = todayKey();
+    const before = now.day === key ? Number(now.count) || 0 : 0;
+    const count = before + 1;
+
+    await PickcatPlus.storage.set(KEY, { day: key, count: count });
+
+    const line = LINES[Math.floor(Math.random() * LINES.length)];
+    await PickcatPlus.showToast('🐱 ' + line + '（今天第 ' + count + ' 次）');
+});
+
+PickcatPlus.log('小桌宠已就位');

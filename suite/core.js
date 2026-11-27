@@ -162,5 +162,180 @@
         }, 2200);
     };
 
+    /* ---------------- 数据 / 格式化 ---------------- */
+    NS.extURL = function (path) {
+        try { return chrome.runtime.getURL(path); } catch (e) { return path; }
+    };
+
+    NS.api = function (path, opts) {
+        return fetch(path, Object.assign({
+            credentials: 'include',
+            headers: { Accept: 'application/json' }
+        }, opts || {})).then(function (res) {
+            if (!res.ok) {
+                const err = new Error('HTTP ' + res.status);
+                err.status = res.status;
+                throw err;
+            }
+            return res.json();
+        });
+    };
+
+    NS.esc = function (value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    };
+
+    NS.fmtNum = function (value) {
+        const n = Number(value) || 0;
+        if (n >= 10000) {
+            const k = n / 1000;
+            return (k >= 100 ? Math.round(k) : Math.round(k * 10) / 10) + 'k';
+        }
+        if (n >= 1000) return (Math.round(n / 100) / 10) + 'k';
+        return String(n);
+    };
+
+    NS.timeAgo = function (iso) {
+        if (!iso) return '';
+        const t = new Date(iso).getTime();
+        if (!t) return '';
+        const diff = Math.max(0, Date.now() - t);
+        const min = Math.floor(diff / 60000);
+        if (min < 1) return '刚刚';
+        if (min < 60) return min + ' 分钟前';
+        const hour = Math.floor(min / 60);
+        if (hour < 24) return hour + ' 小时前';
+        const day = Math.floor(hour / 24);
+        if (day < 7) return day + ' 天前';
+        const d = new Date(t);
+        return (d.getMonth() + 1) + '/' + d.getDate();
+    };
+
+    NS.avatarOf = function (author) {
+        const url = author && author.avatar && author.avatar.url;
+        return url || NS.extURL('icons/icon128.png');
+    };
+
+    /* ---------------- 页面挂载 ---------------- */
+    NS.pageMount = function (main, name) {
+        NS.qsa('.pcs-page', main).forEach(function (n) { n.remove(); });
+        main.setAttribute('data-pickcat-suite-page', name);
+        document.documentElement.setAttribute('data-pcs-page', name);
+        const node = NS.el('div', 'pcs-page');
+        node.setAttribute('data-pickcat-suite', '');
+        node.setAttribute('data-suite-page', name);
+        main.appendChild(node);
+        return node;
+    };
+
+    NS.pageUnmount = function (main, node) {
+        if (node && node.parentNode) node.remove();
+        if (main) main.removeAttribute('data-pickcat-suite-page');
+    };
+
+    /* 注册式页面路由：页面模块只声明 match / mount / unmount / update */
+    NS.pages = {
+        list: [],
+        active: null,
+        started: false,
+        routeHooked: false,
+        timer: null,
+
+        register: function (match, handler) {
+            this.list.push({ match: match, handler: handler });
+        },
+
+        route: function () {
+            if (!this.started) return;
+            const self = this;
+            const path = location.pathname;
+            let entry = null;
+            for (let i = 0; i < this.list.length; i++) {
+                if (this.list[i].match(path)) { entry = this.list[i]; break; }
+            }
+
+            if (this.active && (!entry || this.active.handler !== entry.handler)) {
+                this.unmount();
+            }
+            if (!entry) return;
+
+            if (this.active && this.active.handler === entry.handler) {
+                if (this.active.path !== path) {
+                    this.active.path = path;
+                    if (typeof entry.handler.update === 'function') {
+                        try { entry.handler.update(path, this.active.node); } catch (e) { console.warn('[suite] page update failed', e); }
+                    }
+                }
+                return;
+            }
+
+            const main = document.querySelector('main');
+            if (!main) {
+                const self = this;
+                setTimeout(function () { self.route(); }, 400);
+                return;
+            }
+
+            let node = null;
+            try {
+                node = entry.handler.mount(main, path);
+            } catch (e) {
+                console.warn('[suite] page mount failed', e);
+                return;
+            }
+            if (!node) return;
+            this.active = { handler: entry.handler, node: node, main: main, path: path };
+            setTimeout(function () { if (self.started) self.ensure(); }, 120);
+            setTimeout(function () { if (self.started) self.ensure(); }, 420);
+        },
+
+        unmount: function () {
+            const active = this.active;
+            if (!active) return;
+            this.active = null;
+            try {
+                if (typeof active.handler.unmount === 'function') {
+                    active.handler.unmount(active.node, active.main);
+                }
+            } catch (e) {
+                console.warn('[suite] page unmount failed', e);
+            }
+            if (active.node && active.node.parentNode) active.node.remove();
+            if (active.main) active.main.removeAttribute('data-pickcat-suite-page');
+            document.documentElement.removeAttribute('data-pcs-page');
+        },
+
+        ensure: function () {
+            if (!this.started) return;
+            const main = document.querySelector('main');
+            if (this.active && (!this.active.node || !this.active.node.isConnected || this.active.main !== main)) {
+                this.unmount();
+                this.route();
+            } else if (!this.active) {
+                this.route();
+            }
+        },
+
+        start: function () {
+            if (this.started) return;
+            this.started = true;
+            const self = this;
+            if (!this.routeHooked) {
+                this.routeHooked = true;
+                NS.onRoute(function () { self.route(); });
+            }
+            this.route();
+            this.timer = setInterval(function () { self.ensure(); }, 500);
+        },
+
+        stop: function () {
+            this.started = false;
+            if (this.timer) { clearInterval(this.timer); this.timer = null; }
+            this.unmount();
+        }
+    };
+
     window.__PICKCAT_SUITE__ = NS;
 })();

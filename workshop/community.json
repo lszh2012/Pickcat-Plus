@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-10-31T22:35:00Z",
+  "updated": "2026-11-22T03:09:11Z",
   "items": [
     {
       "id": "theme-mint",
@@ -57,6 +57,23 @@
           "reason": "配套的深色指针，换成别的会和夜色背景打架。"
         }
       ]
+    },
+    {
+      "id": "pickcat-cat-pet",
+      "type": "plugin",
+      "name": "PICKCAT 小桌宠",
+      "emoji": "🐱",
+      "icon": "🐱",
+      "category": "plugin",
+      "author": "Helen.S（@Helencpu）原作 · 沙盒重制",
+      "version": "1.0.1",
+      "desc": "一只会陪你逛帖子的小红猫：帖子左下角多一颗「🐱 逗猫」，点一下它就冒一句话，还会记住今天陪了你几次。",
+      "permissions": [
+        "ui-interaction",
+        "storage"
+      ],
+      "entry": "workshop/packs/pickcat-cat-pet.js",
+      "sha256": "6799e8807c478e32958c706fc3ed80ee7de63b71f0cd5d8a0b917d26876c6635"
     }
   ]
 }

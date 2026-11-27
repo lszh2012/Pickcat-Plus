@@ -9,12 +9,15 @@
     if (!NS) return;
 
     const KEY = 'pickcat_suite_winui';
+    const HOME_KEY = 'pickcat_suite_home';
     const HTML = document.documentElement;
+
+    NS.state.home = true;
 
     /* 初版隐藏：兼容性尚未达标，暂不公开展示。
      * 这里只关入口与自动应用，代码全部保留；改回 false 即恢复设置 tab。
      * 调试时可在控制台执行：__PICKCAT_SUITE__.winui.enable() */
-    const HIDDEN = true;
+    const HIDDEN = true; // 2026-11-27 按用户要求先隐藏：不注册设置 tab、不自动应用；代码保留在 suite/ 里
 
     let enabled = false;
     let snapshot = null;
@@ -41,19 +44,25 @@
 
         HTML.classList.add('pickcat-suite-winui');
         keepLight();
+        HTML.style.setProperty('--pcs-bg', 'url("' + NS.extURL('suite/assets/design-bg.png') + '")');
+        HTML.style.setProperty('--pcs-logo', 'url("' + NS.extURL('suite/assets/design-logo.png') + '")');
 
         const host = document.getElementById('pickcat-settings-host');
         if (host) host.classList.add('pickcat-suite-on');
 
         NS.injectCSS('pickcat-suite-theme', 'theme.css');
         NS.injectCSS('pickcat-suite-shell', 'shell.css');
+        NS.injectCSS('pickcat-suite-pages', 'pages.css');
 
         if (themeObserver) themeObserver.disconnect();
         themeObserver = new MutationObserver(keepLight);
         themeObserver.observe(HTML, { attributes: true, attributeFilter: ['class'] });
 
         NS.waitFor('header', 10000).then(function () {
-            if (enabled) NS.shell.mount();
+            if (enabled) {
+                NS.shell.mount();
+                NS.pages.start();
+            }
         });
 
         refreshTab();
@@ -69,10 +78,14 @@
             themeObserver = null;
         }
 
+        NS.pages.stop();
         NS.shell.unmount();
         NS.removeCSS('pickcat-suite-theme');
         NS.removeCSS('pickcat-suite-shell');
+        NS.removeCSS('pickcat-suite-pages');
         HTML.classList.remove('pickcat-suite-winui', 'pickcat-suite-rail-open');
+        HTML.style.removeProperty('--pcs-bg');
+        HTML.style.removeProperty('--pcs-logo');
 
         const host = document.getElementById('pickcat-settings-host');
         if (host) host.classList.remove('pickcat-suite-on');
@@ -92,6 +105,15 @@
             else disable();
             refreshTab();
         });
+    }
+
+    function setHome(on) {
+        NS.state.home = on === true;
+        try {
+            chrome.storage.local.set({ [HOME_KEY]: on === true });
+        } catch (e) { /* 预览环境没有 storage */ }
+        if (enabled) NS.pages.route();
+        refreshTab();
     }
 
     /* ---------------- 设置面板 tab ---------------- */
@@ -123,6 +145,7 @@
                 nav: root.querySelector('[data-suite-tab].nav-item'),
                 tab: root.getElementById('tab-suite'),
                 toggle: root.getElementById('suiteWinuiToggle'),
+                homeToggle: root.getElementById('suiteHomeToggle'),
                 status: root.getElementById('suiteStatus'),
                 off: root.getElementById('suiteOffBtn')
             };
@@ -162,17 +185,27 @@
                     '<span class="toggle-slider"></span>' +
                 '</label>' +
             '</div>' +
+            '<div class="row-card">' +
+                '<div class="row-info">' +
+                    '<div class="row-title">首页仪表盘</div>' +
+                    '<div class="row-desc">用 Banner、创作入口与精选作品替换论坛信息流</div>' +
+                '</div>' +
+                '<label class="toggle-switch">' +
+                    '<input type="checkbox" id="suiteHomeToggle">' +
+                    '<span class="toggle-slider"></span>' +
+                '</label>' +
+            '</div>' +
             '<div class="row-card" style="flex-direction:column;align-items:stretch;gap:10px;">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
                     '<span class="row-desc" id="suiteStatus">未开启</span>' +
-                    '<span class="suite-ver">P1 · 外壳</span>' +
+                    '<span class="suite-ver">P2 · 首页 + 论坛</span>' +
                 '</div>' +
                 '<div class="suite-actions">' +
                     '<button class="ws-btn" type="button" id="suiteOffBtn" disabled>恢复原生外观</button>' +
                     '<button class="ws-btn" type="button" id="suiteReloadBtn">刷新页面</button>' +
                 '</div>' +
             '</div>' +
-            '<p class="suite-preview">当前进度：左侧导航 + 顶栏 + 全局 WinUI 观感。<br>下一步会接入首页仪表盘、作品页与论坛列表。</p>' +
+            '<p class="suite-preview">当前进度：左侧导航 + 顶栏 + 首页仪表盘 + 论坛列表。<br>下一步会接入作品页与帖子详情。</p>' +
             '<p class="suite-note"><b>仅桌面端生效</b>（窗口宽度 ≥ 1024px）。开启时会临时切换为浅色主题；关闭后恢复原来的配色。<br>与「创意工坊」的纯 CSS 主题同时开启可能互相覆盖，建议二选一。</p>' +
             '<p class="suite-note" style="opacity:.75">设计参考：Bli-Hus × Xuzho 的 PICKCAT 概念设计。</p>';
         content.appendChild(tab);
@@ -181,6 +214,7 @@
             nav: nav,
             tab: tab,
             toggle: root.getElementById('suiteWinuiToggle'),
+            homeToggle: root.getElementById('suiteHomeToggle'),
             status: root.getElementById('suiteStatus'),
             off: root.getElementById('suiteOffBtn')
         };
@@ -206,6 +240,12 @@
             refreshTab();
         });
 
+        if (tabUI.homeToggle) {
+            tabUI.homeToggle.addEventListener('change', function () {
+                setHome(tabUI.homeToggle.checked);
+            });
+        }
+
         tabUI.off.addEventListener('click', function () {
             setEnabled(false);
         });
@@ -221,6 +261,10 @@
     function refreshTab() {
         if (!tabUI) return;
         if (tabUI.toggle) tabUI.toggle.checked = enabled;
+        if (tabUI.homeToggle) {
+            tabUI.homeToggle.checked = NS.state.home !== false;
+            tabUI.homeToggle.disabled = !enabled;
+        }
         if (tabUI.status) {
             tabUI.status.textContent = enabled
                 ? '已开启 · 当前页立即生效'
@@ -244,13 +288,20 @@
         if (HIDDEN) return;
 
         NS.ready(function () {
-            chrome.storage.local.get([KEY], function (res) {
+            chrome.storage.local.get([KEY, HOME_KEY], function (res) {
+                NS.state.home = res[HOME_KEY] !== false;
                 if (res[KEY] === true) enable();
                 bootTab();
             });
 
             chrome.storage.onChanged.addListener(function (changes, area) {
-                if (area !== 'local' || !changes[KEY]) return;
+                if (area !== 'local') return;
+                if (changes[HOME_KEY]) {
+                    NS.state.home = changes[HOME_KEY].newValue !== false;
+                    if (enabled) NS.pages.route();
+                    refreshTab();
+                }
+                if (!changes[KEY]) return;
                 if (changes[KEY].newValue === true) enable();
                 else disable();
                 refreshTab();
