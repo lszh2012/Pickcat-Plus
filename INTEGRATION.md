@@ -83,7 +83,7 @@ Plus 的 `pickcat:hello` 会带：
 | --- | --- |
 | `editor` | 内置了可视化编辑器（Markdown ↔ 富文本） |
 | `workshop` | 有创意工坊（主题 / 插件市场） |
-| `dom-bridge` | 插件可以操作页面 DOM（锚点内 / 自由档） |
+| `dom-bridge` | 插件可以操作页面 DOM（锚点内 / 整页） |
 
 你可以据此决定要不要显示「配合 PICKCAT Plus 使用体验更好」之类的提示。
 

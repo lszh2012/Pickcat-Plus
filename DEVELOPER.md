@@ -186,8 +186,11 @@ html.pickcat-theme-mint article {
 - 生成一张 `<style id="pickcat-site-theme-style">` 挂在 `<head>` 末尾，只改 CSS，不动 DOM。
 - `colors.*` 映射到站点的 `--ui-primary` / `--ui-bg` / `--ui-bg-shell` / `--ui-card-translucent` / `--ui-text` / `--ui-text-muted` / `--ui-border` / `--ui-radius`。
 - `colors.radius` 在面板里是 **0–32px 滑动条**（存成 `"12px"` 这样的字符串）；点旁边的「跟随站点」按钮会把该字段清成 `""`，交还给站点自己的 `--ui-radius`。读取旧值时会用 `siteThemeRadiusPx()` 把 `0.5rem` / `12px` 换算成滑块位置（`rem/em` 按 16px 计，无单位按 px）。
+- 尺寸类字段（`header.height`、`footer.padding`、`aside.width`、`main.width`、`colors.radius`）分两步处理：`siteThemeSize()` 只做消毒（剔 `; { } < > \` 和 `/* … */`、合并空白），**输入过程中绝不改用户正在打的字**；失焦时才由面板里的 `blur` 监听调用 `siteThemeUnitize()` 补单位（`64` → `64px`、`16 24` → `16px 24px`），`auto` / `%` / `calc()` 原样保留。所以「边输边跳」不会发生，取值在离开输入框那一刻才定型。
+- 结构规则：`aside.hide` 时额外写 `main{grid-template-columns:minmax(0,1fr)}` 吃掉侧栏空列；`main.width` 同时写 `margin-left/right:auto` 让内容居中；`header.text` / `footer.text` 除根元素外也匹配内部 `a / button / span`。
 - `card.shadow` 只有 `none` / `soft` / `mid` / `strong` 四个值，作用在 `html body article`。
-- `css` 会先过消毒：去掉 `@import`、`url(http…)` 外链、`<script>`、`javascript:`、`expression(`，最长 20000 字。
+- `css` 会先过消毒：去掉 `@import`、`url(http…)` **和协议相对的 `url(//…)`**、`<script>`、`javascript:`、`expression(`，最长 20000 字。
+- **跨标签页**：设置面板里对 `pickcatSiteTheme` 注册了 `chrome.storage.onChanged`，其它标签改完会立刻回填控件并重挂样式；本页自己写入的几次记在 `SITE_THEME_RECENT_WRITES`（`siteThemeMarkWrite()` 压入 `JSON.stringify`，留最近 8 条），回声命中就跳过 —— 只记最后一次会被更早的回声撞上，把正在输入的框回填成旧值。
 - **优先级**：整站自定义 > 主题包。`applySkin()` 结束时会把这张样式表重新 append 到末尾，保证压得住主题的 `!important`。
 - 主题**不能**替用户改整站自定义（和 `pickcatLogo` 一样属于用户自己的设置）。
 ### 2.6.2 站点 Logo（用户级设置，非清单字段）
@@ -257,17 +260,9 @@ html.pickcat-theme-mint article {
 }
 ```
 
-**`tier`（可省略，通常不用写）**
+**`tier`（已废弃，写了也没用）**
 
-市场里每张卡会显示 🟢 安全 / 🟡 均衡 / 🔴 自由，这个等级是**机器按你声明的能力算出来的**，不是你自己填的：
-
-| 你的包 | 推导结果 |
-| --- | --- |
-| 主题（CSS / decor / apply） | 🟢 安全 |
-| 插件声明了 `dom-read` / `ui-interaction` / `network` | 🟡 均衡 |
-| 插件声明了 `dom-global`（改写整页） | 🔴 自由 |
-
-`tier` 字段只能把自己**降得更严格**（比如你只有 `ui-interaction` 却想标成安全档），**不能**宣称自己比推导结果更安全 —— 写了也会被取更宽松的那个。
+2026-11-28 起客户端取消了「安全 / 均衡 / 自由」三级分层，`tier` 字段不再被读取，`sanitizeItem()` 会直接忽略它。现在决定用户看到什么的只有「声明了哪些权限」：权限直接显示成中文标签（读取页面内容 / 在页面上加按钮 / 联网 …），用户按标签判断。
 
 > ⚠️ `dom-write`（锚点内改动）和 `dom-global`（改写整页）这两个能力**当前还没实装**，先列在权限表里只是为了让清单能提前声明、卡片能如实显示。真正开放时会单独发公告。
 
@@ -394,12 +389,12 @@ const id = await PickcatPlus.addInteractionButton({ icon: '🔢', label: '字数
 
 ### 3.4.1 改页面（DOM 桥）
 
-插件跑在 Worker 里，**没有 `document`**，也没有任何 DOM 对象。想改页面，就请宿主代做 —— 能力按两档给：
+插件跑在 Worker 里，**没有 `document`**，也没有任何 DOM 对象。想改页面，就请宿主代做 —— 能力按范围给两档：
 
-| 清单里写 | 档位 | 能碰什么 |
+| 清单里写 | 范围 | 能碰什么 |
 |---|---|---|
-| `"anchor": ["editor"]` | 🟡 均衡 | 只在锚点根之内的节点 |
-| `"permissions": [..., "dom-global"]` | 🔴 自由 | 整页（除扩展自己的界面） |
+| `"anchor": ["editor"]` | 锚点内（推荐） | 只在锚点根之内的节点 |
+| `"permissions": [..., "dom-global"]` | 整页（谨慎） | 整页（除扩展自己的界面） |
 
 锚点枚举：`editor`（帖子编辑框）、`composer`（发帖表单）、`post`（正文区）、`header`（顶栏 / 导航）。
 
@@ -438,13 +433,38 @@ if (count) {
 
 属性白名单：`class` / `title` / `placeholder` / `role` / `tabindex` / `disabled` / `hidden` / `aria-*`；自定义数据用 `data-*`。
 
-> 自由档（`dom-global`）不会自动启动：用户必须每次亲手点「手动运行」，跑起来后页面顶部会一直挂着一条「🔴 自由档运行中 · 停止」。
+> `dom-global` 的插件现在和普通插件一样：装完就运行，不需要用户额外开档或手动点「运行」（2026-11-28 取消分级）。要停就在工坊卡片上点「停用」。
 
 ### 3.5 计算 sha256
 
 ```bash
 node tools/validate.mjs      # 清单里 sha256 填错时，它会直接把正确值打印出来
 ```
+
+### 3.6 本机调试（开发者模式，不用发版也能试）
+
+设置面板 → 创意工坊 → 打开「开发者模式」，然后点「选择 .js 文件…」选一个本地 `.js` / `.mjs`。
+文件会被读进 `chrome.storage.local`（键 `pickcat_ws_devcode_<id>`），在同一个沙盒里跑，**不上传、不进清单、不参与更新检查**。
+
+因为这时候还没有清单条目，能力声明写在文件开头的注释里，第一种块注释或开头的连续 `//` 都认：
+
+```js
+/* @pickcat
+ * name: 我的插件
+ * version: 0.0.1
+ * author: 我
+ * permissions: dom-read, ui-interaction
+ * hosts: api.example.com
+ */
+```
+
+- 一行写完也行：`/* @pickcat name: 我的插件 permissions: dom-read hosts: api.example.com */`
+- 认的键：`name` / `version` / `author` / `permissions`（或 `perms`）/ `hosts`。
+- `permissions` 只认 `dom-read` / `ui-interaction` / `notify` / `clipboard-write` / `storage` / `network` / `dom-write` / `dom-global`，写了别的会被丢掉。
+- `hosts` 过同一套域名白名单，最多 12 条；要 `network` 就必须至少写一条 `hosts`。
+- 不写声明也能装，但插件什么都调不动（卡片会显示「未声明任何能力」）。
+- id 固定加前缀 `dev-`、由 `name` 派生：**同名重传就是覆盖同一条**，改完直接再选一次文件即可生效，不会弹「代码已更新」。
+- 卸载本机插件会连源码一起删掉；关掉开发者模式不会停掉已经载入的插件，只是不能再选新文件。
 
 ---
 
@@ -584,7 +604,7 @@ node tools/check.mjs --fix
 
 插件本身没有 `document`，动页面必须由宿主代做。两个档位：
 
-### 9.1 均衡档：锚点内（推荐）
+### 9.1 锚点内（推荐）：`anchor`
 
 清单声明锚点，插件只能碰锚点根**之内**的节点：
 
@@ -620,30 +640,28 @@ if (hit.count) {
 
 可用方法：`query` / `text` / `attr` / `setAttr` / `addClass` / `removeClass` / `style` / `setText` / `insert` / `observe` / `onChange`。
 
-### 9.2 自由档：整页（谨慎）
+### 9.2 整页档：`dom-global`（谨慎）
 
 `"permissions": ["dom-global"]` —— 不再受锚点限制，但：
 
 - 仍不能碰扩展自己的 UI（设置面板、插件条、工坊卡片、沙盒 iframe）
 - 仍不能删节点、不能写 `innerHTML`、不能改 `href` / `src`、不能插 `<script>` `<iframe>`
-- 用户必须把「允许安装」调到 🔴 自由，并**每 24 小时重签一次**确认
-- 自由档插件**不会自动启动**，每次要用户亲手点「手动运行」，页面顶部常驻「🔴 自由档运行中 N 个 · 停止」
+- 用户装任何插件都要先签一次风险说明；之后它和你装的其它插件一样，装完就运行
 
 写属性 / 样式都是白名单制：`class` `title` `placeholder` `data-*` `aria-*` 等可写，`onclick` `href` `src` 一律拒绝；样式禁 `url()` `expression()` `position: fixed`，`z-index` 限 ±1200。
 
-## 10. 安全分级（谁能装什么）
+## 10. 安装确认（用户侧看到什么）
 
-等级由**能力推导**，不是开发者随便填的：
+2026-11-28 起取消了「安全 / 均衡 / 自由」三级分层，改成一件事：**装之前把能力摊开给用户看**。
 
-| 申请了 | 自动归为 | 用户侧显示 |
-| --- | --- | --- |
-| 什么都没有（纯数据 / 主题） | 🟢 安全 | 一次确认都不用 |
-| `dom-read` / `dom-write` / `ui-interaction` / `notify` / `storage` / `network` | 🟡 均衡 | 装第一个插件时签一次说明 |
-| `dom-global` | 🔴 自由 | 签免责（勾选 + 手打「自由」），24 小时后作废 |
+| 你的包 | 用户看到 |
+| --- | --- |
+| 主题（纯数据 / CSS / decor / apply） | 直接能装，不弹确认 |
+| 插件（任何权限组合） | 第一次安装签一次风险说明；之后签过就不再问 |
 
-用户可以在工坊顶部把「允许安装」调低，调低之后高等级条目按钮会变成「🔒 需要🟡 均衡」，装不了。
-
-清单里也可以写 `"tier"`，但**只能把自己标得更严格**，不能标得更宽松——写 `safe` 而实际申请了 `dom-global`，仍然会按自由档处理。
+- 详情页按 `permissions` 逐条列中文说明（`WS_PERM_DEFS`），联网的还会列出 `hosts` 白名单。
+- 更新时如果**新增了权限**，或**代码指纹变了**（`sha256` 校验不通过 / 和上次运行的不同），都要重新确认一次 —— 这条和上面那张表无关，永远生效。
+- 清单里的 `tier` 字段已废弃，写了也会被忽略。
 
 ## 11. 发新版 / 客户端怎么更新
 
@@ -679,4 +697,31 @@ if (hit.count) {
 
 ## 12. 与 PickScribe 联动
 
-完整协议见 `INTEGRATION.md`。一句话：用 `window.postMessage` 互相自报家门（`pickcat:hello` / `pickscribe:hello`），Plus 的「关于」页会显示连接状态，对方装了就能一键「打开 PickScribe 助手」。
+### 12.1 v0：只打招呼
+
+`window.postMessage` 互报家门（`pickcat:link-ping` / `pickscribe:hello` / `pickcat:open-ai`）。只能判断「对方装没装」，拿不到任何数据。
+
+### 12.2 v1：开放接口（开发者接入）
+
+PickScribe 4.x 起提供 `pickscribe-open-api-v1`，我们接过来用了它的**读取与唤起**能力，没有抄它的功能。设置面板「联动」页是入口。
+
+协议要点（细节见对方仓库 `docs/pickscribe-open-api-v1.md`）：
+
+- 通道：`window.postMessage`，无需 `externally_connectable`。v1.0 是 **L1 信任模型**：只校验同源与 `source` 字段，**不配对、不签名**，所以不要在里面传任何秘密。
+- 请求信封：`{ source:'pickcat-client', v:1, id, action, payload, ts, client:{id,name,version} }`。`id` 1–128 字符，**重试必须复用同一个 id**（对方按 id 去重）；`ts` 只认 ±60 秒。
+- 回应：`{ source:'pickscribe', v:1, action:'ack', payload:{ replyTo, ok, code, message, data, duplicate } }`。我们只接受 `ev.source === window` 且 `replyTo` 命中在途请求的 ACK。
+- 能力发现：先发 `ping`（或等对方的 `hello` 广播），拿到 `actions` 与 `perms{readPost,readEditor,writeEditor,aiQuota}`，按钮再按这个启用/禁用。
+- 我们用的动作：`post.context`（读正文 Markdown）、`editor.read`、`editor.write`（只发 `insert`，整体替换要用户手动在对方那边开权限）、`post.summarize`、`ai.open`（唤起对方写作助手）。
+- 时限：普通动作 1.5 秒、读正文最多 15 秒、对方 AI 总结 160 秒；首次授权会弹对方的确认窗，最长 65 秒。所以我们的 `linkApiSend` 允许逐动作指定超时，`ping` 用 0/500/1500/4000/8000ms 退避重试。
+- 限流与错误：对方每标签页 30 次/分钟，超出回 `RATE_LIMITED`（带 `retryAfter`）；错误码统一映射成中文提示（`LINK_API_ERRORS`）。
+
+### 12.3 AI 总结的双来源
+
+`AI_DEFAULT.preferPeer = true`。总结时 `aiResolveContent()` 先调 `post.context`：成功就用对方解析好的 Markdown（比抠页面准），失败（没装 / 被拒 / 超时 / 权限关）**静默回落**到本扩展的 DOM 读取，气泡下方会标注「正文来自 PickScribe 接口」或「正文由本扩展读取」。用户可在「联动」页关掉这个偏好。
+
+### 12.4 边界
+
+- 不共享账号、Cookie、输入内容；只发 `postId`、动作名与必要的文本。
+- 写入必须由对方确认（它的权限矩阵把 `writeEditor` 默认关掉），我们这边只做 `insert`，不替用户整体替换。
+- 对方不在线时所有动作立即失败并提示「没连上」，不做长时间挂起。
+

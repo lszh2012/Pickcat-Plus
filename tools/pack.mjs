@@ -26,7 +26,7 @@ const OUT = `PICKCAT-Plus-v${MANIFEST.version}${CHANNEL}.zip`;
 
 // pickcat-plus-pro / pickcat-plus-* 是「参考源码」（别的衍生版仓库），只用来对照，不进发行包
 const SKIP_DIRS = new Set(['.git', 'snapshots', 'node_modules', 'pickcat-plus-pro', 'pickcat-plus-pro++', 'pickcat-plus-liquid-glass']);
-const SKIP_FILES = new Set(['AI-HANDOFF.md', 'todo.md', 'cookie.txt', 'white_logo.png', 'black_logo.png', 'icon.png']);
+const SKIP_FILES = new Set(['AGENTS.md', 'STYLE.md', 'AI-HANDOFF.md', 'todo.md', 'cookie.txt', 'white_logo.png', 'black_logo.png', 'icon.png']);
 const SKIP_RE = /^(PICKCAT-Plus-.*\.zip$|\.)/;
 // 仓库根目录下的 svg 是散落的素材/下载物，不是扩展资源（扩展用到的 svg 都在子目录里）
 const SKIP_ROOT_RE = /\.svg$/i;

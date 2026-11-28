@@ -33,12 +33,12 @@ let config = {
     bgBase64: '',
     cursorStyle: 'default',
     customCursor: '',
-    // 大猫装饰：站点升级后原猫已移除，改由扩展自己画一只（图片 + 位置 + 大小都可调）
-    cat: { show: false, img: '', pos: 'br', size: 200, ox: 32, oy: 32 },
     // 创作快捷入口：每个编辑器各自的显示开关（总开关仍是 kitten4）
     shortcutOn: {},
-    // 用户自己加的创作入口：[{ id, title, url, icon }]
-    customLinks: []
+    // 用户自己加的创作入口：[{ id, title, url, icon, desc? }]
+    customLinks: [],
+    // 创作入口统一模型：{ order:[key], prefs:{key:{hidden,title,desc,icon}}, meta:{'site:host':{title,url,icon}} }
+    editors: { order: [], prefs: {}, meta: {} }
 };
 
 function safeGetURL(path) {
@@ -59,8 +59,11 @@ function escapeHtmlText(v) {
 // 也可能是自定义入口的 data URI / 外链图标，那种要原样用，否则 getURL 会拼出废地址。
 function iconSrc(icon) {
     const v = String(icon == null ? '' : icon).trim();
-    if (/^(data:image\/|https?:\/\/)/i.test(v)) return v;
-    return safeGetURL(v || 'icons/icon32.png');
+    if (!v) return safeGetURL('icons/icon32.png');
+    // 站内相对路径（`/_ipx/s_28x28/images/...`）必须原样留在站点上，
+    // 拼成 chrome-extension:// 会直接 404，图标就白了。
+    if (/^(data:image\/|https?:\/\/|\/\/|\/)/i.test(v)) return v;
+    return safeGetURL(v);
 }
 
 // 读取页面“显式声明”的主题，返回 'dark' | 'light' | null（没声明）
@@ -137,7 +140,8 @@ const AI_DEFAULT = {
     modelCustom: '',
     systemPrompt: '',
     sumPrompt: '',
-    sumSystem: ''
+    sumSystem: '',
+    preferPeer: true
 };
 
 let aiCfg = Object.assign({}, AI_DEFAULT);
@@ -149,6 +153,7 @@ let aiPetBusy = false;
 let aiChatLog = [];
 let aiSessionStart = Date.now();
 let aiDragState = null;
+let aiPetResizeTimer = null;
 
 // 模块 1：外观（背景、遮罩、指针）
 // ==========================================
@@ -451,6 +456,27 @@ function siteThemeText(v, max) {
     return t.slice(0, max || 60);
 }
 
+// 尺寸类取值（高度 / 宽度 / 内边距 / 圆角）：只剔掉能冲出这条声明的字符。
+// 补单位不在这里做 —— 边输边补会在用户打到一半时把框里改掉，改由失焦时 siteThemeUnitize() 处理。
+function siteThemeSize(v, max) {
+    const t = String(v == null ? '' : v)
+        .replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/[;{}<>\\]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!t) return '';
+    return t.slice(0, max || 20);
+}
+
+// 失焦时才补单位：`64` → `64px`、`16 24` → `16px 24px`；已经有单位的、auto / % / calc() 原样不动
+function siteThemeUnitize(v) {
+    const t = String(v == null ? '' : v).trim();
+    if (!t) return '';
+    return t.split(/\s+/).map(function (w) {
+        return /^-?\d*\.?\d+$/.test(w) ? w + 'px' : w;
+    }).join(' ');
+}
+
 // 圆角滑块只用 0–32px，存量的 0.5rem / 12px 之类都要能换算回来
 const SITE_RADIUS_MIN = 0;
 const SITE_RADIUS_MAX = 32;
@@ -476,21 +502,23 @@ function siteThemeNormalize(raw) {
     Object.keys(SITE_THEME_DEFAULTS.colors).forEach(function (k) {
         out.colors[k] = siteThemeText(c[k], 40);
     });
+    // 圆角走滑块：干净的数值同时容得下老版本手打的 0.5rem / 8px / 50%
+    out.colors.radius = siteThemeSize(c.radius, 20);
     const h = src.header && typeof src.header === 'object' ? src.header : {};
     out.header.hide = h.hide === true;
-    out.header.height = siteThemeText(h.height, 20);
+    out.header.height = siteThemeSize(h.height, 20);
     out.header.bg = siteThemeText(h.bg, 60);
     out.header.text = siteThemeText(h.text, 40);
     const f = src.footer && typeof src.footer === 'object' ? src.footer : {};
     out.footer.hide = f.hide === true;
     out.footer.bg = siteThemeText(f.bg, 60);
     out.footer.text = siteThemeText(f.text, 40);
-    out.footer.padding = siteThemeText(f.padding, 20);
+    out.footer.padding = siteThemeSize(f.padding, 20);
     const a = src.aside && typeof src.aside === 'object' ? src.aside : {};
     out.aside.hide = a.hide === true;
-    out.aside.width = siteThemeText(a.width, 20);
+    out.aside.width = siteThemeSize(a.width, 20);
     const m = src.main && typeof src.main === 'object' ? src.main : {};
-    out.main.width = siteThemeText(m.width, 20);
+    out.main.width = siteThemeSize(m.width, 20);
     const k = src.card && typeof src.card === 'object' ? src.card : {};
     out.card.shadow = siteThemeText(k.shadow, 20);
     return out;
@@ -502,7 +530,7 @@ function siteThemeSanitizeCss(css) {
     if (!t) return '';
     t = t.replace(/<\/?(style|script)[^>]*>/gi, '');
     t = t.replace(/@import[^;]*;?/gi, '');
-    t = t.replace(/url\(\s*['"]?https?:\/\/[^)]*\)/gi, 'none');
+    t = t.replace(/url\(\s*['"]?(?:https?:)?\/\/[^)]*\)/gi, 'none');
     t = t.replace(/expression\s*\(/gi, '');
     t = t.replace(/javascript:/gi, '');
     return t.trim().slice(0, 20000);
@@ -541,7 +569,7 @@ function siteThemeCss(t) {
     } else {
         if (h.height) parts.push('html body header{height:' + h.height + ' !important;min-height:' + h.height + ' !important;}');
         if (h.bg) parts.push('html body header{background:' + h.bg + ' !important;}');
-        if (h.text) parts.push('html body header{color:' + h.text + ' !important;}');
+        if (h.text) parts.push('html body header, html body header a, html body header button, html body header span{color:' + h.text + ' !important;}');
     }
 
     const f = t.footer || {};
@@ -549,19 +577,21 @@ function siteThemeCss(t) {
         parts.push('html body footer{display:none !important;}');
     } else {
         if (f.bg) parts.push('html body footer{background:' + f.bg + ' !important;}');
-        if (f.text) parts.push('html body footer{color:' + f.text + ' !important;}');
+        if (f.text) parts.push('html body footer, html body footer a, html body footer button, html body footer span{color:' + f.text + ' !important;}');
         if (f.padding) parts.push('html body footer{padding:' + f.padding + ' !important;}');
     }
 
     const a = t.aside || {};
     if (a.hide) {
         parts.push('html body aside{display:none !important;}');
+        // 侧栏藏了列还在：主内容把空出来的那一列吃掉
+        parts.push('html body main{grid-template-columns:minmax(0,1fr) !important;}');
     } else if (a.width) {
         parts.push('html body aside{width:' + a.width + ' !important;flex-basis:' + a.width + ' !important;max-width:' + a.width + ' !important;}');
     }
 
     const m = t.main || {};
-    if (m.width) parts.push('html body main{max-width:' + m.width + ' !important;}');
+    if (m.width) parts.push('html body main{max-width:' + m.width + ' !important;margin-left:auto !important;margin-right:auto !important;}');
 
     const k = t.card || {};
     if (k.shadow && SITE_CARD_SHADOWS[k.shadow]) {
@@ -592,13 +622,12 @@ function applySiteTheme() {
     if (head.lastElementChild !== el) head.appendChild(el);
 }
 
-function hasSiteTheme(t) {
-    const n = siteThemeNormalize(t);
-    const c = n.colors || {};
-    const anyColor = ['primary', 'bg', 'shell', 'card', 'text', 'muted', 'border', 'radius'].some(function (k) { return !!c[k]; });
-    return !!(anyColor || n.header.hide || n.header.height || n.header.bg || n.header.text
-        || n.footer.hide || n.footer.bg || n.footer.text || n.footer.padding
-        || n.aside.hide || n.aside.width || n.main.width || n.card.shadow || n.css);
+// 最近几次自己写进 storage 的整站设置（JSON）。onChanged 是异步的，只记「最后一次」
+// 会被更早的回声撞上 —— 用户打字打一半，框里就被回填成 64px 了
+const SITE_THEME_RECENT_WRITES = [];
+function siteThemeMarkWrite(val) {
+    SITE_THEME_RECENT_WRITES.push(JSON.stringify(val));
+    if (SITE_THEME_RECENT_WRITES.length > 8) SITE_THEME_RECENT_WRITES.shift();
 }
 
 // 整站自定义这一页的 UI（在 createSettingsPanel 里被调用一次）
@@ -731,6 +760,7 @@ function buildSiteThemeTab(root) {
             const val = siteThemeNormalize(collect());
             config.siteTheme = val;
             applySiteTheme();
+            siteThemeMarkWrite(val);
             chrome.storage.local.set({ pickcatSiteTheme: val });
         }, 260);
     }
@@ -760,6 +790,22 @@ function buildSiteThemeTab(root) {
     ].forEach(function (id) {
         const el = E(id);
         if (el) el.addEventListener('input', save);
+    });
+
+    // 尺寸框：输入时一个字都不改（打到一半被补成 64px 很别扭），
+    // 失焦（点空白处 / Tab 走 / 点了别的控件）统一检查，没单位才补
+    [
+        'stHeaderHeight', 'stFooterPadding', 'stAsideWidth', 'stMainWidth'
+    ].forEach(function (id) {
+        const el = E(id);
+        if (!el) return;
+        el.addEventListener('blur', function () {
+            const before = el.value;
+            const after = siteThemeUnitize(before);
+            if (after === before.trim()) return;
+            el.value = after;
+            save();
+        });
     });
 
     // 圆角滑块：拖动即时改页面，存储仍走 260ms 防抖
@@ -802,6 +848,7 @@ function buildSiteThemeTab(root) {
 
     E('stReset').addEventListener('click', function () {
         chrome.storage.local.set({ pickcatSiteTheme: null }, function () {
+            siteThemeMarkWrite(null);
             config.siteTheme = null;
             applySiteTheme();
             fill(null);
@@ -903,89 +950,6 @@ function applyHideCat(hide) {
     }
 }
 
-// ---- 大猫装饰 ----
-// 站点 v2.11 升级后把首页右下角那只猫删了（home-decoration 图片已 404），
-// 这里改成一个完全独立的浮层：用户自己给图，位置 / 大小自己调，关掉就整块移除，
-// 不碰站点的任何节点，所以也不会跟站点后续改版打架。
-const CAT_DECOR_ID = 'pickcat-cat-decor';
-
-function catNumber(v, fallback, min, max) {
-    const n = Number(v);
-    if (!isFinite(n)) return fallback;
-    return Math.max(min, Math.min(max, Math.round(n)));
-}
-
-// 只认「能塞进 <img> 的地址」：data:image / http(s) / 站内 files 接口 / 纯图片 ID
-function catImageValue(v) {
-    const raw = String(v == null ? '' : v).trim();
-    if (!raw) return '';
-    if (/^data:image\//i.test(raw)) return raw;
-    if (/^https?:\/\//i.test(raw)) return raw;
-    if (/^\/api\/v1\/files\//i.test(raw)) return raw;
-    if (/^!\[[^\]]*\]$/.test(raw)) return normalizeImgInput(raw);
-    if (/^[A-Za-z0-9_-]{6,64}$/.test(raw)) return normalizeImgInput(raw);
-    return '';
-}
-
-function applyCatDecor(cat) {
-    const c = cat || config.cat || {};
-    const prev = document.getElementById(CAT_DECOR_ID);
-    const img = catImageValue(c.img);
-    if (c.show !== true || !img) {
-        if (prev) prev.remove();
-        return;
-    }
-
-    let host = prev;
-    if (!host) {
-        host = document.createElement('div');
-        host.id = CAT_DECOR_ID;
-        host.setAttribute('aria-hidden', 'true');
-        host.setAttribute('data-pickcat-decor', 'cat');
-        const im = document.createElement('img');
-        im.alt = '';
-        im.decoding = 'async';
-        host.appendChild(im);
-        // 页面刚起步时 body 可能还没出来，挂到 documentElement 上先顶着
-        (document.body || document.documentElement).appendChild(host);
-    }
-
-    const pos = ['br', 'bl', 'tr', 'tl'].indexOf(c.pos) >= 0 ? c.pos : 'br';
-    const size = catNumber(c.size, 200, 48, 800);
-    const ox = catNumber(c.ox, 32, 0, 2000);
-    const oy = catNumber(c.oy, 32, 0, 2000);
-    const vertical = pos.charAt(0) === 't' ? 'top:' + oy + 'px;' : 'bottom:' + oy + 'px;';
-    const horizontal = pos.charAt(1) === 'l' ? 'left:' + ox + 'px;' : 'right:' + ox + 'px;';
-
-    host.style.cssText =
-        'position:fixed;z-index:2147482000;pointer-events:none;' +
-        'width:' + size + 'px;height:auto;' + vertical + horizontal +
-        'filter:drop-shadow(0 10px 24px rgba(0,0,0,.28));transition:opacity .2s ease;';
-
-    const im = host.querySelector('img');
-    if (im) {
-        if (im.getAttribute('src') !== img) {
-            im.removeAttribute('srcset');
-            im.removeAttribute('sizes');
-            im.setAttribute('src', img);
-        }
-        im.style.cssText = 'display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;';
-    }
-}
-
-// 存进 storage 前先把大猫配置洗一遍，防止手改 storage / 老版本数据把面板和页面弄崩
-function sanitizeCat(raw) {
-    const r = (raw && typeof raw === 'object') ? raw : {};
-    return {
-        show: r.show === true,
-        img: catImageValue(r.img),
-        pos: ['br', 'bl', 'tr', 'tl'].indexOf(r.pos) >= 0 ? r.pos : 'br',
-        size: catNumber(r.size, 200, 60, 520),
-        ox: catNumber(r.ox, 32, 0, 600),
-        oy: catNumber(r.oy, 32, 0, 600)
-    };
-}
-
 // ==========================================
 // 模块 2：社区优化
 // ==========================================
@@ -998,40 +962,526 @@ const CREATION_SHORTCUTS = [
     { key: 'kitten4', id: 'pickcat-custom-kitten4', title: 'Kitten4', url: 'https://kitten4.codemao.cn/', icon: 'icons/kitten4.png', desc: '体验全新升级的源码编辑器' },
     { key: 'kitten3', id: 'pickcat-custom-kitten3', title: 'Kitten3', url: 'https://kitten.codemao.cn/', icon: 'icons/kitten3.png', desc: KITTEN3_DESC },
     { key: 'boxplay', id: 'pickcat-custom-boxplay', title: 'BoxPlay', url: 'https://boxplay.dao3.fun/', icon: 'icons/boxplay.png', desc: '把想象变成作品' },
-    { key: 'voxa', id: 'pickcat-custom-voxa', title: 'VOXA', url: 'https://staging-local.dao3.fun/voxa/', icon: 'icons/dao3.png', desc: '岛3模型在线编辑器' },
-    { key: 'moss', id: 'pickcat-custom-moss', title: 'MOSS编辑器', url: 'https://moss.pickcat.dao3.fun/', icon: 'icons/moss.png', desc: '更自由、更强劲的编辑器' }
+    { key: 'voxa', id: 'pickcat-custom-voxa', title: 'VOXA', url: 'https://staging-local.dao3.fun/voxa/', icon: 'icons/dao3.png', desc: '岛3模型在线编辑器' }
 ];
 
-// 用户自己加的入口（存在 pickcatCustomLinks 里），字段比内置的省：{ id, title, url, icon }
-function customShortcutList() {
-    const arr = Array.isArray(config.customLinks) ? config.customLinks : [];
-    return arr.filter(l => l && l.title && /^https?:\/\//i.test(String(l.url || ''))).map(l => ({
-        key: 'custom-' + l.id,
-        id: 'pickcat-custom-' + l.id,
-        title: String(l.title).slice(0, 24),
-        url: String(l.url),
-        icon: (l.icon && /^(data:image\/|https?:\/\/)/i.test(String(l.icon))) ? l.icon : 'icons/icon32.png',
-        desc: String(l.url).replace(/^https?:\/\//i, '').replace(/\/$/, '').slice(0, 48),
-        custom: true
+// ==========================================
+// 创作入口统一模型：站点自带 + 扩展自带 + 用户自定义
+// ==========================================
+// key 规则（改 key 会让老用户的设置失效，别乱改）：
+//   site:<hostname>  站点自己的编辑器卡（MOSS / KittenN / CoCo / 海龟…）
+//   sc:<key>         扩展自带的入口（kitten4 / kitten3 / boxplay / voxa）
+//   custom:<id>      用户自己加的入口（存在 pickcatCustomLinks 里）
+// 站点卡的 key 用域名而不是标题：站点改文案时认不出卡，改域名才会。
+const SITE_EDITOR_ATTR = 'data-pickcat-ed-key';
+const EDITOR_DESC_ATTR = 'data-pickcat-ed-desc';
+const EDITOR_CELL_ATTR = 'data-pickcat-ed-cell';
+const EDITOR_ORIG_TITLE = 'data-pickcat-ed-title';
+const EDITOR_ORIG_STYLE = 'data-pickcat-ed-style';
+const EDITOR_ORIG_SRC = 'data-pickcat-ed-src';
+const EDITOR_ORIG_SRCSET = 'data-pickcat-ed-srcset';
+
+// 站点自带入口的默认简介。用户改过就用用户的，没改过就补这一行；
+// 用户在面板里把简介清空，表示「这一行不要」，不会再回落到这里。
+const EDITOR_DEFAULT_DESCS = {
+    'moss.pickcat.dao3.fun': '更自由、更强劲的编辑器',
+    'kn.codemao.cn': '三端合一的新一代编辑器',
+    'coco.codemao.cn': '让世界没有难做的App',
+    'turtle.codemao.cn': '学习python，如此简单'
+};
+
+function editorDefaultDesc(key) {
+    return EDITOR_DEFAULT_DESCS[String(key || '').replace(/^site:/, '')] || '';
+}
+
+function editorHostOf(url) {
+    try {
+        const u = new URL(String(url || ''), location.href);
+        if (!/^https?:$/.test(u.protocol)) return '';
+        return u.hostname.toLowerCase();
+    } catch (e) { return ''; }
+}
+
+// 一个入口元素的 key。先看显式标记（站点改编过 / 我们注入的），再按 href 推。
+function editorKeyOf(el) {
+    if (!el || !el.getAttribute) return '';
+    const marked = el.getAttribute(SITE_EDITOR_ATTR);
+    if (marked) return marked;
+    const sid = el.getAttribute('data-pickcat-sc');
+    if (sid) {
+        const hit = CREATION_SHORTCUTS.find(sc => sc.id === sid);
+        if (hit) return 'sc:' + hit.key;
+        // 多容器场景下我们的 id 会带 -g1 / -g2 后缀，自定义入口的 id 就是它本身
+        const plain = String(sid).replace(/^pickcat-custom-/, '').replace(/-g\d+$/, '');
+        if (CREATION_SHORTCUTS.some(sc => sc.key === plain)) return 'sc:' + plain;
+        return 'custom:' + plain;
+    }
+    const host = editorHostOf(el.getAttribute('href') || '');
+    if (!host) return '';
+    if (!/(^|\.)codemao\.cn$|(^|\.)dao3\.fun$/.test(host)) return '';
+    return 'site:' + host;
+}
+
+// 图片值只放行图片，防止把 javascript: 之类的东西塞进 img.src
+function editorImageValue(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (/^data:image\//i.test(s)) return s;
+    if (/^https?:\/\//i.test(s)) return s.slice(0, 4096);
+    if (/^\/api\/v1\/files\//.test(s)) return s;
+    if (/^!\[[^\]]+\]$/.test(s)) return s.slice(0, 200);
+    if (/^[A-Za-z0-9_-]{6,64}$/.test(s)) return s;
+    return '';
+}
+
+function sanitizeEditors(raw) {
+    const out = { order: [], prefs: {}, meta: {} };
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const text = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
+    const validKey = (k) => /^(site|sc|custom):/.test(String(k || ''));
+
+    const seen = {};
+    (Array.isArray(src.order) ? src.order : []).forEach((k) => {
+        const key = String(k || '').trim();
+        if (!key || !validKey(key) || seen[key]) return;
+        seen[key] = true;
+        out.order.push(key);
+    });
+
+    const prefs = (src.prefs && typeof src.prefs === 'object') ? src.prefs : {};
+    Object.keys(prefs).forEach((k) => {
+        if (!validKey(k)) return;
+        const p = prefs[k] || {};
+        const one = {};
+        if (p.hidden === true) one.hidden = true;
+        const t = text(p.title, 24);
+        if (t) one.title = t;
+        // 简介允许空字符串：那表示「不要这一行」，所以看的是字段在不在。
+        if (Object.prototype.hasOwnProperty.call(p, 'desc')) one.desc = text(p.desc, 60);
+        const icon = editorImageValue(p.icon);
+        if (icon) one.icon = icon;
+        if (Object.keys(one).length) out.prefs[k] = one;
+    });
+
+    const meta = (src.meta && typeof src.meta === 'object') ? src.meta : {};
+    Object.keys(meta).forEach((k) => {
+        if (!/^site:/.test(k)) return;
+        const m = meta[k] || {};
+        // 旧版本把页脚的「用户服务协议 / 个人信息保护政策」也误当成创作入口存过，
+        // 这里顺手清掉；面板按 url 也能再挡一次。
+        if (/\/docs\//i.test(String(m.url || ''))) return;
+        out.meta[k] = {
+            title: text(m.title, 24),
+            url: text(m.url, 300),
+            icon: text(m.icon, 500)
+        };
+    });
+    return out;
+}
+
+function editorPrefs() {
+    if (!config.editors || typeof config.editors !== 'object' ||
+        !Array.isArray(config.editors.order)) {
+        config.editors = sanitizeEditors(config.editors);
+    }
+    return config.editors;
+}
+
+function editorPrefOf(key) {
+    const p = editorPrefs().prefs || {};
+    return p[key] || {};
+}
+
+// 老版本把扩展自带的 4 个入口存在 pickcatShortcutOn 里，读的时候继续认，写的时候不再写。
+function editorHidden(key) {
+    const p = editorPrefOf(key);
+    if (typeof p.hidden === 'boolean') return p.hidden;
+    if (/^sc:/.test(key)) {
+        const on = (config.shortcutOn && typeof config.shortcutOn === 'object') ? config.shortcutOn : {};
+        return on[key.slice(3)] === false;
+    }
+    return false;
+}
+
+// 一个 key 的最终展示内容：默认值 → 站点缓存 → 用户覆盖
+function editorResolve(key) {
+    let base = null;
+    if (/^sc:/.test(key)) {
+        const sc = CREATION_SHORTCUTS.find(x => 'sc:' + x.key === key);
+        if (!sc) return null;
+        base = { key: key, kind: 'shortcut', title: sc.title, desc: sc.desc, icon: sc.icon, url: sc.url };
+    } else if (/^custom:/.test(key)) {
+        const id = key.slice(7);
+        const link = (config.customLinks || []).find(l => String(l.id) === id);
+        if (!link) return null;
+        const url = String(link.url || '');
+        base = {
+            key: key, kind: 'custom',
+            title: String(link.title || '').slice(0, 24),
+            desc: (link.desc !== undefined) ? String(link.desc || '')
+                : url.replace(/^https?:\/\//i, '').replace(/\/$/, '').slice(0, 48),
+            icon: String(link.icon || ''),
+            url: url
+        };
+    } else if (/^site:/.test(key)) {
+        const m = (editorPrefs().meta || {})[key] || {};
+        base = {
+            key: key, kind: 'site',
+            title: m.title || '', desc: editorDefaultDesc(key),
+            icon: m.icon || '', url: m.url || ''
+        };
+    } else {
+        return null;
+    }
+    const p = editorPrefOf(key);
+    if (p.title) base.title = p.title;
+    if (Object.prototype.hasOwnProperty.call(p, 'desc')) base.desc = p.desc;
+    if (p.icon) base.icon = p.icon;
+    base.hidden = editorHidden(key);
+    return base;
+}
+
+// 传入当前页面上实际出现的 key，按用户排序输出；没排过的排在末尾（保持站点原顺序）
+function orderedEditorKeys(keys) {
+    const order = editorPrefs().order || [];
+    const set = {};
+    keys.forEach(k => { if (k) set[k] = true; });
+    const out = [];
+    order.forEach(k => { if (set[k] && out.indexOf(k) < 0) out.push(k); });
+    keys.forEach(k => { if (k && out.indexOf(k) < 0) out.push(k); });
+    return out;
+}
+
+function editorIndexOf(key, keys) {
+    const idx = orderedEditorKeys(keys).indexOf(key);
+    return idx < 0 ? 999 : idx;
+}
+
+// 取卡片的标题文字：先剔掉我们塞进去的简介小字，否则会被拼成「MOSS更自由、更强劲的编辑器」
+function editorTitleText(item) {
+    const cell = item.querySelector('span.min-w-0.flex-1') || item.querySelector('span.flex-1');
+    if (!cell) return (item.textContent || '').trim();
+    const copy = cell.cloneNode(true);
+    copy.querySelectorAll('[' + EDITOR_DESC_ATTR + ']').forEach(n => n.remove());
+    return (copy.textContent || '').trim();
+}
+
+// 站点卡在页面里只改样式/文字，所有原值都记在 dataset 上，便于一键还原。
+function applySiteEditorCard(item, key, idx) {
+    const p = editorPrefOf(key);
+    const descWanted = Object.prototype.hasOwnProperty.call(p, 'desc')
+        ? p.desc : editorDefaultDesc(key);
+
+    item.setAttribute(SITE_EDITOR_ATTR, key);
+    item.style.order = String(idx);
+
+    if (p.hidden) {
+        if (!item.hasAttribute(EDITOR_ORIG_STYLE)) {
+            item.setAttribute(EDITOR_ORIG_STYLE, item.getAttribute('style') || '');
+        }
+        item.style.display = 'none';
+    } else if (item.hasAttribute(EDITOR_ORIG_STYLE)) {
+        const orig = item.getAttribute(EDITOR_ORIG_STYLE) || '';
+        item.setAttribute('style', orig || '');
+        if (!orig) item.removeAttribute('style');
+        item.removeAttribute(EDITOR_ORIG_STYLE);
+        item.style.order = String(idx);
+    }
+
+    const cell = item.querySelector('span.min-w-0.flex-1') || item.querySelector('span.flex-1');
+    if (!cell) return;
+
+    // 标题：只改原有那个文本节点，不重建结构
+    const textNode = Array.prototype.slice.call(cell.childNodes)
+        .find(n => n.nodeType === 3 && (n.nodeValue || '').trim());
+    if (textNode) {
+        if (p.title) {
+            if (!cell.hasAttribute(EDITOR_ORIG_TITLE)) {
+                cell.setAttribute(EDITOR_ORIG_TITLE, textNode.nodeValue);
+            }
+            textNode.nodeValue = p.title;
+        } else if (cell.hasAttribute(EDITOR_ORIG_TITLE)) {
+            textNode.nodeValue = cell.getAttribute(EDITOR_ORIG_TITLE) || textNode.nodeValue;
+            cell.removeAttribute(EDITOR_ORIG_TITLE);
+        }
+    }
+
+    // 简介：标题格改成上下两行，再塞一行小字
+    if (descWanted) {
+        if (!cell.hasAttribute(EDITOR_CELL_ATTR)) {
+            cell.setAttribute(EDITOR_CELL_ATTR, cell.getAttribute('style') || '');
+            cell.style.display = 'flex';
+            cell.style.flexDirection = 'column';
+            cell.style.alignItems = 'flex-start';
+            cell.style.justifyContent = 'center';
+            cell.style.lineHeight = '1.2';
+        }
+        let small = cell.querySelector('[' + EDITOR_DESC_ATTR + ']');
+        if (!small) {
+            small = document.createElement('span');
+            small.setAttribute(EDITOR_DESC_ATTR, '');
+            small.style.cssText = 'display:block;margin-top:2px;font-size:11px;line-height:1.1rem;' +
+                'color:var(--ui-text-muted,currentColor);opacity:.7;max-width:100%;' +
+                'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            cell.appendChild(small);
+        }
+        if (small.textContent !== descWanted) small.textContent = descWanted;
+    } else {
+        const small = cell.querySelector('[' + EDITOR_DESC_ATTR + ']');
+        if (small) small.remove();
+        if (cell.hasAttribute(EDITOR_CELL_ATTR)) {
+            const orig = cell.getAttribute(EDITOR_CELL_ATTR) || '';
+            cell.setAttribute('style', orig || '');
+            if (!orig) cell.removeAttribute('style');
+            cell.removeAttribute(EDITOR_CELL_ATTR);
+        }
+    }
+
+    // 图标
+    const img = item.querySelector('img');
+    if (img) {
+        const want = p.icon ? iconSrc(p.icon) : '';
+        if (want) {
+            if (!img.hasAttribute(EDITOR_ORIG_SRC)) {
+                img.setAttribute(EDITOR_ORIG_SRC, img.getAttribute('src') || '');
+                img.setAttribute(EDITOR_ORIG_SRCSET, img.getAttribute('srcset') || '');
+            }
+            img.removeAttribute('srcset');
+            img.removeAttribute('sizes');
+            if (img.getAttribute('src') !== want) img.src = want;
+            img.style.objectFit = 'contain';
+        } else if (img.hasAttribute(EDITOR_ORIG_SRC)) {
+            const src = img.getAttribute(EDITOR_ORIG_SRC) || '';
+            const srcset = img.getAttribute(EDITOR_ORIG_SRCSET) || '';
+            if (src) img.setAttribute('src', src);
+            if (srcset) img.setAttribute('srcset', srcset);
+            img.removeAttribute(EDITOR_ORIG_SRC);
+            img.removeAttribute(EDITOR_ORIG_SRCSET);
+            img.style.objectFit = '';
+        }
+    }
+}
+
+function restoreEditorCards() {
+    document.querySelectorAll('[' + SITE_EDITOR_ATTR + ']').forEach((item) => {
+        if (item.hasAttribute(EDITOR_ORIG_STYLE)) {
+            const orig = item.getAttribute(EDITOR_ORIG_STYLE) || '';
+            item.setAttribute('style', orig || '');
+            if (!orig) item.removeAttribute('style');
+            item.removeAttribute(EDITOR_ORIG_STYLE);
+        }
+        if (item.style) item.style.removeProperty('order');
+        item.removeAttribute(SITE_EDITOR_ATTR);
+
+        const cell = item.querySelector('span.min-w-0.flex-1') || item.querySelector('span.flex-1');
+        if (cell) {
+            const small = cell.querySelector('[' + EDITOR_DESC_ATTR + ']');
+            if (small) small.remove();
+            if (cell.hasAttribute(EDITOR_ORIG_TITLE)) {
+                const textNode = Array.prototype.slice.call(cell.childNodes)
+                    .find(n => n.nodeType === 3 && (n.nodeValue || '').trim());
+                if (textNode) textNode.nodeValue = cell.getAttribute(EDITOR_ORIG_TITLE) || textNode.nodeValue;
+                cell.removeAttribute(EDITOR_ORIG_TITLE);
+            }
+            if (cell.hasAttribute(EDITOR_CELL_ATTR)) {
+                const orig = cell.getAttribute(EDITOR_CELL_ATTR) || '';
+                cell.setAttribute('style', orig || '');
+                if (!orig) cell.removeAttribute('style');
+                cell.removeAttribute(EDITOR_CELL_ATTR);
+            }
+        }
+
+        const img = item.querySelector('img');
+        if (img && img.hasAttribute(EDITOR_ORIG_SRC)) {
+            const src = img.getAttribute(EDITOR_ORIG_SRC) || '';
+            const srcset = img.getAttribute(EDITOR_ORIG_SRCSET) || '';
+            if (src) img.setAttribute('src', src);
+            if (srcset) img.setAttribute('srcset', srcset);
+            img.removeAttribute(EDITOR_ORIG_SRC);
+            img.removeAttribute(EDITOR_ORIG_SRCSET);
+            img.style.objectFit = '';
+        }
+    });
+    // 我们自己克隆的入口也把 order 撤掉
+    document.querySelectorAll('a[data-pickcat-sc]').forEach((el) => {
+        if (el.style) el.style.removeProperty('order');
+    });
+}
+
+// 把页面上真实出现的站点入口记进 meta：面板在创作栏没渲染的页面上打开也能列出来
+function saveEditorMeta(found) {
+    const eds = editorPrefs();
+    let changed = false;
+    Object.keys(found).forEach((key) => {
+        const pref = editorPrefOf(key);
+        const next = found[key];
+        const prev = eds.meta[key] || {};
+        // 用户改过名字/图标时，meta 里保留站点原值，这样「恢复默认」才回得去
+        const title = pref.title ? (prev.title || next.title) : next.title;
+        const icon = pref.icon ? (prev.icon || next.icon) : next.icon;
+        if (prev.title === title && prev.url === next.url && prev.icon === icon) return;
+        eds.meta[key] = { title: title, url: next.url, icon: icon };
+        changed = true;
+    });
+    if (changed) {
+        try { chrome.storage.local.set({ pickcatEditors: sanitizeEditors(eds) }); } catch (e) { }
+    }
+}
+
+// 容器分组：同一个父节点里的入口算一组，组内各自排序（右侧栏和顶栏弹层是两组，互不影响）
+function collectEditorContainers() {
+    const groups = [];
+    document.querySelectorAll('a[href]').forEach((a) => {
+        if (a.closest('#pickcat-settings-host')) return;
+        if (a.closest('[data-pickcat-suite]')) return;
+        if (a.hasAttribute(CLONE_FLAG)) return;
+        if (!isCreationLink(a)) return;
+        const parent = a.parentNode;
+        if (!parent || !parent.isConnected) return;
+        let g = groups.find(x => x.parent === parent);
+        if (!g) { g = { parent: parent, items: [] }; groups.push(g); }
+        g.items.push(a);
+    });
+    return groups;
+}
+
+// 真正的入口总入口：隐藏、改名、改简介、换图标、排序，全部在这里落地
+function applyEditorEntries() {
+    if (!config.kitten4) { restoreEditorCards(); return; }
+    const groups = collectEditorContainers();
+    if (!groups.length) return;
+
+    const foundMeta = {};
+    groups.forEach((g) => {
+        g.items.forEach((item) => {
+            const key = editorKeyOf(item);
+            if (!key || !/^site:/.test(key)) return;
+            const img = item.querySelector('img');
+            foundMeta[key] = {
+                title: (item.getAttribute(EDITOR_ORIG_TITLE) || editorTitleText(item)).slice(0, 24),
+                url: (item.getAttribute('href') || '').slice(0, 300),
+                icon: ((img && img.getAttribute(EDITOR_ORIG_SRC)) || (img && img.getAttribute('src')) || '').slice(0, 500)
+            };
+        });
+    });
+    saveEditorMeta(foundMeta);
+
+    groups.forEach((g) => {
+        const keys = g.items.map(editorKeyOf).filter(Boolean);
+        const ordered = orderedEditorKeys(keys);
+        const parentStyle = getComputedStyle(g.parent);
+        const canOrder = /flex|grid/.test(parentStyle.display);
+
+        g.items.forEach((item) => {
+            const key = editorKeyOf(item);
+            if (!key) return;
+            const idx = editorIndexOf(key, keys);
+            if (/^site:/.test(key)) applySiteEditorCard(item, key, idx);
+            else item.style.order = String(idx);
+        });
+
+        // 容器不是 flex/grid 时 order 不生效，退化成真的搬节点
+        if (!canOrder) {
+            const sorted = ordered
+                .map(k => g.items.find(x => editorKeyOf(x) === k))
+                .filter(Boolean);
+            for (let i = 1; i < sorted.length; i++) {
+                if (!sorted[i - 1].parentNode) continue;
+                g.parent.insertBefore(sorted[i], sorted[i - 1].nextSibling);
+            }
+        }
+    });
+
+    // 网格模式补出来的卡不在上面这些容器里，单独按全局顺序补一次 order
+    const allKeys = groups.reduce((acc, g) => acc.concat(g.items.map(editorKeyOf)), []);
+    const globalOrder = orderedEditorKeys(allKeys);
+    document.querySelectorAll('a[data-pickcat-sc]').forEach((el) => {
+        const key = editorKeyOf(el);
+        if (!key) return;
+        let idx = globalOrder.indexOf(key);
+        if (idx < 0) idx = 900;
+        el.style.order = String(idx);
+    });
+}
+
+// 页面上真实出现的入口顺序。面板列表以它为基准，才不会出现
+// 「面板里排第三、页面上却在最后」这种两套顺序打架的情况。
+function liveEditorKeyOrder() {
+    const out = [];
+    collectEditorContainers().forEach((g) => {
+        g.items.forEach((item) => {
+            const key = editorKeyOf(item);
+            if (key && out.indexOf(key) < 0) out.push(key);
+        });
+    });
+    return out;
+}
+
+function setEditorPatch(key, patch) {
+    const eds = sanitizeEditors(editorPrefs());
+    const cur = Object.assign({}, eds.prefs[key] || {});
+    Object.assign(cur, patch);
+    ['hidden', 'title', 'desc', 'icon'].forEach((f) => {
+        if (patch[f] === '' && f !== 'desc') delete cur[f];
+    });
+    if (!Object.keys(cur).length) delete eds.prefs[key];
+    else eds.prefs[key] = cur;
+    if (eds.order.indexOf(key) < 0) eds.order.push(key);
+    config.editors = eds;
+    chrome.storage.local.set({ pickcatEditors: eds }, () => loadAllConfigs());
+}
+
+function resetEditor(key) {
+    const eds = sanitizeEditors(editorPrefs());
+    delete eds.prefs[key];
+    config.editors = eds;
+    chrome.storage.local.set({ pickcatEditors: eds }, () => loadAllConfigs());
+}
+
+// 排序落盘：把给定顺序插到 order 最前面，没提到的保持原顺序跟在后面
+function commitEditorOrder(keys) {
+    const eds = sanitizeEditors(editorPrefs());
+    const seen = {};
+    const next = [];
+    keys.forEach((k) => {
+        if (!k || seen[k]) return;
+        seen[k] = true;
+        next.push(k);
+    });
+    (eds.order || []).forEach((k) => { if (!seen[k]) { seen[k] = true; next.push(k); } });
+    eds.order = next;
+    config.editors = eds;
+    chrome.storage.local.set({ pickcatEditors: eds }, () => loadAllConfigs());
+}
+
+// 用户自己加的入口存在 pickcatCustomLinks 里，字段：{ id, title, url, icon, desc? }
+// 这里只负责把「用户自定义」和「扩展自带」拼成同一份可注入清单。
+
+// 当前真正该出现在创作栏里的入口 = 扩展自带里没被单独关掉的 + 用户自定义的（都已套用改名/简介/图标）
+function visibleShortcuts() {
+    const entries = CREATION_SHORTCUTS.map(sc => editorResolve('sc:' + sc.key))
+        .concat((Array.isArray(config.customLinks) ? config.customLinks : [])
+            .filter(l => l && l.title && /^https?:\/\//i.test(String(l.url || '')))
+            .map(l => editorResolve('custom:' + l.id)))
+        .filter(Boolean);
+    return entries.filter(e => !e.hidden).map(e => ({
+        key: e.key,
+        id: 'pickcat-custom-' + (e.kind === 'custom' ? e.key.slice(7) : e.key.slice(3)),
+        title: e.title || e.key,
+        url: e.url,
+        icon: e.icon || 'icons/icon32.png',
+        desc: e.desc,
+        custom: e.kind === 'custom'
     }));
 }
 
-// 当前真正该出现在创作栏里的入口 = 内置里没被单独关掉的 + 用户自定义的
-function visibleShortcuts() {
-    const on = (config.shortcutOn && typeof config.shortcutOn === 'object') ? config.shortcutOn : {};
-    return CREATION_SHORTCUTS.filter(sc => on[sc.key] !== false).concat(customShortcutList());
-}
-
-// 标题 → 入口定义（倒反天罡网格模式靠标题认领已生成的卡）
-function shortcutByTitle() {
-    const map = {};
-    visibleShortcuts().forEach(sc => { map[sc.title] = sc; });
-    return map;
-}
-
-// 所有可能的 id（内置 + 自定义），清历史遗留时用
+// 所有可能的 id（内置 + 自定义，不论是否隐藏），清历史遗留时用
 function allShortcutIds() {
-    return CREATION_SHORTCUTS.map(sc => sc.id).concat(customShortcutList().map(sc => sc.id));
+    const ids = CREATION_SHORTCUTS.map(sc => 'pickcat-custom-' + sc.key);
+    (Array.isArray(config.customLinks) ? config.customLinks : []).forEach(l => {
+        if (l && l.id) ids.push('pickcat-custom-' + l.id);
+    });
+    return ids;
 }
 
 function injectCreationShortcuts() {
@@ -1087,6 +1537,76 @@ function injectCreationShortcuts() {
     });
     if (!groups.length) return;
 
+    // 把一个克隆节点改成某个入口的样子：新插的和已经存在的都走这里，
+    // 这样用户改名/改简介/换图标之后，创作栏里的卡片不用等重渲染就能跟上。
+    const decorate = (node, sc) => {
+        node.setAttribute('data-pickcat-sc', sc.id);
+        node.setAttribute('aria-label', sc.title);
+        if (node.getAttribute('href') !== sc.url) node.setAttribute('href', sc.url);
+        node.target = '_blank';
+
+        const img = node.querySelector('img');
+        if (img) {
+            // 站点的图标是 <img srcset="/_ipx/s_28x28/… 1x, … 2x">。
+            // 只改 src 的话浏览器仍会按 srcset 取图 —— 结果要么显示 KittenN 的图标，
+            // 要么因为候选地址异常而整个空白（就是一个空的深色方块），所以先摘掉 srcset / sizes。
+            img.removeAttribute('srcset');
+            img.removeAttribute('sizes');
+            img.removeAttribute('loading');
+            const want = iconSrc(sc.icon);
+            if (img.getAttribute('src') !== want) img.src = want;
+            img.style.objectFit = 'contain';
+            const shell = img.parentElement;
+            if (shell && shell.hasAttribute('data-image-state')) shell.setAttribute('data-image-state', 'loaded');
+        }
+
+        const cell = node.querySelector('span.min-w-0.flex-1') || node.querySelector('span.flex-1');
+        if (cell) {
+            const textNode = Array.prototype.slice.call(cell.childNodes)
+                .find(n => n.nodeType === 3 && (n.nodeValue || '').trim());
+            if (textNode) {
+                if (textNode.nodeValue !== sc.title) textNode.nodeValue = sc.title;
+            } else {
+                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                let t;
+                while ((t = walker.nextNode())) {
+                    if (t.nodeValue.includes('KittenN')) {
+                        t.nodeValue = t.nodeValue.replace('KittenN', sc.title);
+                        break;
+                    }
+                }
+            }
+            // 副标题那行小字换成自己的简介（原生文案是 KittenN 的「三端合一…」）
+            const oldSub = Array.prototype.slice.call(cell.children)
+                .find(el => !el.hasAttribute('data-pickcat-sc-desc') &&
+                    el.children.length === 0 && el.textContent.trim().startsWith('三端合一'));
+            if (oldSub) oldSub.remove();
+            let small = cell.querySelector('[data-pickcat-sc-desc]');
+            if (sc.desc) {
+                if (!small) {
+                    small = document.createElement('span');
+                    small.setAttribute('data-pickcat-sc-desc', '');
+                    small.style.cssText = 'display:block;margin-top:2px;font-size:11px;line-height:1.1rem;' +
+                        'color:var(--ui-text-muted,currentColor);opacity:.7;max-width:100%;' +
+                        'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                    cell.appendChild(small);
+                }
+                if (small.textContent !== sc.desc) small.textContent = sc.desc;
+            } else if (small) {
+                small.remove();
+            }
+            if (sc.desc || small) {
+                if (cell.style.display !== 'flex') {
+                    cell.style.display = 'flex';
+                    cell.style.flexDirection = 'column';
+                    cell.style.alignItems = 'flex-start';
+                    cell.style.justifyContent = 'center';
+                    cell.style.lineHeight = '1.2';
+                }
+            }
+        }
+    };
+
     groups.forEach((group, gi) => {
         const parent = group.parent;
         const template = group.template;
@@ -1096,45 +1616,16 @@ function injectCreationShortcuts() {
             const id = gi === 0 ? sc.id : sc.id + '-g' + gi;
             // 这个容器里已经有我们的入口了：跳到它后面继续（保证顺序稳定、不重复插）
             const existing = parent.querySelector('a[data-pickcat-sc="' + sc.id + '"]');
-            if (existing) { anchor = existing; return; }
+            if (existing) {
+                existing.id = id;
+                decorate(existing, sc);
+                anchor = existing;
+                return;
+            }
 
             const node = template.cloneNode(true);
             node.id = id;
-            node.href = sc.url;
-            node.target = '_blank';
-            // 标记「这是我做的入口」：下次进来靠它认出「历史遗留的坏克隆」。
-            node.setAttribute('data-pickcat-sc', sc.id);
-            node.setAttribute('aria-label', sc.title);
-
-            const img = node.querySelector('img');
-            if (img) {
-                // 站点的图标是 <img srcset="/_ipx/s_28x28/… 1x, … 2x">。
-                // 只改 src 的话浏览器仍会按 srcset 取图 —— 结果要么显示 KittenN 的图标，
-                // 要么因为候选地址异常而整个空白（就是一个空的深色方块），所以先摘掉 srcset / sizes。
-                img.removeAttribute('srcset');
-                img.removeAttribute('sizes');
-                img.removeAttribute('loading');
-                img.src = iconSrc(sc.icon);
-                img.style.objectFit = 'contain';
-                const shell = img.parentElement;
-                if (shell && shell.hasAttribute('data-image-state')) shell.setAttribute('data-image-state', 'loaded');
-            }
-
-            const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-            let textNode;
-            while ((textNode = walker.nextNode())) {
-                if (textNode.nodeValue.includes('KittenN')) {
-                    textNode.nodeValue = textNode.nodeValue.replace('KittenN', sc.title);
-                    break;
-                }
-            }
-            // 副标题那行小字换成自己的简介（原生文案是 KittenN 的「三端合一…」）
-            node.querySelectorAll('span, div, p').forEach(el => {
-                if (el.children.length === 0 && el.textContent.trim().startsWith('三端合一')) {
-                    el.textContent = sc.desc;
-                }
-            });
-
+            decorate(node, sc);
             if (!anchor.isConnected || anchor.parentNode !== parent) anchor = template;
             if (!parent.isConnected) return;
             parent.insertBefore(node, anchor.nextSibling);
@@ -1192,6 +1683,22 @@ function revertByKind(kind, containerClass) {
 
 function revertCreationCards() {
     revertByKind('creation', 'pickcat-grid-layout');
+    document.querySelectorAll('[' + GRID_SIG_ATTR + ']').forEach(el => el.removeAttribute(GRID_SIG_ATTR));
+}
+
+// 网格内容签名：有哪些卡、什么顺序、什么名字/简介，任何一个变了就要重建
+const GRID_SIG_ATTR = 'data-pickcat-grid-sig';
+function creationGridSignature(container) {
+    const keys = Array.from(container.querySelectorAll('a')).filter(isCreationLink)
+        .map(el => editorKeyOf(el)).filter(Boolean);
+    return JSON.stringify([
+        keys,
+        editorPrefs().order,
+        editorPrefs().prefs,
+        (Array.isArray(config.customLinks) ? config.customLinks : [])
+            .map(l => [l.id, l.title, l.desc === undefined ? '' : l.desc, l.icon]),
+        config.kitten4 === true
+    ]);
 }
 
 function revertCategoryList() {
@@ -1224,6 +1731,11 @@ function isCreationLink(a) {
     if (!href) return false;
     if (href.indexOf('/forum') >= 0 || href.indexOf('/post') >= 0 || href.indexOf('/search') >= 0) return false;
     if (href.indexOf('/profile') >= 0) return false;
+    if (href.indexOf('/docs') >= 0) return false;
+    // 页脚那些「用户服务协议 / 个人信息保护政策」也是 codemao / dao3 的外链、
+    // 文字也不长，只靠长度分不掉：真入口一定是「图标 + 标题格」两件套。
+    if (!a.querySelector('img, svg')) return false;
+    if (!a.querySelector('span.min-w-0.flex-1') && !a.querySelector('span.flex-1')) return false;
     if (/codemao\.cn/i.test(href) || /dao3\.fun/i.test(href)) return true;
     return false;
 }
@@ -1250,31 +1762,35 @@ function transformCreationCards() {
         break;
     }
     if (!heading || !listContainer) { revertCreationCards(); return; }
-    if (listContainer.classList.contains('pickcat-grid-layout')) return;
+
+    // 网格建好之后再改设置（显示开关 / 排序 / 名称简介），以前这里直接 return，
+    // 于是网格永远停在旧样子；改成签名比对：内容或顺序真的变了才重建。
+    const signature = creationGridSignature(listContainer);
+    if (listContainer.classList.contains('pickcat-grid-layout') &&
+        listContainer.getAttribute(GRID_SIG_ATTR) === signature) return;
+    revertCreationCards();
 
     const items = Array.from(listContainer.querySelectorAll('a')).filter(isCreationLink);
-    if (items.length === 0) { revertCreationCards(); return; }
+    if (items.length === 0) return;
 
     listContainer.classList.add('pickcat-grid-layout');
+    listContainer.setAttribute(GRID_SIG_ATTR, signature);
+    const itemKeys = items.map(editorKeyOf);
+    // 兜底顺序：某个入口这一轮取不到 key（href 被站点改写等）时，
+    // order 会落到 999 被甩到网格最后 —— 用页面上的全量顺序补齐。
+    const baseKeys = itemKeys.concat(liveEditorKeyOrder().filter(k => itemKeys.indexOf(k) < 0));
 
-    const sawShortcut = {};
+    const seenKeys = {};
     items.forEach(item => {
-        const href = item.getAttribute('href');
-        const titleText = item.querySelector('span.flex-1')?.textContent.trim() || item.textContent.trim();
-        const imgSrc = item.querySelector('img')?.getAttribute('src');
-        const sc = shortcutByTitle()[titleText];
-        if (sc) sawShortcut[titleText] = true;
-
-        let descText = '';
-        if (sc) {
-            descText = sc.desc;
-        } else if (titleText.includes('Python') || titleText.includes('Py') || titleText.includes('海龟')) {
-            descText = '学习python，如此简单';
-        } else if (titleText.includes('KittenN') || titleText.includes('KN')) {
-            descText = '三端合一的新一代编辑器';
-        } else if (titleText.includes('CoCo')) {
-            descText = '让世界没有难做的App';
-        }
+        const key = editorKeyOf(item);
+        const ed = key ? editorResolve(key) : null;
+        if (ed && ed.hidden) return;
+        if (key) seenKeys[key] = true;
+        const href = (ed && ed.url) || item.getAttribute('href');
+        const titleText = (ed && ed.title) || editorTitleText(item);
+        // 简介只认统一模型：站点自带、扩展自带、用户自定义，都从同一处覆盖
+        const descText = ed ? ed.desc : '';
+        const imgSrc = (ed && ed.icon) ? iconSrc(ed.icon) : (item.querySelector('img')?.getAttribute('src'));
 
         const clone = document.createElement('a');
         clone.setAttribute(CLONE_FLAG, 'creation');
@@ -1287,14 +1803,12 @@ function transformCreationCards() {
 
         let innerHtml = `
             <div data-slot="body" class="p-4 sm:p-6 min-w-0 contents">
-                <span class="text-[15px] leading-[1.4] font-bold desktop:text-base">${titleText}</span>
-                <span class="mt-1 text-[11px] leading-4 text-muted">${descText}</span>
+                <span class="text-[15px] leading-[1.4] font-bold desktop:text-base">${escapeHtmlText(titleText)}</span>
+                <span class="mt-1 text-[11px] leading-4 text-muted">${escapeHtmlText(descText)}</span>
         `;
 
         if (imgSrc) {
-            let finalImgSrc = imgSrc;
-            if (titleText === 'Kitten4') finalImgSrc = safeGetURL('icons/kitten4.png');
-            if (titleText === 'Kitten3') finalImgSrc = safeGetURL('icons/kitten3.png');
+            const finalImgSrc = escapeHtmlText(imgSrc);
 
             innerHtml += `
                 <span class="inline-flex shrink-0 items-center justify-center rounded-md bg-info/10 text-info mt-auto size-9 self-end">
@@ -1313,6 +1827,8 @@ function transformCreationCards() {
 
         const parent = item.parentNode;
         if (!parent) return;
+        // 排序：卡片是 grid 子项，直接给 order（不搬节点，站点结构一根手指不碰）
+        clone.style.order = String(editorIndexOf(key, baseKeys));
         parent.insertBefore(clone, item.nextSibling);
         item.setAttribute(HIDDEN_FLAG, 'creation');
     });
@@ -1321,7 +1837,7 @@ function transformCreationCards() {
     // 就在网格里补一张同款卡，保证开了的几个入口（含自定义）一个都不缺。
     if (config.kitten4) {
         visibleShortcuts().forEach((item) => {
-            if (sawShortcut[item.title]) return;
+            if (seenKeys[item.key]) return;
             if (listContainer.querySelector('#' + item.id)) return;
             const card = document.createElement('a');
             card.setAttribute(CLONE_FLAG, 'creation');
@@ -1331,19 +1847,17 @@ function transformCreationCards() {
             card.setAttribute('href', item.url);
             card.setAttribute('target', '_blank');
             card.setAttribute('aria-label', item.title);
+            card.style.order = String(editorIndexOf(item.key, baseKeys));
             card.innerHTML = `
             <div data-slot="body" class="p-4 sm:p-6 min-w-0 contents">
                 <span class="text-[15px] leading-[1.4] font-bold desktop:text-base">${escapeHtmlText(item.title)}</span>
                 <span class="mt-1 text-[11px] leading-4 text-muted">${escapeHtmlText(item.desc)}</span>
                 <span class="inline-flex shrink-0 items-center justify-center rounded-md bg-info/10 text-info mt-auto size-9 self-end">
-                    <img src="${iconSrc(item.icon)}" alt="" class="size-6 object-contain">
+                    <img src="${escapeHtmlText(iconSrc(item.icon))}" alt="" class="size-6 object-contain">
                 </span>
             </div>`;
 
-            const anchor = listContainer.querySelector('[aria-label="Kitten4"]') ||
-                           listContainer.querySelector('[aria-label="KittenN"]');
-            if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(card, anchor.nextSibling);
-            else listContainer.appendChild(card);
+            listContainer.appendChild(card);
         });
     }
 }
@@ -2021,6 +2535,7 @@ function createSettingsPanel() {
                 --text-muted: #8a8a8a;
                 --border: #e6e6e6;
                 --switch-bg: #d4d4d4;
+                --danger: #d92d20;
                 --radius: 8px;
                 --radius-ctl: 6px;
                 --panel-width: min(520px, 96vw);
@@ -2037,6 +2552,7 @@ function createSettingsPanel() {
                 --text-dimmed: #8f8f8f;
                 --border: #2b2b2b;
                 --switch-bg: #4a4a4a;
+                --danger: #ff6b6b;
                 --scroll-thumb: rgba(255, 255, 255, 0.14);
                 --scroll-thumb-hover: rgba(255, 255, 255, 0.30);
             }
@@ -2261,6 +2777,35 @@ function createSettingsPanel() {
             border: 1px solid var(--border);
         }
         .link-card .link-btn:hover { border-color: var(--primary); color: var(--primary); }
+        .link-note { margin: 10px 2px 0; font-size: 12px; line-height: 1.6; color: var(--text-dimmed, var(--text-muted)); }
+        .link-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .link-chip {
+            padding: 2px 8px; border-radius: 999px; font-size: 11px; line-height: 1.6;
+            background: var(--bg-sunken); color: var(--text-muted);
+            border: 1px solid var(--border-ctl, var(--border));
+        }
+        .link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .link-actions .link-btn { flex: 0 0 auto; }
+        .link-actions .link-btn[disabled] { opacity: .45; cursor: not-allowed; }
+        .link-card .link-status.link-ok { color: var(--primary); }
+        .link-card .link-status.link-err { color: #e5484d; }
+        .link-raw { width: 100%; }
+        .link-raw summary { font-size: 12px; color: var(--text-muted); cursor: pointer; }
+        .link-raw pre {
+            margin: 6px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto;
+            background: var(--bg-sunken); border-radius: 8px;
+            font-size: 11.5px; line-height: 1.5; color: var(--text-muted);
+            white-space: pre-wrap; word-break: break-all;
+        }
+        .link-src { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.6; color: var(--text-main); cursor: pointer; }
+        .link-src input { margin-top: 2px; accent-color: var(--primary); }
+        .seg { display: inline-flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--bg-sunken); border: 1px solid var(--border-ctl, var(--border)); }
+        .seg-btn {
+            padding: 6px 14px; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+            font-size: 12.5px; color: var(--text-muted); transition: background .15s, color .15s;
+        }
+        .seg-btn:hover { color: var(--text-main); }
+        .seg-btn.on { background: var(--primary); color: #fff; }
             .about-link { color: var(--primary); text-decoration: none; }
             .about-link:hover { text-decoration: underline; }
             /* 关于页：检查更新 */
@@ -2301,8 +2846,15 @@ function createSettingsPanel() {
 
             .input-group { display: flex; gap: 8px; width: 100%; margin-top: 8px; }
             .input-group input {
-                flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
-                background: var(--bg-card); color: var(--text-main); font-size: 13px; outline: none;
+                flex: 1; min-width: 0; padding: 8px 12px; border-radius: 8px;
+                border: 1px solid var(--border-ctl, var(--border));
+                background: var(--bg-sunken); color: var(--text-main);
+                font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s;
+            }
+            .input-group input::placeholder { color: var(--text-muted); }
+            .input-group input:focus {
+                border-color: var(--primary);
+                box-shadow: 0 0 0 3px var(--primary-weak);
             }
             .input-group button {
                 padding: 8px 16px; background: var(--primary); color: white; border: none;
@@ -2328,27 +2880,65 @@ function createSettingsPanel() {
             .suffix-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
             .suffix-item { display: flex; justify-content: space-between; padding: 8px; background: var(--bg-card); border-radius: 8px; color: var(--text-main); }
 
-            /* ---------- 外观：大猫装饰 / 自定义创作入口 ---------- */
-            .pc-range { width: 100%; margin: 4px 0 0; accent-color: var(--primary); cursor: pointer; }
-            .sc-chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-            .sc-chip {
-                display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px;
-                border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card);
-                color: var(--text-main); font-size: 12.5px; cursor: pointer; user-select: none;
+            /* ---------- 外观：编辑器顺序与显示 ---------- */
+            .sr-only {
+                position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+                overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
             }
-            .sc-chip input { margin: 0; accent-color: var(--primary); }
-            .suffix-item .sc-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-            .suffix-item .sc-url {
-                font-size: 11px; color: var(--text-muted); max-width: 100%;
+            .ed-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+            .ed-row {
+                border: 1px solid var(--border); border-radius: var(--radius-ctl);
+                background: var(--bg-sunken);
+                transition: border-color .15s, background .15s, opacity .15s;
+            }
+            .ed-row:hover { border-color: var(--border-ctl); }
+            .ed-row.is-off { opacity: .55; }
+            .ed-row.is-open { border-color: var(--primary); }
+            .ed-row.is-dragging {
+                opacity: .92; border-color: var(--primary);
+                box-shadow: 0 8px 20px rgba(0, 0, 0, .18);
+            }
+            .ed-line { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+            .ed-handle {
+                flex-shrink: 0; color: var(--text-muted); font-size: 12px;
+                letter-spacing: -2px; cursor: grab; user-select: none;
+            }
+            .ed-handle:active { cursor: grabbing; }
+            .ed-icon { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; flex-shrink: 0; }
+            .ed-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+            .ed-name {
+                font-size: var(--fs-sm); font-weight: 600; color: var(--text-main);
                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             }
-            .sc-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-            .sc-btns button {
-                background: none; border: 1px solid var(--border); border-radius: 6px;
-                color: var(--text-main); font-size: 12px; padding: 2px 8px; cursor: pointer;
+            .ed-sub {
+                font-size: 11px; color: var(--text-muted);
+                overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             }
-            .sc-btns button:hover { border-color: var(--text-muted); }
-            .sc-btns button.sc-del { color: #ef4444; border-color: rgba(239, 68, 68, 0.35); }
+            .ed-actions { display: flex; gap: 4px; flex-shrink: 0; }
+            .ed-mini {
+                height: 24px; min-width: 24px; padding: 0 4px; border-radius: 6px; cursor: pointer;
+                border: 1px solid var(--border-ctl); background: transparent;
+                color: var(--text-main); font-size: 12px; line-height: 1;
+            }
+            .ed-mini:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+            .ed-mini:disabled { opacity: .3; cursor: default; }
+            .ed-mini-wide { padding: 0 8px; }
+            .ed-switch { flex-shrink: 0; transform: scale(.85); transform-origin: right center; }
+            .ed-edit {
+                display: flex; flex-direction: column; gap: 8px;
+                padding: 10px 10px 10px; border-top: 1px dashed var(--border); margin-top: 2px;
+            }
+            .ed-edit input {
+                width: 100%; padding: 7px 10px; border-radius: 8px; font-size: 13px;
+                border: 1px solid var(--border-ctl, var(--border));
+                background: var(--bg-card); color: var(--text-main); outline: none;
+            }
+            .ed-edit input:focus {
+                border-color: var(--primary);
+                box-shadow: 0 0 0 3px var(--primary-weak);
+            }
+            .ed-edit-iconline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+            .ed-edit-iconline button { flex: 0 0 auto; padding: 6px 10px; font-size: 12px; }
             
             .disabled-area { opacity: 0.4; pointer-events: none; filter: grayscale(1); transition: all 0.3s ease; }
             input[type="file"] { display: none; }
@@ -2358,14 +2948,20 @@ function createSettingsPanel() {
             .ws-search { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; outline: none; }
             .ws-search:focus { border-color: var(--primary); }
             .ws-status { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted); margin-bottom: 10px; gap: 8px; }
-            .ws-safemode { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
-            .ws-safemode input { accent-color: #ef4444; }
+            .ws-tools { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+            .ws-tools .ws-btn { flex: 0 0 auto; padding: 5px 9px; font-size: 11.5px; white-space: nowrap; }
+            .ws-btn.on { background: var(--danger); border-color: var(--danger); color: #fff; }
+            .ws-btn.on:hover { opacity: .9; color: #fff; }
+            .ws-btn.active { border-color: var(--primary); color: var(--primary); background: var(--primary-weak); }
+            .ws-btn.active:hover { opacity: .9; color: var(--primary); }
+            .ws-dev-bar { display: none; gap: 8px; align-items: center; margin-bottom: 10px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--bg-sunken); }
+            .ws-dev-bar.show { display: flex; }
+            #wsDevFile { display: none; }
+            .ws-dev-bar .ws-btn { flex: 0 0 auto; padding: 6px 10px; font-size: 12px; }
+            .ws-dev-tip { flex: 1; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+            .ws-dev-tip code { font-size: 11.5px; padding: 1px 4px; border-radius: 4px; background: var(--bg-card); }
+            .ws-badge.dev { background: var(--primary-weak); color: var(--primary); }
             .ws-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-            .ws-tier { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); margin: -2px 0 10px; }
-            .ws-tier select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 12px; }
-            .ws-tier select.free-on { border-color: #ef4444; color: #ef4444; font-weight: 700; }
-            .ws-tier-hint { font-size: 11px; opacity: .85; }
-            .ws-badge.tier-free { background: rgba(239,68,68,.16); color: #ef4444; }
             .ws-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-muted); font-size: 12px; cursor: pointer; }
             .ws-chip.active { border-color: var(--primary); color: var(--primary); background: rgba(79,70,229,0.12); font-weight: 600; }
             .ws-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -2688,6 +3284,10 @@ function createSettingsPanel() {
                         <svg viewBox="0 0 24 24"><path d="M12 2l1.9 5.1L19 9l-5.1 1.9L12 16l-1.9-5.1L5 9l5.1-1.9L12 2zm6.5 11l.95 2.55L22 16.5l-2.55.95L18.5 20l-.95-2.55L15 16.5l2.55-.95L18.5 13zM5.5 14l.8 2.2L8.5 17l-2.2.8L5.5 20l-.8-2.2L2.5 17l2.2-.8L5.5 14z"/></svg>
                         <span class="nav-text">AI 助手</span>
                     </div>
+                    <div class="nav-item" data-tab="tab-link">
+                        <svg viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
+                        <span class="nav-text">联动</span>
+                    </div>
                     <div class="nav-item" data-tab="tab-about">
                         <svg viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
                         <span class="nav-text">关于</span>
@@ -2798,50 +3398,6 @@ function createSettingsPanel() {
 
                         <div class="row-card">
                             <div class="row-info">
-                                <div class="row-title">大猫装饰</div>
-                                <div class="row-desc">站点升级后原来那只猫没了；打开这个，放一只你自己的猫在页面角落</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="catShowToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        <div id="cat-settings-area" class="disabled-area" style="display: flex; flex-direction: column; gap: 12px;">
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title">猫咪图片</div>
-                                <div class="row-desc">支持图片链接、图片 ID，或直接上传（建议透明底 PNG）</div>
-                                <div class="input-group">
-                                    <input type="text" id="catImgInput" placeholder="https://… 或图片 ID">
-                                    <button id="saveCatImgBtn">保存</button>
-                                </div>
-                                <div class="input-group">
-                                    <button id="uploadCatImgBtn" class="btn-secondary">📁 上传图片</button>
-                                    <button id="clearCatImgBtn" class="btn-danger">🗑️ 清除</button>
-                                </div>
-                                <input type="file" id="catImgFile" accept="image/*">
-                                <div class="row-desc" id="catImgState" style="margin-top: 6px;">未设置</div>
-                            </div>
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title">位置与大小</div>
-                                <div class="input-group">
-                                    <select id="catPosSelect" style="flex:1;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--text-main);font-size:13px;">
-                                        <option value="br">右下角</option>
-                                        <option value="bl">左下角</option>
-                                        <option value="tr">右上角</option>
-                                        <option value="tl">左上角</option>
-                                    </select>
-                                </div>
-                                <div class="row-desc" style="margin-top: 10px;">左右边距 <span id="catOxVal">32</span> px</div>
-                                <input type="range" class="pc-range" id="catOxRange" min="0" max="600" step="4">
-                                <div class="row-desc" style="margin-top: 10px;">上下边距 <span id="catOyVal">32</span> px</div>
-                                <input type="range" class="pc-range" id="catOyRange" min="0" max="600" step="4">
-                                <div class="row-desc" style="margin-top: 10px;">大小 <span id="catSizeVal">200</span> px</div>
-                                <input type="range" class="pc-range" id="catSizeRange" min="60" max="520" step="10">
-                            </div>
-                        </div>
-
-                        <div class="row-card">
-                            <div class="row-info">
                                 <div class="row-title">创作快捷入口</div>
                                 <div class="row-desc">在创作栏追加编辑器入口，关掉即消失</div>
                             </div>
@@ -2852,23 +3408,28 @@ function createSettingsPanel() {
                         </div>
                         <div id="shortcut-settings-area" class="disabled-area" style="display: flex; flex-direction: column; gap: 12px;">
                             <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title">显示哪些编辑器</div>
-                                <div class="row-desc">逐个关掉不想看到的入口</div>
-                                <div class="sc-chip-list" id="shortcutChipList"></div>
+                                <div class="row-title">编辑器顺序与显示</div>
+                                <div class="row-desc">拖动手柄或点上下箭头调整先后；关掉就不再出现在创作栏，站点自带的和自己加的都在这里管</div>
+                                <div class="ed-list" id="editorList"></div>
+                                <div class="row-desc" id="editorHint" style="margin-top: 8px;">打开首页的创作栏后回到这里，站点自带的入口会列出来</div>
+                                <div class="sr-only" id="editorLive" aria-live="polite"></div>
                             </div>
                             <div class="row-card" style="flex-direction: column; align-items: stretch;">
                                 <div class="row-title">自定义创作入口</div>
-                                <div class="row-desc">名称 + 链接就能加，可选图标；会排在自带入口后面</div>
-                                <div class="suffix-list" id="customLinkList"></div>
+                                <div class="row-desc">名称、链接、简介，图标可选；加完会出现在上面的列表里，可以继续排序</div>
                                 <div class="input-group">
                                     <input type="text" id="newLinkTitle" placeholder="名称，如 我的工坊" maxlength="24">
                                     <input type="text" id="newLinkUrl" placeholder="https://…">
                                 </div>
                                 <div class="input-group">
-                                    <button id="pickLinkIconBtn" class="btn-secondary">📁 图标（可选）</button>
+                                    <input type="text" id="newLinkDesc" placeholder="简介（可选，一句话）" maxlength="60">
+                                </div>
+                                <div class="input-group">
+                                    <button id="pickLinkIconBtn" class="btn-secondary">选择图标（可选）</button>
                                     <button id="addLinkBtn">添加</button>
                                 </div>
                                 <input type="file" id="linkIconFile" accept="image/*">
+                                <input type="file" id="editorIconFile" accept="image/*">
                                 <div class="row-desc" id="linkIconState" style="margin-top: 6px;">未选择图标，默认用扩展图标</div>
                             </div>
                         </div>
@@ -2983,19 +3544,20 @@ function createSettingsPanel() {
                         </div>
                         <div class="ws-status">
                             <span id="wsStatusText">已安装 0 个 · 运行中 0 个</span>
-                            <label class="ws-safemode" title="应急逃生：一键停用所有插件、摘掉主题皮肤，页面回到原生样子。安装状态不变，再点一次就恢复">
-                                <input type="checkbox" id="wsSafeMode">
-                                <span>🛑 应急逃生</span>
-                            </label>
+                            <div class="ws-tools">
+                                <button class="ws-btn" id="wsDevMode" type="button"
+                                    title="开发者模式：从本机选一个 .js 插件载入测试。代码只存在本机，不会上传到任何地方">开发者模式</button>
+                                <button class="ws-btn" id="wsSafeMode" type="button"
+                                    title="应急逃生：一键停用所有插件、摘掉主题皮肤，页面回到原生样子。安装状态不变，再点一次就恢复">应急逃生</button>
+                            </div>
                         </div>
-                        <div class="ws-tier" style="display:none">
-                            <span>允许安装：</span>
-                            <select id="wsTier">
-                                <option value="safe">🟢 安全</option>
-                                <option value="balanced">🟡 均衡</option>
-                                <option value="free">🔴 自由</option>
-                            </select>
-                            <span class="ws-tier-hint" id="wsTierHint">主题与纯数据插件，碰不到页面</span>
+                        <div class="ws-dev-bar" id="wsDevBar">
+                            <button class="ws-btn primary" id="wsDevPick" type="button">选择 .js 文件…</button>
+                            <input type="file" id="wsDevFile" accept=".js,.mjs,text/javascript,application/javascript">
+                            <div class="ws-dev-tip">
+                                只在本机沙盒里跑，不会上传。文件开头可写注释声明能力：<br>
+                                <code>/* @pickcat name: 我的插件 permissions: dom-read, ui-interaction hosts: api.example.com version: 0.0.1 */</code>
+                            </div>
                         </div>
                         <div class="ws-chips" id="wsChips" style="display:none">
                             <div class="ws-chip active" data-filter="all">全部</div>
@@ -3011,13 +3573,28 @@ function createSettingsPanel() {
                     <div class="tab-content" id="tab-sitetheme"></div>
 
                     <div class="tab-content" id="tab-ai"></div>
+
+                    <div class="tab-content" id="tab-link">
+                        <div class="section-title">联动</div>
+
+                        <div class="row-card link-card">
+                            <h3 class="link-title">PickScribe · 开发者接入</h3>
+                            <p class="link-status" id="linkStatus">正在找 PickScribe…</p>
+                            <div class="link-chips" id="linkChips"></div>
+                            <button class="link-btn" id="linkBtn" type="button">了解 PickScribe</button>
+                        </div>
+
+                        <p class="link-note">连上之后，读正文 / 读编辑器 / 写编辑器 / 唤起对方助手这些动作都在右下角角色的面板里；「AI 总结用哪边的正文」在「AI 助手」设置里选。</p>
+                        <p class="link-note">两个扩展各自独立运行，只通过页面消息互相打招呼，不共享账号、Cookie 或输入内容。读取与写入都由 PickScribe 自己的确认窗把关。</p>
+                    </div>
+
                     <div class="tab-content" id="tab-about">
                         <div class="about-logo">
                             <img class="logo-light" src="${safeGetURL('icons/black_logo_about.png')}" alt="PICKCAT Plus">
                             <img class="logo-dark" src="${safeGetURL('icons/white_logo_about.png')}" alt="PICKCAT Plus">
                         </div>
                         <div class="row-card" style="flex-direction: column; align-items: flex-start; gap: 12px;">
-                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.13.0 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
+                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.99.0 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
                             <div class="update-row">
                                 <span id="updateStatus" class="update-status">检查中…</span>
                                 <button id="updateBtn" class="update-btn" type="button">检查更新</button>
@@ -3045,12 +3622,6 @@ function createSettingsPanel() {
                                 <button id="resetAllBtn" style="flex:1; padding:10px; background:#ef4444; color:white; border:none; border-radius:8px; cursor:pointer; font:inherit;">🔄 重置所有设置</button>
                                 <button id="resetCancelBtn" style="display:none; padding:10px 14px; background:transparent; color:var(--text-muted); border:1px solid var(--border); border-radius:8px; cursor:pointer; font:inherit;">取消</button>
                             </div>
-                        </div>
-
-                        <div class="row-card link-card">
-                            <h3 class="link-title">🔗 联动 · PickScribe</h3>
-                            <p class="link-status" id="linkStatus">正在找 PickScribe…</p>
-                            <button class="link-btn" id="linkBtn" type="button">了解 PickScribe</button>
                         </div>
 
                         <div class="row-card about-contrib">
@@ -3280,6 +3851,16 @@ function createSettingsPanel() {
     const saveLogoDarkBtn = shadow.getElementById('saveLogoDarkBtn');
     const logoDarkState = shadow.getElementById('logoDarkState');
     const siteThemeTab = buildSiteThemeTab(shadow);
+    // 整站设置跨标签页同步：别的标签改了，这里跟着改；自己刚写进去的那次跳过，
+    // 否则拖动滑块时会被 onChanged 回声把控件回填、手感一顿一顿
+    chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area !== 'local' || !changes.pickcatSiteTheme) return;
+        const next = changes.pickcatSiteTheme.newValue || null;
+        if (SITE_THEME_RECENT_WRITES.indexOf(JSON.stringify(next)) >= 0) return;
+        config.siteTheme = next;
+        if (siteThemeTab && siteThemeTab.fill) siteThemeTab.fill(next);
+        applySiteTheme();
+    });
     const aiTab = buildAiTab(shadow);
     const maskToggle = shadow.getElementById('maskToggle');
     
@@ -3288,34 +3869,23 @@ function createSettingsPanel() {
     const categoryListToggle = shadow.getElementById('categoryListToggle');
     const creationGridToggle = shadow.getElementById('creationGridToggle');
 
-    // 大猫装饰
-    const catShowToggle = shadow.getElementById('catShowToggle');
-    const catSettingsArea = shadow.getElementById('cat-settings-area');
-    const catImgInput = shadow.getElementById('catImgInput');
-    const saveCatImgBtn = shadow.getElementById('saveCatImgBtn');
-    const uploadCatImgBtn = shadow.getElementById('uploadCatImgBtn');
-    const clearCatImgBtn = shadow.getElementById('clearCatImgBtn');
-    const catImgFile = shadow.getElementById('catImgFile');
-    const catImgState = shadow.getElementById('catImgState');
-    const catPosSelect = shadow.getElementById('catPosSelect');
-    const catOxRange = shadow.getElementById('catOxRange');
-    const catOyRange = shadow.getElementById('catOyRange');
-    const catSizeRange = shadow.getElementById('catSizeRange');
-    const catOxVal = shadow.getElementById('catOxVal');
-    const catOyVal = shadow.getElementById('catOyVal');
-    const catSizeVal = shadow.getElementById('catSizeVal');
-
-    // 创作快捷入口：逐个开关 + 自定义入口
+    // 创作入口：顺序 / 显示 / 改名改简介（站点自带 + 扩展自带 + 自定义统一一个列表）
     const shortcutSettingsArea = shadow.getElementById('shortcut-settings-area');
-    const shortcutChipList = shadow.getElementById('shortcutChipList');
-    const customLinkList = shadow.getElementById('customLinkList');
+    const editorList = shadow.getElementById('editorList');
+    const editorHint = shadow.getElementById('editorHint');
+    const editorLive = shadow.getElementById('editorLive');
     const newLinkTitle = shadow.getElementById('newLinkTitle');
     const newLinkUrl = shadow.getElementById('newLinkUrl');
+    const newLinkDesc = shadow.getElementById('newLinkDesc');
     const addLinkBtn = shadow.getElementById('addLinkBtn');
     const pickLinkIconBtn = shadow.getElementById('pickLinkIconBtn');
     const linkIconFile = shadow.getElementById('linkIconFile');
     const linkIconState = shadow.getElementById('linkIconState');
+    const editorIconFile = shadow.getElementById('editorIconFile');
     let pendingLinkIcon = '';
+    let pendingEditorIconKey = '';
+    let openEditorKey = '';
+    let draggingEditorKey = '';
 
     const cursorItems = shadow.querySelectorAll('.cursor-item');
     const customCursorFile = shadow.getElementById('customCursorFile');
@@ -3436,87 +4006,12 @@ function createSettingsPanel() {
             categoryListToggle.checked = res.pickcatCategoryList === true;
             creationGridToggle.checked = res.pickcatCreationGrid === true;
 
-            // ---- 大猫装饰 ----
-            const catCfg = sanitizeCat(res.pickcatCat);
-            config.cat = catCfg;
-            catShowToggle.checked = catCfg.show;
-            catSettingsArea.classList.toggle('disabled-area', !catCfg.show);
-            if (catSettingsArea.style.display === 'none') catSettingsArea.style.display = 'flex';
-            const catImgRaw = String(catCfg.img || '');
-            const catLocal = catImgRaw.startsWith('data:');
-            catImgInput.value = catLocal ? '已加载本地图片' : catImgRaw;
-            catImgInput.disabled = catLocal;
-            saveCatImgBtn.disabled = catLocal;
-            catImgState.textContent = catImgRaw
-                ? (catLocal ? '已设置（上传的图片）' : catImgRaw.slice(0, 72))
-                : '未设置';
-            catPosSelect.value = catCfg.pos;
-            catOxRange.value = catCfg.ox; catOxVal.textContent = catCfg.ox;
-            catOyRange.value = catCfg.oy; catOyVal.textContent = catCfg.oy;
-            catSizeRange.value = catCfg.size; catSizeVal.textContent = catCfg.size;
-            applyCatDecor(catCfg);
-
-            // ---- 创作快捷入口：逐个编辑器开关 ----
-            const shortcutOn = (res.pickcatShortcutOn && typeof res.pickcatShortcutOn === 'object') ? res.pickcatShortcutOn : {};
-            config.shortcutOn = shortcutOn;
+            // ---- 创作入口：统一列表（站点自带 + 扩展自带 + 自定义） ----
+            config.shortcutOn = (res.pickcatShortcutOn && typeof res.pickcatShortcutOn === 'object') ? res.pickcatShortcutOn : {};
+            config.customLinks = Array.isArray(res.pickcatCustomLinks) ? res.pickcatCustomLinks : [];
+            config.editors = sanitizeEditors(res.pickcatEditors);
             shortcutSettingsArea.classList.toggle('disabled-area', res.pickcatKitten4 !== true);
-            shortcutChipList.innerHTML = '';
-            CREATION_SHORTCUTS.forEach((sc) => {
-                const chip = document.createElement('label');
-                chip.className = 'sc-chip';
-                const cb = document.createElement('input');
-                cb.type = 'checkbox';
-                cb.checked = shortcutOn[sc.key] !== false;
-                cb.addEventListener('change', () => {
-                    const next = Object.assign({}, (config.shortcutOn || {}));
-                    next[sc.key] = cb.checked;
-                    config.shortcutOn = next;
-                    chrome.storage.local.set({ pickcatShortcutOn: next }, () => loadAllConfigs());
-                });
-                const span = document.createElement('span');
-                span.textContent = sc.title;
-                chip.appendChild(cb);
-                chip.appendChild(span);
-                shortcutChipList.appendChild(chip);
-            });
-
-            // ---- 自定义创作入口列表 ----
-            const links = Array.isArray(res.pickcatCustomLinks) ? res.pickcatCustomLinks : [];
-            config.customLinks = links;
-            customLinkList.innerHTML = '';
-            if (!links.length) {
-                const empty = document.createElement('div');
-                empty.className = 'row-desc';
-                empty.textContent = '还没有自定义入口';
-                customLinkList.appendChild(empty);
-            }
-            links.forEach((l, index) => {
-                const row = document.createElement('div');
-                row.className = 'suffix-item';
-                const meta = document.createElement('div');
-                meta.className = 'sc-meta';
-                const nameEl = document.createElement('span');
-                nameEl.textContent = String(l.title || '');
-                const urlEl = document.createElement('span');
-                urlEl.className = 'sc-url';
-                urlEl.textContent = String(l.url || '');
-                meta.appendChild(nameEl);
-                meta.appendChild(urlEl);
-                const btns = document.createElement('div');
-                btns.className = 'sc-btns';
-                const delBtn = document.createElement('button');
-                delBtn.className = 'sc-del';
-                delBtn.textContent = '删除';
-                delBtn.addEventListener('click', () => {
-                    const next = links.slice();
-                    next.splice(index, 1);
-                    saveCustomLinks(next);
-                });
-                btns.appendChild(delBtn);
-                row.appendChild(meta);
-                row.appendChild(btns);
-                customLinkList.appendChild(row);
-            });
+            renderEditorList();
 
             applyClaimLocks(res[CLAIMS_KEY] || {});
             let currentCursor = res.pickcatCursor || 'default';
@@ -3603,50 +4098,11 @@ function createSettingsPanel() {
     categoryListToggle.addEventListener('change', (e) => saveState('pickcatCategoryList', e.target.checked, true));
     creationGridToggle.addEventListener('change', (e) => saveState('pickcatCreationGrid', e.target.checked, true));
 
-    // ---- 大猫装饰：面板改动 → 存 pickcatCat（整对象覆盖，字段少好维护）----
-    function saveCat(patch) {
-        const next = Object.assign(sanitizeCat(config.cat), patch || {});
-        config.cat = next;
-        chrome.storage.local.set({ pickcatCat: next }, () => loadAllConfigs());
-    }
-    // 拖动滑杆时先只改内存 + 重画，松手（change）才落盘，避免每挪一格写一次 storage
-    function previewCat(patch) {
-        const next = Object.assign({}, sanitizeCat(config.cat), patch || {});
-        config.cat = next;
-        applyCatDecor(next);
-    }
     function saveCustomLinks(arr) {
         const list = (Array.isArray(arr) ? arr : []).slice(0, 24);
         config.customLinks = list;
         chrome.storage.local.set({ pickcatCustomLinks: list }, () => loadAllConfigs());
     }
-
-    catShowToggle.addEventListener('change', (e) => {
-        catSettingsArea.classList.toggle('disabled-area', !e.target.checked);
-        saveCat({ show: e.target.checked === true });
-    });
-    saveCatImgBtn.addEventListener('click', () => {
-        const v = catImageValue(catImgInput.value);
-        if (!v) { Workshop.toast('先贴一个图片链接或图片 ID 喵', 2600, { tone: 'warn' }); return; }
-        saveCat({ img: v, show: true });
-    });
-    uploadCatImgBtn.addEventListener('click', () => catImgFile.click());
-    catImgFile.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        compressImageFile(file, 640, (url) => {
-            if (!url) { Workshop.toast('这张图读不出来，换一张试试', 2600, { tone: 'warn' }); return; }
-            saveCat({ img: url, show: true });
-        });
-        e.target.value = '';
-    });
-    clearCatImgBtn.addEventListener('click', () => saveCat({ img: '' }));
-    catPosSelect.addEventListener('change', () => { previewCat({ pos: catPosSelect.value }); saveCat({ pos: catPosSelect.value }); });
-    catOxRange.addEventListener('input', () => { catOxVal.textContent = catOxRange.value; previewCat({ ox: Number(catOxRange.value) }); });
-    catOxRange.addEventListener('change', () => saveCat({ ox: Number(catOxRange.value) }));
-    catOyRange.addEventListener('input', () => { catOyVal.textContent = catOyRange.value; previewCat({ oy: Number(catOyRange.value) }); });
-    catOyRange.addEventListener('change', () => saveCat({ oy: Number(catOyRange.value) }));
-    catSizeRange.addEventListener('input', () => { catSizeVal.textContent = catSizeRange.value; previewCat({ size: Number(catSizeRange.value) }); });
-    catSizeRange.addEventListener('change', () => saveCat({ size: Number(catSizeRange.value) }));
 
     // ---- 自定义创作入口 ----
     pickLinkIconBtn.addEventListener('click', () => linkIconFile.click());
@@ -3673,13 +4129,304 @@ function createSettingsPanel() {
             id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
             title: title,
             url: url,
-            icon: pendingLinkIcon || ''
+            icon: pendingLinkIcon || '',
+            desc: String(newLinkDesc.value || '').replace(/\s+/g, ' ').trim().slice(0, 60)
         });
         pendingLinkIcon = '';
         newLinkTitle.value = '';
         newLinkUrl.value = '';
+        newLinkDesc.value = '';
         linkIconState.textContent = '未选择图标，默认用扩展图标';
         saveCustomLinks(list);
+    });
+
+    // ---- 编辑器列表：顺序、显示、改名、改简介、换图标 ----
+    function editorPanelEntries() {
+        const eds = editorPrefs();
+        // 先按页面上的真实顺序排：面板与站点必须是同一套顺序，
+        // 否则用户看到的列表位置和创作栏对不上。
+        const keys = liveEditorKeyOrder();
+        Object.keys(eds.meta || {}).forEach(k => keys.push(k));
+        // 用户排过序/改过名的站点入口也要留下，哪怕这次没抓到 meta
+        (eds.order || []).forEach(k => { if (/^site:/.test(k)) keys.push(k); });
+        Object.keys(eds.prefs || {}).forEach(k => { if (/^site:/.test(k)) keys.push(k); });
+        CREATION_SHORTCUTS.forEach(sc => keys.push('sc:' + sc.key));
+        (config.customLinks || []).forEach(l => { if (l && l.id) keys.push('custom:' + l.id); });
+        return orderedEditorKeys(keys).map(k => editorResolve(k)).filter(Boolean);
+    }
+
+    function announceEditor(msg) {
+        if (!editorLive) return;
+        editorLive.textContent = '';
+        setTimeout(() => { editorLive.textContent = msg; }, 30);
+    }
+
+    function editorIconFor(entry) {
+        if (entry.icon) return iconSrc(entry.icon);
+        if (entry.kind === 'site') {
+            const m = (editorPrefs().meta || {})[entry.key] || {};
+            if (m.icon) {
+                try { return new URL(m.icon, location.origin).href; } catch (e) { }
+            }
+        }
+        return safeGetURL('icons/icon32.png');
+    }
+
+    function editorKindText(entry) {
+        if (entry.kind === 'site') return '站点自带';
+        if (entry.kind === 'custom') return '自定义';
+        return '扩展自带';
+    }
+
+    function saveEditorField(key, patch) {
+        if (/^custom:/.test(key)) {
+            const id = key.slice(7);
+            const list = (config.customLinks || []).map(l =>
+                String(l.id) === id ? Object.assign({}, l, patch) : l);
+            saveCustomLinks(list);
+        } else {
+            setEditorPatch(key, patch);
+        }
+    }
+
+    function moveEditor(index, delta) {
+        const keys = editorPanelEntries().map(e => e.key);
+        const to = index + delta;
+        if (to < 0 || to >= keys.length) return;
+        const tmp = keys[index];
+        keys[index] = keys[to];
+        keys[to] = tmp;
+        commitEditorOrder(keys);
+        announceEditor('已移到第 ' + (to + 1) + ' 位');
+    }
+
+    function deleteEditor(key) {
+        if (!/^custom:/.test(key)) return;
+        const id = key.slice(7);
+        saveCustomLinks((config.customLinks || []).filter(l => String(l.id) !== id));
+    }
+
+    function buildEditorEdit(entry) {
+        const box = document.createElement('div');
+        box.className = 'ed-edit';
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.maxLength = 24;
+        nameInput.placeholder = '名称';
+        nameInput.value = entry.title || '';
+        nameInput.addEventListener('change', () => {
+            const v = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 24);
+            if (!v) { nameInput.value = entry.title || ''; return; }
+            saveEditorField(entry.key, { title: v });
+        });
+
+        const descInput = document.createElement('input');
+        descInput.type = 'text';
+        descInput.maxLength = 60;
+        descInput.placeholder = '简介（留空表示不显示）';
+        descInput.value = entry.desc || '';
+        descInput.addEventListener('change', () => {
+            saveEditorField(entry.key, { desc: descInput.value.replace(/\s+/g, ' ').trim().slice(0, 60) });
+        });
+
+        const iconLine = document.createElement('div');
+        iconLine.className = 'ed-edit-iconline';
+        const preview = document.createElement('img');
+        preview.className = 'ed-icon';
+        preview.alt = '';
+        preview.src = editorIconFor(entry);
+        const pickIcon = document.createElement('button');
+        pickIcon.type = 'button';
+        pickIcon.className = 'btn-secondary';
+        pickIcon.textContent = '换图标';
+        pickIcon.addEventListener('click', () => {
+            pendingEditorIconKey = entry.key;
+            editorIconFile.click();
+        });
+        const clearIcon = document.createElement('button');
+        clearIcon.type = 'button';
+        clearIcon.className = 'btn-secondary';
+        clearIcon.textContent = '清除图标';
+        clearIcon.addEventListener('click', () => saveEditorField(entry.key, { icon: '' }));
+
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'btn-secondary';
+        resetBtn.textContent = '恢复默认';
+        resetBtn.addEventListener('click', () => {
+            if (/^custom:/.test(entry.key)) {
+                saveEditorField(entry.key, { title: entry.title, desc: '', icon: '' });
+            } else {
+                resetEditor(entry.key);
+            }
+            announceEditor('已恢复默认');
+        });
+
+        if (entry.kind === 'custom') {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-danger';
+            delBtn.textContent = '删除入口';
+            delBtn.addEventListener('click', () => deleteEditor(entry.key));
+            iconLine.appendChild(delBtn);
+        }
+
+        box.appendChild(nameInput);
+        box.appendChild(descInput);
+        iconLine.insertBefore(preview, iconLine.firstChild);
+        iconLine.appendChild(pickIcon);
+        iconLine.appendChild(clearIcon);
+        iconLine.appendChild(resetBtn);
+        box.appendChild(iconLine);
+        return box;
+    }
+
+    function bindEditorDrag(row, keys) {
+        row.addEventListener('dragstart', (e) => {
+            draggingEditorKey = row.getAttribute('data-key');
+            row.classList.add('is-dragging');
+            try {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', draggingEditorKey);
+            } catch (err) { }
+        });
+        row.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            const dragging = editorList.querySelector('.ed-row.is-dragging');
+            if (!dragging || dragging === row) return;
+            const rect = row.getBoundingClientRect();
+            const after = (e.clientY - rect.top) > rect.height / 2;
+            editorList.insertBefore(dragging, after ? row.nextSibling : row);
+        });
+        row.addEventListener('drop', (e) => e.preventDefault());
+        row.addEventListener('dragend', () => {
+            row.classList.remove('is-dragging');
+            const next = Array.prototype.slice.call(editorList.querySelectorAll('.ed-row'))
+                .map(el => el.getAttribute('data-key')).filter(Boolean);
+            draggingEditorKey = '';
+            if (next.join('|') === keys.join('|')) return;
+            commitEditorOrder(next);
+            announceEditor('顺序已保存');
+        });
+    }
+
+    function renderEditorList() {
+        if (!editorList) return;
+        editorList.innerHTML = '';
+        const entries = editorPanelEntries();
+        if (!entries.length) {
+            const empty = document.createElement('div');
+            empty.className = 'row-desc';
+            empty.textContent = '还没有可管理的入口';
+            editorList.appendChild(empty);
+        }
+        const keys = entries.map(e => e.key);
+        entries.forEach((entry, index) => {
+            const row = document.createElement('div');
+            row.className = 'ed-row' + (entry.hidden ? ' is-off' : '') +
+                (entry.key === openEditorKey ? ' is-open' : '');
+            row.setAttribute('data-key', entry.key);
+            row.setAttribute('draggable', 'true');
+
+            const line = document.createElement('div');
+            line.className = 'ed-line';
+
+            const handle = document.createElement('span');
+            handle.className = 'ed-handle';
+            handle.setAttribute('aria-hidden', 'true');
+            handle.textContent = '⋮⋮';
+
+            const icon = document.createElement('img');
+            icon.className = 'ed-icon';
+            icon.alt = '';
+            icon.src = editorIconFor(entry);
+            icon.addEventListener('error', () => { icon.src = safeGetURL('icons/icon32.png'); }, { once: true });
+
+            const meta = document.createElement('div');
+            meta.className = 'ed-meta';
+            const name = document.createElement('div');
+            name.className = 'ed-name';
+            name.textContent = entry.title ||
+                (entry.kind === 'site' ? entry.key.slice(5) : entry.key.replace(/^sc:/, ''));
+            const sub = document.createElement('div');
+            sub.className = 'ed-sub';
+            sub.textContent = editorKindText(entry) + ' · ' + (entry.desc || entry.url || '');
+            meta.appendChild(name);
+            meta.appendChild(sub);
+
+            const actions = document.createElement('div');
+            actions.className = 'ed-actions';
+            const up = document.createElement('button');
+            up.type = 'button';
+            up.className = 'ed-mini';
+            up.textContent = '↑';
+            up.title = '上移';
+            up.setAttribute('aria-label', '上移 ' + (entry.title || ''));
+            up.disabled = index === 0;
+            up.addEventListener('click', () => moveEditor(index, -1));
+            const down = document.createElement('button');
+            down.type = 'button';
+            down.className = 'ed-mini';
+            down.textContent = '↓';
+            down.title = '下移';
+            down.setAttribute('aria-label', '下移 ' + (entry.title || ''));
+            down.disabled = index === entries.length - 1;
+            down.addEventListener('click', () => moveEditor(index, 1));
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.className = 'ed-mini ed-mini-wide';
+            edit.textContent = entry.key === openEditorKey ? '收起' : '编辑';
+            edit.setAttribute('aria-label', '编辑 ' + (entry.title || '') + ' 的名称和简介');
+            edit.addEventListener('click', () => {
+                openEditorKey = (entry.key === openEditorKey) ? '' : entry.key;
+                renderEditorList();
+            });
+            actions.appendChild(up);
+            actions.appendChild(down);
+            actions.appendChild(edit);
+
+            const lock = document.createElement('label');
+            lock.className = 'toggle-switch ed-switch';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = !entry.hidden;
+            cb.setAttribute('aria-label', '显示 ' + (entry.title || entry.key));
+            cb.addEventListener('change', () => {
+                setEditorPatch(entry.key, { hidden: !cb.checked });
+                announceEditor((cb.checked ? '已显示 ' : '已隐藏 ') + (entry.title || ''));
+            });
+            const slider = document.createElement('span');
+            slider.className = 'toggle-slider';
+            lock.appendChild(cb);
+            lock.appendChild(slider);
+
+            line.appendChild(handle);
+            line.appendChild(icon);
+            line.appendChild(meta);
+            line.appendChild(actions);
+            line.appendChild(lock);
+            row.appendChild(line);
+            if (entry.key === openEditorKey) row.appendChild(buildEditorEdit(entry));
+
+            bindEditorDrag(row, keys);
+            editorList.appendChild(row);
+        });
+
+        if (editorHint) {
+            const hasSite = Object.keys(editorPrefs().meta || {}).length > 0;
+            editorHint.style.display = hasSite ? 'none' : '';
+        }
+    }
+
+    editorIconFile.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        const key = pendingEditorIconKey;
+        compressImageFile(file, 64, (url) => {
+            if (key && url) saveEditorField(key, { icon: url });
+        });
+        pendingEditorIconKey = '';
+        e.target.value = '';
     });
     // 可视化编辑器：editor.js 自己监听 storage，这里只负责写值
     editorToggle.addEventListener('change', (e) => saveState('pickcat_editor_enabled', e.target.checked));
@@ -4054,31 +4801,22 @@ function createSettingsPanel() {
     const linkStatusEl = shadow.getElementById('linkStatus');
     const linkBtn = shadow.getElementById('linkBtn');
     if (linkBtn) {
+        // v0 打招呼只用于「对方是不是装了」的粗判；具体能力走 v1（linkApi）。
         linkPaint = function () {
+            if (linkApi.ready) return;          // v1 已连上就以 v1 的渲染为准
             if (!linkStatusEl) return;
             if (linkState.peer) {
                 linkStatusEl.textContent = '已连接 PickScribe v' + linkState.peer.version +
-                    '（对方也装了，两个扩展能互相喊话喵）';
+                    '（它这个版本还没开放「开发者接入」，只能打招呼）';
                 linkStatusEl.classList.add('on');
-                linkBtn.textContent = '打开 PickScribe 助手';
-                linkBtn.dataset.mode = 'peer';
-            } else {
-                linkStatusEl.textContent = '还没检测到 PickScribe。它的可视化编辑器和 AI 助手和本扩展互补，装上就会自动发现，不需要配置。';
-                linkStatusEl.classList.remove('on');
-                linkBtn.textContent = '了解 PickScribe';
-                linkBtn.dataset.mode = 'repo';
             }
+            linkPaintPeer();
         };
         linkBtn.addEventListener('click', function () {
-            if (linkBtn.dataset.mode === 'peer') {
-                linksend({ source: 'pickcat-plus', type: 'pickcat:open-ai' });
-                try { Workshop.toast('已经请 PickScribe 打开助手；如果没反应，点它自己的按钮也一样喵', 5000); } catch (e) { }
-            } else {
-                window.open('https://github.com/GrantPome/PickScribe', '_blank', 'noopener');
-            }
+            window.open('https://github.com/GrantPome/PickScribe', '_blank', 'noopener');
         });
         initLinkBridge();
-        linkPaint();
+        linkApiMount(shadow);
     }
 
     if (devModeToggle) {
@@ -4098,6 +4836,14 @@ function createSettingsPanel() {
         chrome.storage.onChanged.addListener((ch, area) => {
             if (area === 'local' && ch.pickcat_dev_mode) devModeToggle.checked = ch.pickcat_dev_mode.newValue === true;
         });
+
+        // 顺序/显示/简介改动后，列表要立刻跟着重排（refreshPanelUI 自己会重读 storage）
+        chrome.storage.onChanged.addListener((ch, area) => {
+            if (area !== 'local') return;
+            if (!ch.pickcatEditors && !ch.pickcatShortcutOn && !ch.pickcatCustomLinks && !ch.pickcatKitten4) return;
+            if (!panel || !panel.classList.contains('open')) return;
+            refreshPanelUI();
+        });
     }
 
     refreshPanelUI();
@@ -4113,6 +4859,521 @@ function createSettingsPanel() {
 }
 
 // ==========================================
+// 模块 3.5：PickScribe 开放接口 v1（开发者接入）
+//   协议来源：PickScribe docs/INTEGRATION.md（v1.0，L1 信任模型）
+//   信封：{ source:'pickcat-client', v:1, id, action, payload, ts, client }
+//   应答：{ source:'pickscribe', v:1, action:'ack', payload:{ replyTo, ok, code, data, duplicate } }
+//   事件：{ action:'hello', payload: 能力清单 }
+//   我们只做客户端：不伪造身份、不缓存对方正文、不碰对方存储。
+// ==========================================
+const LINK_API_SOURCE = 'pickcat-client';
+const LINK_API_VERSION = 1;
+const LINK_API_ERRORS = {
+    BAD_REQUEST: '请求格式不对',
+    UNSUPPORTED: '这个版本不支持该动作',
+    UNAUTHORIZED: '对方不认这个请求来源',
+    UNSUPPORTED_CONTEXT: '当前页面不支持这个动作（没打开帖子或不在编辑页）',
+    NOT_READY: 'PickScribe 还没挂载好，等它加载完再试',
+    TIMEOUT: '等 PickScribe 回话超时',
+    EDITOR_READONLY: '编辑器当前只读，写不进去',
+    AI_TIMEOUT: '对方的模型 90 秒没返回，别急着重复点',
+    AI_EMPTY: '对方模型返回了空内容',
+    AI_NOT_CONFIGURED: 'PickScribe 那边还没填模型或 API Key',
+    EMPTY_POST: '这个帖子没有正文',
+    FETCH_FAILED: '对方读帖子失败',
+    RATE_LIMITED: '太频繁了，等一下再试',
+    OVERLAY_DISABLED: '对方关掉了浮层模式',
+    PERMISSION_DISABLED: 'PickScribe 设置里关掉了对应能力，去它那边打开后重试',
+    AI_DISABLED: 'PickScribe 的 AI 总开关没开',
+    AI_DISABLED_FEATURE: 'PickScribe 的对应 AI 分项没开',
+    DENIED: '你拒绝过这项权限，去 PickScribe 设置的「已授权扩展」里撤销拒绝记录',
+    CONSENT_TIMEOUT: '确认窗被关掉或超时了，再点一次会重新询问',
+    NOT_FOUND: '找不到这个帖子',
+    INTERNAL: '对方内部出错了',
+    CANCELLED: '面板关了，请求已取消'
+};
+
+const linkApi = {
+    ready: false,
+    info: null,
+    at: 0,
+    lastAt: 0,
+    inflight: new Map(),
+    coolUntil: 0,
+    inited: false,
+    lastPost: null,
+    lastResult: '',
+    confirmWrite: false
+};
+let linkApiShadow = null;
+
+function linkApiId(prefix) {
+    return String(prefix || 'pc') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function linkApiClient() {
+    let id = '';
+    let ver = '0';
+    try { id = chrome.runtime.id || ''; } catch (e) { }
+    try { ver = chrome.runtime.getManifest().version || '0'; } catch (e) { }
+    return { id: id, name: 'PICKCAT Plus', version: ver };
+}
+
+function linkApiHas(action) {
+    return !!(linkApi.info && Array.isArray(linkApi.info.actions) && linkApi.info.actions.indexOf(action) >= 0);
+}
+
+function linkApiPermOk(key) {
+    if (!linkApi.info || !linkApi.info.perms) return true;
+    return linkApi.info.perms[key] !== false;
+}
+
+function linkApiPageType() {
+    return linkApi.info && linkApi.info.page && linkApi.info.page.type ? String(linkApi.info.page.type) : '';
+}
+
+function linkApiErrText(err) {
+    if (!err) return '出错了';
+    const code = String(err.code || '');
+    const base = LINK_API_ERRORS[code] || (err.message || code || '出错了');
+    if (code === 'RATE_LIMITED' && err.raw && err.raw.retryAfter) {
+        return base + '（建议等 ' + Number(err.raw.retryAfter) + ' 秒）';
+    }
+    return base;
+}
+
+/* 底层发送：只发、不检查 ready（ping 自己要用） */
+function linkApiPost(action, payload, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+        const id = linkApiId(action.replace(/[^a-z]/gi, '').slice(0, 6));
+        const timer = setTimeout(function () {
+            linkApi.inflight.delete(id);
+            reject({ code: 'TIMEOUT', message: '等 PickScribe 回话超时' });
+        }, Math.max(800, Number(timeoutMs) || 8000));
+        linkApi.inflight.set(id, { resolve: resolve, reject: reject, timer: timer, action: action });
+        linkApi.lastAt = Date.now();
+        try {
+            window.postMessage({
+                source: LINK_API_SOURCE,
+                v: LINK_API_VERSION,
+                id: id,
+                action: action,
+                payload: payload || {},
+                ts: Date.now(),
+                client: linkApiClient()
+            }, location.origin);
+        } catch (e) {
+            clearTimeout(timer);
+            linkApi.inflight.delete(id);
+            reject({ code: 'BAD_REQUEST', message: '消息发不出去' });
+        }
+    });
+}
+
+/* 对外发送：限流 + ready 检查 */
+function linkApiSend(action, payload, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+        if (!linkApi.ready) {
+            reject({ code: 'NOT_READY', message: '还没连上 PickScribe' });
+            return;
+        }
+        const gap = 1200 - (Date.now() - linkApi.lastAt);
+        setTimeout(function () {
+            linkApiPost(action, payload, timeoutMs).then(resolve, reject);
+        }, gap > 0 ? gap : 0);
+    });
+}
+
+function linkApiPing() {
+    return new Promise(function (resolve) {
+        const delays = [0, 500, 1500, 4000, 8000];
+        let i = 0;
+        (function next() {
+            if (i >= delays.length) { linkApi.ready = false; resolve(false); return; }
+            linkApiPost('ping', {}, 300).then(function (data) {
+                linkApi.ready = true;
+                linkApi.info = data || {};
+                linkApi.at = Date.now();
+                resolve(true);
+            }).catch(function () {
+                i += 1;
+                if (i >= delays.length) { linkApi.ready = false; resolve(false); return; }
+                setTimeout(next, delays[i]);
+            });
+        })();
+    });
+}
+
+function linkApiHandleAck(d) {
+    const p = d.payload || {};
+    const rid = String(p.replyTo || '');
+    const pending = linkApi.inflight.get(rid);
+    if (!pending) return;              // 不是我们在等的回包，丢掉（防页面脚本伪造）
+    linkApi.inflight.delete(rid);
+    clearTimeout(pending.timer);
+    if (p.ok) {
+        pending.resolve(p.data || {});
+        return;
+    }
+    pending.reject({
+        code: String(p.code || 'INTERNAL'),
+        message: String(p.message || ''),
+        once: p.once === true,
+        duplicate: p.duplicate === true,
+        raw: p
+    });
+}
+
+function linkApiStart() {
+    if (linkApi.inited) return;
+    linkApi.inited = true;
+
+    window.addEventListener('message', function (ev) {
+        // 只认同页消息：浏览器里 ev.source 是本 window；少数环境（jsdom / 某些 iframe 代理）给 null，
+        // 放行 null 但拒绝「来自别的 iframe」的 source。伪造者最多让状态显示错，拿不到任何数据。
+        if (ev.source && ev.source !== window) return;
+        const d = ev.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.source !== 'pickscribe' || d.v !== LINK_API_VERSION) return;
+        if (d.action === 'hello') {
+            linkApi.info = d.payload || {};
+            linkApi.ready = true;
+            linkApi.at = Date.now();
+            linkApiPaint();
+            return;
+        }
+        if (d.action !== 'ack') return;
+        linkApiHandleAck(d);
+    });
+
+    setTimeout(function () {
+        linkApiPing().then(function () { linkApiPaint(); });
+    }, 600);
+}
+
+function linkApiCancelAll() {
+    linkApi.inflight.forEach(function (item) {
+        clearTimeout(item.timer);
+        try { item.reject({ code: 'CANCELLED', message: '面板关闭' }); } catch (e) { }
+    });
+    linkApi.inflight.clear();
+}
+
+/* ---------------- 联动页渲染 ---------------- */
+
+const LINK_ACTION_LABELS = {
+    'post.context': '读取当前帖子',
+    'editor.read': '读取编辑器',
+    'editor.write': '把 AI 结果写进编辑器',
+    'post.summarize': 'AI 总结本帖',
+    'ai.open': '唤起 PickScribe 助手',
+    'post.open': '在浮层里打开帖子'
+};
+
+function linkApiPageLabel() {
+    const t = linkApiPageType();
+    const map = { editor: '编辑页', post: '帖子详情', feed: '信息流', search: '搜索页', profile: '个人主页', other: '其他页面' };
+    return map[t] || (t ? t : '未知页面');
+}
+
+function linkApiActionsHtml() {
+    if (!linkApi.info) return '';
+    const list = ['post.context', 'editor.read', 'editor.write', 'post.summarize'];
+    const rows = [];
+    list.forEach(function (action) {
+        const has = linkApiHas(action);
+        let disabled = !has;
+        let hint = '';
+        if (has && action === 'post.context' && !linkApiPermOk('readPost')) { disabled = true; hint = '对方关了「允许第三方读取正文」'; }
+        if (has && action === 'editor.read' && !linkApiPermOk('readEditor')) { disabled = true; hint = '对方关了「允许第三方读取编辑器」'; }
+        if (has && action === 'editor.write' && !linkApiPermOk('writeEditor')) { disabled = true; hint = '对方关了「允许第三方写入编辑器」'; }
+        if (has && action === 'post.summarize' && !linkApiPermOk('aiQuota')) { disabled = true; hint = '对方关了「允许消耗 AI 额度」'; }
+        if (has && action === 'editor.write') {
+            if (!linkApi.lastResult) { disabled = true; hint = '先让 AI 出一段结果（总结或润色）'; }
+            else if (linkApi.confirmWrite) { hint = '再点一次确认插入 ' + linkApi.lastResult.length + ' 字'; }
+        }
+        rows.push(
+            '<button class="link-btn" type="button" data-act="' + action + '"' +
+            (disabled ? ' disabled' : '') +
+            (hint ? ' title="' + escapeHtmlText(hint) + '"' : '') + '>' +
+            escapeHtmlText((linkApi.confirmWrite && action === 'editor.write' ? '确认插入 ' + linkApi.lastResult.length + ' 字' : LINK_ACTION_LABELS[action])) +
+            '</button>'
+        );
+    });
+    return rows.join('');
+}
+
+function linkApiPaint() {
+    const host = linkApiShadow;
+    if (!host) return;
+    const status = host.getElementById('linkStatus');
+    const chips = host.getElementById('linkChips');
+    const card = host.getElementById('linkApiCard');
+    const pageEl = host.getElementById('linkApiPage');
+    const acts = host.getElementById('linkActions');
+    const srcCard = host.getElementById('linkSrcCard');
+    const srcNow = host.getElementById('linkSrcNow');
+    const btn = host.getElementById('linkBtn');
+    if (!status) return;
+
+    const info = linkApi.info;
+    if (!info) {
+        status.textContent = '还没检测到 PickScribe。它的可视化编辑器和 AI 助手和本扩展互补，装上就会自动发现，不需要配置。';
+        status.classList.remove('on');
+        if (chips) chips.innerHTML = '';
+        if (card) card.hidden = true;
+        if (srcCard) srcCard.hidden = true;
+        if (btn) {
+            btn.hidden = false;
+            btn.textContent = '了解 PickScribe';
+            btn.dataset.mode = 'repo';
+        }
+        linkPaintPeer();
+        return;
+    }
+
+    status.textContent = '已连接 PickScribe v' + escapeHtmlText(String(info.version || '?')) +
+        ' · 协议 v' + String((info.protocol && info.protocol.v) || 1) +
+        ' · 当前在' + linkApiPageLabel();
+    status.classList.add('on');
+    if (btn) btn.hidden = true;
+    if (chips) {
+        const acts2 = Array.isArray(info.actions) ? info.actions.slice(0, 8) : [];
+        chips.innerHTML = acts2.map(function (a) {
+            return '<span class="link-chip">' + escapeHtmlText(a) + '</span>';
+        }).join('');
+    }
+    if (card) card.hidden = false;
+    if (pageEl) {
+        pageEl.textContent = (info.editor && info.editor.available)
+            ? '它的编辑器已就绪（' + String(info.editor.mode || 'rich') + '），读写都在编辑页生效。'
+            : '能力按当前页面变化：帖子页能读正文，编辑页能读写编辑器。';
+    }
+    if (acts) acts.innerHTML = linkApiActionsHtml();
+    if (srcCard) srcCard.hidden = false;
+    if (srcNow) {
+        if (!linkApiHas('post.context')) srcNow.textContent = '当前：对方不支持读正文，用本扩展直接读页面';
+        else if (aiCfg.preferPeer === false) srcNow.textContent = '当前：本扩展直接读页面（你可以随时改回优先 PickScribe）';
+        else srcNow.textContent = '当前：优先用 PickScribe 读正文，读不到再回落';
+    }
+    linkPaintPeer();
+}
+
+function linkApiShowMsg(text, ok) {
+    const host = linkApiShadow;
+    const el = host && host.getElementById('linkApiMsg');
+    if (el) {
+        el.textContent = text;
+        el.classList.remove('link-ok', 'link-err');
+        el.classList.add(ok ? 'link-ok' : 'link-err');
+        return;
+    }
+    // 联动页不再放动作卡：结果直接说到角色面板的对话里
+    try {
+        if (aiPetRoot) {
+            if (ok) aiPetBubble('ai', text);
+            else aiPetBubble('err', text);
+        }
+    } catch (e) { }
+}
+
+function linkApiShowRaw(data) {
+    const host = linkApiShadow;
+    if (!host) return;
+    const wrap = host.getElementById('linkRaw');
+    const pre = host.getElementById('linkRawPre');
+    if (!wrap || !pre) return;
+    let text = '';
+    try { text = JSON.stringify(data, null, 2).slice(0, 4000); } catch (e) { text = String(data); }
+    pre.textContent = text;
+    wrap.hidden = false;
+}
+
+/* ---------------- 动作 ---------------- */
+
+async function linkApiDoContext() {
+    try {
+        const data = await linkApiSend('post.context', {}, 70000);
+        linkApi.lastPost = data || null;
+        linkApi.lastResult = String((data && data.body) || '');
+        const title = String((data && data.title) || '(无标题)');
+        const author = data && data.author ? String(data.author.username || data.author.id || '') : '';
+        const len = Number((data && data.bodyLength) || linkApi.lastResult.length || 0);
+        linkApiShowMsg('已读到《' + title.slice(0, 40) + '》' + (author ? ' · ' + author : '') + ' · ' + len + ' 字' +
+            (data && data.bodyTruncated ? '（太长，对方只给了开头）' : ''), true);
+        linkApiShowRaw(data);
+        linkApiPaint();
+    } catch (e) {
+        linkApiShowMsg(linkApiErrText(e), false);
+    }
+}
+
+async function linkApiDoReadEditor() {
+    try {
+        const data = await linkApiSend('editor.read', { format: 'markdown' }, 70000);
+        linkApi.lastResult = String((data && data.content) || '');
+        linkApiShowMsg('编辑器：' + Number(data.length || 0) + ' 字 · revision ' +
+            String(data.revision || '').slice(0, 8) +
+            (data.isEmpty ? ' · 空的' : '') + (data.dirty ? ' · 有未保存改动' : ''), true);
+        linkApiShowRaw(data);
+        linkApiPaint();
+    } catch (e) {
+        linkApiShowMsg(linkApiErrText(e), false);
+    }
+}
+
+async function linkApiDoWrite() {
+    const text = String(linkApi.lastResult || '');
+    if (!text) { linkApiShowMsg('先让 AI 出一段结果，再写进去', false); return; }
+    if (!linkApi.confirmWrite) {
+        linkApi.confirmWrite = true;
+        linkApiShowMsg('要往 PickScribe 的编辑器里插入 ' + text.length + ' 个字符（只插入，不会清空原文），再点一次确认', true);
+        linkApiPaint();
+        return;
+    }
+    linkApi.confirmWrite = false;
+    try {
+        const data = await linkApiSend('editor.write', { text: text, mode: 'insert' }, 70000);
+        linkApiShowMsg('已插入 ' + Number(data.insertedLength || text.length) + ' 字，编辑器现在 ' + Number(data.length || 0) + ' 字', true);
+        linkApiShowRaw(data);
+    } catch (e) {
+        linkApiShowMsg(linkApiErrText(e), false);
+    }
+    linkApiPaint();
+}
+
+async function linkApiDoSummarize() {
+    linkApiShowMsg('正在让 PickScribe 总结，可能要等一会儿…', true);
+    try {
+        const data = await linkApiSend('post.summarize', {}, 165000);
+        const text = String((data && data.summary) || '');
+        linkApi.lastResult = text;
+        linkApiShowMsg((data && data.cached ? '命中缓存：' : '总结完成：') + text.slice(0, 300) + (text.length > 300 ? '…' : ''), true);
+        linkApiShowRaw(data);
+        linkApiPaint();
+    } catch (e) {
+        linkApiShowMsg(linkApiErrText(e), false);
+    }
+}
+
+function linkApiAction(action) {
+    if (action === 'post.context') { linkApiDoContext(); return; }
+    if (action === 'editor.read') { linkApiDoReadEditor(); return; }
+    if (action === 'editor.write') { linkApiDoWrite(); return; }
+    if (action === 'post.summarize') { linkApiDoSummarize(); return; }
+}
+
+function linkApiBindUi() {
+    const host = linkApiShadow;
+    if (!host) return;
+    const acts = host.getElementById('linkActions');
+    if (acts && !acts.dataset.bound) {
+        acts.dataset.bound = '1';
+        acts.addEventListener('click', function (ev) {
+            const b = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+            if (!b || b.disabled) return;
+            linkApiAction(b.getAttribute('data-act'));
+        });
+    }
+    const seg = host.getElementById('aiSrcSeg');
+    if (seg && !seg.dataset.bound) {
+        seg.dataset.bound = '1';
+        const paintSeg = function () {
+            const prefer = aiCfg.preferPeer !== false;
+            Array.prototype.forEach.call(seg.querySelectorAll('[data-src]'), function (b) {
+                const on = (b.getAttribute('data-src') === 'peer') === prefer;
+                b.classList.toggle('on', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            const now = host.getElementById('aiSrcNow');
+            if (now) {
+                if (!linkApiHas('post.context')) now.textContent = '当前没连上 PickScribe 的读正文能力，只能用本扩展读页面';
+                else now.textContent = prefer ? '当前：优先用 PickScribe 的正文，读不到再回落' : '当前：只用本扩展读页面';
+            }
+        };
+        seg.addEventListener('click', function (ev) {
+            const b = ev.target && ev.target.closest ? ev.target.closest('[data-src]') : null;
+            if (!b) return;
+            const on = b.getAttribute('data-src') === 'peer';
+            aiCfg.preferPeer = on;
+            try {
+                chrome.storage.local.get([AI_CFG_KEY], function (res) {
+                    const cfg = Object.assign({}, AI_DEFAULT, (res && res[AI_CFG_KEY]) || {});
+                    cfg.preferPeer = on;
+                    chrome.storage.local.set({ pickcat_ai_cfg: cfg });
+                });
+            } catch (e) { }
+            paintSeg();
+            linkApiPaint();
+        });
+        paintSeg();
+    }
+}
+
+/* AI 面板里的「唤起 PickScribe」按钮显隐（由 linkApiPaint / aiQuick 调用） */
+function linkPaintPeer() {
+    if (!aiPetRoot) return;
+    const chip = aiPetRoot.getElementById('petPeer');
+    if (chip) {
+        const has = linkApiHas('ai.open');
+        chip.hidden = !has;
+        const t = linkApiPageType();
+        const onlyEditor = t && t !== 'editor';
+        chip.disabled = !!onlyEditor;
+        chip.title = onlyEditor ? 'PickScribe 的写作助手只在编辑页能开' : '让 PickScribe 打开它的写作助手';
+    }
+    linkPaintPeerActs();
+}
+
+/* AI 面板里的「对方能力」按钮：读正文 / 读编辑器 / 写编辑器 / 请求对方总结 */
+function linkPaintPeerActs() {
+    if (!aiPetRoot) return;
+    const box = aiPetRoot.getElementById('petPeerActs');
+    if (!box) return;
+    const info = linkApi.info;
+    if (!linkApi.ready || !info) { box.hidden = true; box.innerHTML = ''; return; }
+
+    const t = linkApiPageType();
+    const defs = [
+        { act: 'post.context', label: '读当前帖子', need: 'readPost', on: t === 'post' || t === 'feed' },
+        { act: 'editor.read', label: '读编辑器', need: 'readEditor', on: t === 'editor' },
+        { act: 'editor.write', label: '写进编辑器', need: 'writeEditor', on: t === 'editor' },
+        { act: 'post.summarize', label: '让它总结', need: 'aiQuota', on: true }
+    ];
+    const rows = [];
+    defs.forEach(function (d) {
+        if (!d.on || !linkApiHas(d.act)) return;
+        let disabled = false;
+        let hint = '';
+        if (!linkApiPermOk(d.need)) { disabled = true; hint = '对方关了这项权限'; }
+        if (d.act === 'editor.write' && !linkApi.lastResult) { disabled = true; hint = '先让我出一段结果（总结或润色）'; }
+        if (d.act === 'editor.write' && linkApi.confirmWrite) hint = '再点一次确认插入 ' + linkApi.lastResult.length + ' 字';
+        rows.push('<button class="pp-chip" data-pact="' + d.act + '"' +
+            (disabled ? ' disabled' : '') +
+            (hint ? ' title="' + escapeHtmlText(hint) + '"' : '') + '>' +
+            escapeHtmlText(d.act === 'editor.write' && linkApi.confirmWrite ? '确认写入' : d.label) + '</button>');
+    });
+    if (!rows.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = rows.join('');
+    if (!box.dataset.bound) {
+        box.dataset.bound = '1';
+        box.addEventListener('click', function (ev) {
+            const b = ev.target && ev.target.closest ? ev.target.closest('[data-pact]') : null;
+            if (!b || b.disabled) return;
+            linkApiAction(b.getAttribute('data-pact'));
+        });
+    }
+}
+
+function linkApiMount(host) {
+    linkApiShadow = host;
+    linkApiBindUi();
+    linkApiStart();
+    linkApiPaint();
+}
+
+// ==========================================
 // 主程序：启动与初始化
 // ==========================================
 function loadAllConfigs(callback) {
@@ -4120,7 +5381,7 @@ function loadAllConfigs(callback) {
         'pickcatBgUrl', 'pickcatBgBase64', 'pickcatMaskEnabled', 'pickcatCursor', 'pickcatCustomCursor', 'pickcatLogo',
         'pickcatLogoLight', 'pickcatLogoDark', 'pickcatLogoSplit', 'pickcatSiteTheme',
         'pickcatHideCat', 'pickcatKitten4', 'pickcatCategoryList', 'pickcatCreationGrid', CLAIMS_KEY,
-        'pickcatCat', 'pickcatShortcutOn', 'pickcatCustomLinks',
+        'pickcatShortcutOn', 'pickcatCustomLinks', 'pickcatEditors',
         'pickcat_dev_mode'
     ], (res) => {
         const devNow = res.pickcat_dev_mode === true;
@@ -4142,10 +5403,10 @@ function loadAllConfigs(callback) {
         config.categoryList = pick('pickcatCategoryList', res.pickcatCategoryList === true) === true;
         config.creationGrid = pick('pickcatCreationGrid', res.pickcatCreationGrid === true) === true;
 
-        // 大猫装饰 / 创作入口的细项：不参与主题接管，直接读
-        config.cat = sanitizeCat(res.pickcatCat);
+        // 创作入口的细项：不参与主题接管，直接读
         config.shortcutOn = (res.pickcatShortcutOn && typeof res.pickcatShortcutOn === 'object') ? res.pickcatShortcutOn : {};
         config.customLinks = Array.isArray(res.pickcatCustomLinks) ? res.pickcatCustomLinks : [];
+        config.editors = sanitizeEditors(res.pickcatEditors);
 
         config.bgUrl = pick('pickcatBgUrl', res.pickcatBgUrl || '');
         config.bgBase64 = pick('pickcatBgBase64', res.pickcatBgBase64 || '');
@@ -4158,7 +5419,6 @@ function loadAllConfigs(callback) {
         injectCursorStyle(cursorStyle, pick('pickcatCustomCursor', res.pickcatCustomCursor || '')); 
 
         applyHideCat(config.hideCat);
-        applyCatDecor(config.cat);
     config.logo = res.pickcatLogo || '';
     config.logoLight = res.pickcatLogoLight || '';
     config.logoDark = res.pickcatLogoDark || '';
@@ -4169,6 +5429,8 @@ function loadAllConfigs(callback) {
         if (!config.kitten4) { removeKitten4(); removeKitten3(); }
         injectKitten4();
         injectKitten3();
+        // 创作入口：显示 / 排序 / 改名 / 改简介 / 换图标，站点自带与扩展自带一起落地
+        applyEditorEntries();
         transformCreationCards();
         transformCategoriesToList();
         
@@ -4229,8 +5491,8 @@ function startApp() {
         setTimeout(() => {
             injectKitten4();
             injectKitten3();
+            applyEditorEntries();
             applyLogo();
-            applyCatDecor(config.cat);
             transformCreationCards(); 
             transformCategoriesToList();
         }, 100); 
@@ -4260,7 +5522,7 @@ chrome.storage.onChanged.addListener((changes) => {
         changes.pickcatCursor || changes.pickcatCustomCursor ||
         changes.pickcatHideCat || changes.pickcatKitten4 || 
         changes.pickcatCategoryList || changes.pickcatCreationGrid ||
-        changes.pickcatCat || changes.pickcatShortcutOn || changes.pickcatCustomLinks
+        changes.pickcatShortcutOn || changes.pickcatCustomLinks || changes.pickcatEditors
     ) { 
         loadAllConfigs(); 
     }
@@ -4282,10 +5544,10 @@ const WS_PERM_DEFS = {
     'clipboard-write': { level: 'mid', icon: '📋', label: '写入剪贴板', desc: '只能写，不能读你剪贴板里的其他内容' },
     'storage': { level: 'mid', icon: '💾', label: '保存自己的配置', desc: '只写在插件自己的命名空间，读不到 PICKCAT 的其他设置' },
     'network': { level: 'high', icon: '🌐', label: '联网', desc: '仅限清单里声明的域名，白名单之外的请求会被硬拦' },
-    // 下面两个还没实现（等锚点 + 子树代理那批），先列出来是为了让清单能提前声明、
-    // 市场卡片能提前如实显示「这个包想动你的页面」。
+    // DOM 桥（锚点 + 子树代理）已经实装：声明 dom-write 必须给 anchor，
+    // 申请 dom-global 才能动锚点之外的整页结构。
     'dom-write': { level: 'high', icon: '✏️', label: '改动页面（锚点内）', desc: '只能改它自己声明的那个区域，比如发帖编辑区' },
-    'dom-global': { level: 'high', icon: '💥', label: '改动整个页面', desc: '可以重写页面结构，需要「自由」等级' }
+    'dom-global': { level: 'high', icon: '💥', label: '改动整个页面', desc: '不限于锚点，可以重写整页结构，风险最高' }
 };
 
 const Workshop = (function () {
@@ -4490,7 +5752,6 @@ const Workshop = (function () {
             if (decor) item.decor = decor;
             // 主题自己用 CSS 画整页背景时声明它，扩展会把站点那层不透明外壳让开
             if (raw.pageBackground === true) item.pageBackground = true;
-            if (raw.tier === 'safe' || raw.tier === 'balanced' || raw.tier === 'free') item.tier = raw.tier;
             if (!item.cssFile && !item.css && !decor && !Object.keys(item.apply).length) return null;
             item.htmlClass = (typeof raw.htmlClass === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(raw.htmlClass))
                 ? raw.htmlClass : ('pickcat-theme-' + String(id).replace(/^theme[-_]/i, ''));
@@ -4502,7 +5763,7 @@ const Workshop = (function () {
         const hosts = Array.isArray(raw.hosts)
             ? raw.hosts.filter((h) => typeof h === 'string' && HOST_RE.test(h)).slice(0, 12) : [];
         if (perms.indexOf('network') !== -1 && !hosts.length) return null;   // 要联网必须给白名单
-        // 想改页面，就得说清楚改哪儿：要么给锚点（Tier B），要么申请 dom-global（Tier C）
+        // 想改页面，就得说清楚改哪儿：要么给锚点，要么申请 dom-global（整页）
         const wantsWrite = perms.indexOf('dom-write') !== -1 || perms.indexOf('dom-global') !== -1;
         if (wantsWrite && !anchors.length && perms.indexOf('dom-global') === -1) return null;
         item.permissions = perms;
@@ -4875,63 +6136,18 @@ const Workshop = (function () {
     function badgeOf(item) {
         // 注意：这里刻意不出现「官方」二字。PICKCAT Plus 是第三方扩展，
         // 在 PICKCAT 站内把「官方」等同于点猫官方，容易被读成冒充。
+        if (item.dev) return '<span class="ws-badge dev">本机</span>';
         if (item.verified === 'official') return '<span class="ws-badge">✅ 内置</span>';
         if (item.verified === 'reviewed') return '<span class="ws-badge">✅ 已审核</span>';
         if (item.source === 'community') return '<span class="ws-badge warn">🌐 社区 · 未经审核</span>';
         return '<span class="ws-badge warn">⚠️ 未审核</span>';
     }
 
-    /* ---------------- 沙盒等级（tier）----------------
-     * 用户不需要理解「模式」，他只需要知道「这个包能干什么」。
-     * 等级不是开发者自选的，是由他声明的能力推出来的 —— 声明不足就装不上，
-     * 声明过头就自动掉进更低信任的档位。
-     *   safe     ：主题 / 纯数据，碰不到页面，也不联网
-     *   balanced ：能读页面、能改自己那一格（锚点内）、能联网到白名单
-     *   free     ：能改写整页结构
-     */
-    const TIER_KEY = 'pickcat_ws_tier';
-    const FREE_CONSENT_KEY = 'pickcat_ws_free_consent';
-    const FREE_CONSENT_VERSION = 1;   // 协议内容有实质变化时才 +1，否则用户不必重签
-    const TIERS = ['safe', 'balanced', 'free'];
-    const TIER_INFO = {
-        safe: { icon: '🟢', label: '安全', hint: '主题与纯数据插件，碰不到页面' },
-        balanced: { icon: '🟡', label: '均衡', hint: '能读页面、能改编辑区，联网只走白名单' },
-        free: { icon: '🔴', label: '自由', hint: '能改写整页结构，出事可能白屏' }
-    };
-    let currentTier = 'balanced';
-
-    function tierOf(item) {
-        if (!item) return 'safe';
-        // 先按能力推一遍，再和清单声明取「更宽松」的那个：
-        // 声明可以把自己降得更严格（更保守），但不能宣称自己更安全。
-        let derived;
-        if (item.type === 'theme') {
-            derived = 'safe';                                  // 主题永远是纯数据
-        } else {
-            const perms = item.permissions || [];
-            if (perms.indexOf('dom-global') >= 0) derived = 'free';
-            else if (perms.indexOf('dom-read') >= 0 || perms.indexOf('dom-write') >= 0 ||
-                perms.indexOf('ui-interaction') >= 0 || perms.indexOf('network') >= 0) derived = 'balanced';
-            else derived = 'safe';
-        }
-        const declared = TIERS.indexOf(item.tier) >= 0 ? item.tier : derived;
-        return TIERS.indexOf(declared) > TIERS.indexOf(derived) ? declared : derived;
-    }
-
-    function tierBadge(item) {
-        const t = tierOf(item);
-        const info = TIER_INFO[t];
-        const cls = t === 'free' ? ' ws-badge tier-free' : '';
-        return '<span class="ws-badge' + (t === 'free' ? ' tier-free' : '') + '">' + info.icon + ' ' + info.label + '</span>';
-    }
-
-    function tierHintText(t) {
-        const info = TIER_INFO[t] || TIER_INFO.balanced;
-        return info.icon + ' ' + info.label + '：' + info.hint;
-    }
-
+    /* ---------------- 能力标签 ---------------- */
     function permsTags(item) {
-        if (!item.permissions || !item.permissions.length) return '';
+        if (!item.permissions || !item.permissions.length) {
+            return item.dev ? '<span class="ws-tag">未声明任何能力</span>' : '';
+        }
         return item.permissions.map((p) => {
             const d = WS_PERM_DEFS[p];
             const high = d && d.level === 'high' ? ' danger' : '';
@@ -4979,12 +6195,7 @@ const Workshop = (function () {
         } else if (item.__broken) {
             actions = `<button class="ws-btn" disabled title="这个条目的文件已经被作者删除或改名，装不了；可以等作者修复或让作者重新投稿">⚠️ 资源缺失</button>`;
         } else if (!inst) {
-            const need = tierOf(item);
-            if (TIERS.indexOf(need) > TIERS.indexOf(currentTier)) {
-                actions = `<button class="ws-btn" disabled title="这个条目需要「${TIER_INFO[need].label}」等级，先把上面的「允许安装」切过去">🔒 需要${TIER_INFO[need].icon} ${TIER_INFO[need].label}</button>` + reportBtn;
-            } else {
-                actions = `<button class="ws-btn primary" data-act="install" data-id="${esc(item.id)}">安装</button>` + reportBtn;
-            }
+            actions = `<button class="ws-btn primary" data-act="install" data-id="${esc(item.id)}">安装</button>` + reportBtn;
         } else if (item.type === 'theme') {
             actions = upBtn + `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>`;
         } else {
@@ -4996,12 +6207,7 @@ const Workshop = (function () {
                 actions = upBtn + `<button class="ws-btn primary" data-act="reconfirm" data-id="${esc(item.id)}" title="作者更新了代码，需要你重新确认它申请的权限">🔐 代码已更新 · 重新确认</button>` +
                     `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>`;
             } else {
-                const freeBtn = tierOf(item) === 'free'
-                    ? (rec.freeRun
-                        ? `<button class="ws-btn" data-act="freeStop" data-id="${esc(item.id)}">停止运行</button>`
-                        : `<button class="ws-btn primary" data-act="freeRun" data-id="${esc(item.id)}" title="自由档不会自动启动，需要你亲手点一下">手动运行</button>`)
-                    : '';
-                actions = upBtn + freeBtn +
+                actions = upBtn +
                     `<button class="ws-btn" data-act="toggle" data-id="${esc(item.id)}">${on ? '停用' : '启用'}</button>` +
                     (item.settings ? `<button class="ws-btn" data-act="openPlugPage" data-id="${esc(item.id)}">设置</button>` : '') +
                     reportBtn +
@@ -5020,7 +6226,7 @@ const Workshop = (function () {
             <div class="ws-author">by ${esc(item.author || '匿名')}</div>
             ${preview}
             <div class="ws-desc">${esc(item.desc || '')}${rv ? '<br><strong>下架原因：' + esc(rv.reason) + '</strong>' : ''}</div>
-            <div class="ws-tags">${tierBadge(item)}${permsTags(item)}${modeTag(item)}${claimTags(item)}</div>
+            <div class="ws-tags">${permsTags(item)}${modeTag(item)}${claimTags(item)}</div>
             <div class="ws-actions">${actions}</div>
             ${settings}
         </div>`;
@@ -5185,6 +6391,7 @@ const Workshop = (function () {
 
     function render() {
         if (!els.grid) return;
+        syncDevItems();
         const kw = keyword;
         // hidden 的条目不在列表里露出（留作开发自测；已装的照常运行，卸载后也不会变成「已下架」）
         // 这个 tab 现在是「已安装」管理页：只列装过的东西，逛新东西去 workshop.html
@@ -5217,7 +6424,15 @@ const Workshop = (function () {
         const ups = upsAll;
         if (ups) line += ` · 可更新 ${ups} 个`;
         els.status.textContent = line;
-        els.safeMode.checked = !!state.safeMode;
+        if (els.safeMode) {
+            els.safeMode.classList.toggle('on', !!state.safeMode);
+            els.safeMode.textContent = state.safeMode ? '逃生中 · 点此恢复' : '应急逃生';
+        }
+        if (els.devMode) {
+            els.devMode.classList.toggle('active', !!devMode);
+            els.devMode.textContent = devMode ? '开发者模式 · 开' : '开发者模式';
+        }
+        if (els.devBar) els.devBar.classList.toggle('show', !!devMode);
         const claimIds = catalog.filter((i) => i.claims && i.claims.length).map((i) => i.id).join(',') || '(无)';
         dbg('[pickcat-workshop] 渲染：条目 ' + catalog.length + ' 个 · 带接管声明 ' + claimIds);
 
@@ -5231,7 +6446,6 @@ const Workshop = (function () {
     /* ---------- 免责协议（首次进工坊 / 首次装插件必须签） ---------- */
     let consentPromise = null;
     let consentModal = null;
-    let freeModal = null;
     let hintShown = false;
 
     function readConsent() {
@@ -5257,23 +6471,6 @@ const Workshop = (function () {
             return ok;
         });
         return consentPromise;
-    }
-
-    // 自由档是「需要被反复提醒」的档位：授权 24 小时有效，
-    // 过期就重新弹一次确认 —— 免得用户某天忘了自己开过、插件一直在动整页。
-    const FREE_CONSENT_TTL = 24 * 60 * 60 * 1000;
-
-    function readFreeConsent() {
-        return new Promise((resolve) => {
-            try {
-                chrome.storage.local.get([FREE_CONSENT_KEY], (res) => {
-                    if (chrome.runtime.lastError) return resolve(false);
-                    const c = (res && res[FREE_CONSENT_KEY]) || null;
-                    if (!c || c.v < FREE_CONSENT_VERSION) return resolve(false);
-                    resolve(Date.now() - (c.at || 0) < FREE_CONSENT_TTL);
-                });
-            } catch (e) { resolve(false); }
-        });
     }
 
     function showConsent(done) {
@@ -5326,116 +6523,6 @@ const Workshop = (function () {
         wrap.classList.add('open');
     }
 
-    /* ---------------- 自由模式免责协议 ----------------
-     * 这是整个扩展里唯一一处「用户可以让安全等级变低」的入口，
-     * 所以刻意做得很啰嗦：三段警告 + 两个勾选 + 手打「自由」两个字。
-     * 不是为了让用户点不到，是为了让「随手点一下」这个路径不存在。
-     */
-    function showFreeDisclaimer(done) {
-        if (freeModal) {
-            freeModal.__done = done;
-            freeModal.classList.add('open');
-            return;
-        }
-        const wrap = document.createElement('div');
-        wrap.className = 'ws-modal ws-consent ws-free-consent';
-        wrap.innerHTML = `<div class="ws-modal-card" style="max-width:540px">
-            <h3 class="ws-modal-title" style="color:#ef4444">🔴 开启「自由模式」之前，请先读完</h3>
-            <p class="ws-modal-sub">自由模式会让第三方代码<b>改写整个页面的结构</b>。它不是「更高级的均衡模式」，是「把护栏拆掉」。</p>
-            <div class="ws-perm-list">
-                <div class="ws-perm high"><span>1️⃣</span><span class="ws-perm-txt"><b>它能改的是整个页面，不只是它自己那一格。</b><br>顶栏、卡片网格、弹窗层级，全都可以动。做得好是「换了一身皮肤」，做得不好是<b>白屏、按钮点不动、输入框消失</b>。</span></div>
-                <div class="ws-perm high"><span>2️⃣</span><span class="ws-perm-txt"><b>我们只保证「能救回来」，不保证「不出事」。</b><br>插件仍在沙盒里跑，死循环 12 秒会被掐掉、随时能一键停用 —— 但一页已经崩掉的时候，你第一反应还是刷新。</span></div>
-                <div class="ws-perm high"><span>3️⃣</span><span class="ws-perm-txt"><b>除非你知道自己在做什么，或者你确实需要某个「只有自由模式才能用」的包，否则不要开。</b><br>换主题、加个提示按钮、让 AI 总结一下帖子 —— 均衡模式就够了，一点不少。</span></div>
-            </div>
-            <label class="ws-consent-check">
-                <input type="checkbox" id="wsFreeA">
-                <span>我明白上面的风险，出了问题我自己负责。</span>
-            </label>
-            <label class="ws-consent-check" style="display:block">
-                <span>请手动输入「<b>自由</b>」两个字确认（不是复制，是打字）：</span>
-                <input type="text" id="wsFreeC" placeholder="自由" autocomplete="off"
-                    style="margin-top:6px; width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main);">
-            </label>
-            <p class="ws-modal-sub" style="margin:10px 0 0; font-size:12px; opacity:.85">签这一次就够了，以后切换自由模式不会再问你。协议内容有实质改动时才会重新确认。</p>
-            <div class="ws-modal-foot">
-                <button class="ws-btn" data-free="no">算了，用均衡模式</button>
-                <button class="ws-btn" data-free="yes" id="wsFreeOk" disabled
-                    style="background:#ef4444; border-color:#ef4444; color:#fff;">我确定，开启自由模式</button>
-            </div>
-        </div>`;
-        shadow.appendChild(wrap);
-        const a = wrap.querySelector('#wsFreeA');
-        const c = wrap.querySelector('#wsFreeC');
-        const okBtn = wrap.querySelector('#wsFreeOk');
-        const refresh = () => { okBtn.disabled = !(a.checked && c.value.trim() === '自由'); };
-        a.addEventListener('change', refresh);
-        c.addEventListener('input', refresh);
-        wrap.addEventListener('click', (ev) => {
-            const act = ev.target && ev.target.dataset && ev.target.dataset.free;
-            if (act !== 'yes' && act !== 'no') return;
-            if (act === 'yes' && okBtn.disabled) return;
-            wrap.classList.remove('open');
-            a.checked = false; c.value = ''; okBtn.disabled = true;
-            const fn = wrap.__done;
-            wrap.__done = null;
-            if (fn) fn(act === 'yes');
-        });
-        wrap.__done = done;
-        freeModal = wrap;
-        wrap.classList.add('open');
-    }
-
-    function syncTierUI() {
-        if (!els.tier) return;
-        els.tier.value = currentTier;
-        els.tier.classList.toggle('free-on', currentTier === 'free');
-        if (els.tierHint) els.tierHint.textContent = tierHintText(currentTier);
-    }
-
-    async function applyTier(t, justSigned) {
-        currentTier = TIERS.indexOf(t) >= 0 ? t : 'balanced';
-        try { await set({ [TIER_KEY]: currentTier }); } catch (e) { /* 存不下也不影响本次会话 */ }
-        syncTierUI();
-        render();
-        if (currentTier === 'free') {
-            // 已经签过协议的人不必每次都被念一遍，只留一句轻提示
-            toast(justSigned
-                ? '🔴 自由模式已开启。用完记得切回「均衡」；这个授权 24 小时后会自动作废，届时再开要重签一次。'
-                : '🔴 自由模式已开启（协议你已经签过了）。', justSigned ? 9000 : 5000);
-        } else if (currentTier === 'safe') {
-            toast('🟢 已切到「安全」等级：只能装主题和纯数据插件。', 6000);
-        }
-    }
-
-    function setTier(t) {
-        if (TIERS.indexOf(t) < 0) t = 'balanced';
-        if (t === currentTier) { syncTierUI(); return; }
-        if (t === 'free') {
-            readFreeConsent().then((signed) => {
-                // 签过一次就永久记住（按协议版本号判断，协议改了才重新问）
-                if (signed) { applyTier('free', false); return; }
-                showFreeDisclaimer((ok) => {
-                    if (!ok) { syncTierUI(); return; }
-                    try {
-                        chrome.storage.local.set({ [FREE_CONSENT_KEY]: { v: FREE_CONSENT_VERSION, at: Date.now() } });
-                    } catch (e) { /* 记不住就下次再问，不阻断 */ }
-                    applyTier('free', true);
-                });
-            });
-            return;
-        }
-        applyTier(t);
-    }
-
-    function ensureTierAllows(item) {
-        const need = tierOf(item);
-        if (TIERS.indexOf(need) <= TIERS.indexOf(currentTier)) return true;
-        const info = TIER_INFO[need];
-        toast('「' + (item.name || item.id) + '」需要「' + info.icon + ' ' + info.label + '」等级才能安装。当前是「' +
-            TIER_INFO[currentTier].icon + ' ' + TIER_INFO[currentTier].label + '」。', 7000);
-        return false;
-    }
-
     function ensureModal() {
         if (els.modal) return els.modal;
         const wrap = document.createElement('div');
@@ -5464,6 +6551,7 @@ const Workshop = (function () {
         els.modalTitle = wrap.querySelector('.ws-modal-title');
         els.modalSub = wrap.querySelector('.ws-modal-sub');
         els.modalList = wrap.querySelector('.ws-perm-list');
+        els.modalOk = wrap.querySelector('[data-modal="ok"]');
         return wrap;
     }
 
@@ -5472,20 +6560,26 @@ const Workshop = (function () {
         // 主题是纯数据（CSS + 几条设置），不跑代码，就不该让用户签一份「代码风险」协议。
         // 只有真正会执行 JS 的插件才需要那一次确认，而且签一次就够了。
         if (item.type === 'theme') return Promise.resolve(true);
-        return ensureConsent().then((agree) => {
+        // 本机插件（开发者模式）不签那份「别人写的代码」协议 —— 它本来就是你自己写的，
+        // 只存在本机。但能力清单照样摊开，点过才启动。
+        const dev = !!(opts && opts.dev) || !!item.dev;
+        return (dev ? Promise.resolve(true) : ensureConsent()).then((agree) => {
             if (!agree) return false;
             return new Promise((resolve) => {
             const modal = ensureModal();
             els.modalTitle.textContent = upd
                 ? `更新「${item.name}」到 v${item.version}`
-                : `安装「${item.name}」`;
+                : (dev ? `载入本机插件「${item.name}」` : `安装「${item.name}」`);
+            if (els.modalOk) els.modalOk.textContent = dev ? '载入并运行' : (upd ? '确认更新' : '信任并安装');
             els.modalSub.textContent = upd
                 ? (upd.permsChanged
                     ? '新版本申请的权限和之前不一样了，请先看清楚再更新。你的设置会保留，不会从零开始。'
                     : '代码换新了，权限没有变化。你的设置会保留；更新后会重新加载插件。')
-                : (item.type === 'theme'
+                : (dev
+                    ? '这是你自己上传的插件文件，只在这台机器上运行。它声明了以下能力，确认后立刻在沙盒里启动；停用或卸载它就停。'
+                    : (item.type === 'theme'
                     ? '这是一个主题包，纯数据、不含代码，会覆盖你当前的背景/指针设置（卸载时会还原）。'
-                    : '这是一个功能插件，代码将运行在受限沙盒里。它申请了以下能力：');
+                    : '这是一个功能插件，代码将运行在受限沙盒里。它申请了以下能力：'));
 
             // 更新时权限变多了，单独顶一条红块（比藏在列表里显眼）
             const permBump = (upd && upd.permsChanged)
@@ -5784,8 +6878,6 @@ const Workshop = (function () {
     }
 
     async function install(item, opts) {
-        // 等级闸门：低等级模式下不许装高等级包（比弹窗里再确认一次更硬）
-        if (!ensureTierAllows(item)) return;
         // 从整页工坊调过来时，确认弹窗已经在那一边弹过了（这边弹用户看不见）
         if (!opts || !opts.skipConfirm) {
             const ok = await confirmInstall(item);
@@ -5935,6 +7027,8 @@ const Workshop = (function () {
             removePluginUi(id);
             await remove([WS_DATA_PREFIX + id]);
             delete pluginData[id];
+            // 本机插件（开发者模式）的源码也存在 local 里，卸载时一并清掉
+            if (rec.dev) await remove([DEV_CODE_PREFIX + id]);
         }
 
         await dropClaims(id);
@@ -6009,6 +7103,169 @@ const Workshop = (function () {
             await runPlugins();
         }
         render();
+    }
+
+    /* ---------------- 开发者模式（本机插件） ---------------- */
+
+    const DEV_MODE_KEY = 'pickcat_ws_devmode';
+    const DEV_CODE_PREFIX = 'pickcat_ws_devcode_';
+    let devMode = false;
+
+    function toggleDevMode() {
+        devMode = !devMode;
+        set({ [DEV_MODE_KEY]: devMode });
+        render();
+        toast(devMode
+            ? '开发者模式已开：可以选一个自己写的 .js 插件在本机测试'
+            : '开发者模式已关：已装的本地插件继续跑，但不能再看新文件');
+    }
+
+    // 从代码开头的注释里读能力声明。两种写法都认：
+    //   /* @pickcat name: 我的插件 permissions: dom-read, ui-interaction hosts: api.example.com *\/
+    //   // @pickcat name: 我的插件
+    function devHeaderText(code) {
+        const head = String(code || '').slice(0, 4000);
+        const block = head.match(/\/\*[\s\S]*?\*\//);
+        if (block && block[0].indexOf('@pickcat') >= 0) {
+            return block[0].replace(/^\/\*/, '').replace(/\*\/$/, '')
+                .split('\n').map((l) => l.replace(/^\s*\*\s?/, '')).join('\n');
+        }
+        const lines = [];
+        const rows = head.split('\n');
+        for (let i = 0; i < rows.length; i++) {
+            const t = rows[i].trim();
+            if (t.indexOf('//') === 0) lines.push(t.replace(/^\/\/\s?/, ''));
+            else if (t) break;
+        }
+        const text = lines.join('\n');
+        return text.indexOf('@pickcat') >= 0 ? text : '';
+    }
+
+    function parseDevMeta(code, filename) {
+        const meta = { name: '', version: '', author: '', permissions: [], hosts: [] };
+        const text = devHeaderText(code).replace(/@pickcat/g, ' ');
+        // 一份声明里可能挤在同一行（name: a permissions: b hosts: c），所以按「下一个已知键」切片，
+        // 不按行切。
+        const KEYS = 'name|version|author|permissions|perms|hosts';
+        const re = new RegExp('(?:^|\\s)(' + KEYS + ')\\s*[:=]\\s*([\\s\\S]*?)(?=(?:\\s+(?:' + KEYS + ')\\s*[:=])|$)', 'gi');
+        const pairs = {};
+        let m;
+        while ((m = re.exec(text))) {
+            const key = m[1].toLowerCase();
+            let val = m[2].trim().replace(/[,;]+$/, '').trim();
+            if (!val) continue;
+            pairs[key === 'perms' ? 'permissions' : key] = val;
+        }
+        const splitList = (v) => String(v || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+
+        meta.name = (pairs.name || '').replace(/^["'「]|["'」]$/g, '') || String(filename || '').replace(/\.(m?js)$/i, '') || '本机插件';
+        meta.name = meta.name.slice(0, 40);
+        meta.version = (pairs.version || '').slice(0, 20) || '0.0.1-dev';
+        meta.author = (pairs.author || '').slice(0, 40) || '本机';
+        meta.permissions = splitList(pairs.permissions).filter((p) => p in WS_PERM_DEFS);
+        meta.permissions = meta.permissions.filter((p, i) => meta.permissions.indexOf(p) === i);
+        meta.hosts = splitList(pairs.hosts).filter((h) => HOST_RE.test(h)).slice(0, 12);
+        return meta;
+    }
+
+    function devIdFor(name) {
+        let base = String(name || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-')
+            .replace(/^[-.]+|[-.]+$/g, '').slice(0, 40);
+        if (!base) base = 'plugin';
+        if (!/^[a-z0-9]/.test(base)) base = 'p' + base;
+        return 'dev-' + base;
+    }
+
+    // 本机插件不进清单文件，每次渲染时把已装的合成进 catalog —— 这样卡片、详情、
+    // 卸载按钮全都走同一套 UI，不用为它们另写一份。
+    function syncDevItems() {
+        catalog = catalog.filter((i) => !i.dev);
+        const ids = Object.keys(state.installed || {});
+        for (let i = 0; i < ids.length; i++) {
+            const rec = state.installed[ids[i]];
+            if (!rec || !rec.dev) continue;
+            catalog.push({
+                id: ids[i],
+                type: 'plugin',
+                name: rec.name || ids[i],
+                version: rec.version || '',
+                author: rec.author || '本机',
+                desc: '本机上传的插件，只在这台机器上运行。',
+                permissions: rec.permissions || [],
+                hosts: rec.hosts || [],
+                dev: true,
+                source: 'local'
+            });
+        }
+    }
+
+    async function installDevPlugin(file) {
+        const fname = file && file.name ? file.name : '';
+        if (!/\.(m?js)$/i.test(fname)) throw new Error('只支持 .js / .mjs 文件');
+        if (file.size > 200 * 1024) throw new Error('文件超过 200KB');
+        const code = await file.text();
+        if (!String(code).trim()) throw new Error('文件是空的');
+        const meta = parseDevMeta(code, fname);
+        const id = devIdFor(meta.name);
+        const item = {
+            id: id,
+            type: 'plugin',
+            name: meta.name,
+            version: meta.version,
+            author: meta.author,
+            desc: '本机上传的插件，只在这台机器上运行。',
+            permissions: meta.permissions,
+            hosts: meta.hosts,
+            dev: true,
+            source: 'local'
+        };
+        const agree = await confirmInstall(item, { dev: true });
+        if (!agree) return;
+        const old = state.installed[id];
+        if (old) {
+            // 同名重传 = 覆盖同一条记录。先停旧的再写新代码，免得旧实例的回调
+            // 在换代码之后还往界面上画东西。
+            sendToSandbox({ type: 'stop', payload: { id: id } });
+            removePluginUi(id);
+            delete old.crashed; delete old.needsConfirm; delete old.newHash; delete old.codeHash;
+            old.name = item.name;
+            old.version = item.version;
+            old.author = item.author;
+            old.permissions = item.permissions;
+            old.hosts = item.hosts;
+            old.enabled = true;
+            old.dev = true;
+        } else {
+            state.installed[id] = {
+                type: 'plugin',
+                name: item.name,
+                version: item.version,
+                author: item.author,
+                enabled: true,
+                permissions: item.permissions,
+                hosts: item.hosts,
+                dev: true,
+                at: Date.now()
+            };
+        }
+        await set({ [DEV_CODE_PREFIX + id]: code });
+        if (!pluginData[id]) { pluginData[id] = { settings: {} }; await savePluginData(id); }
+        await saveState();
+        render();
+        await runPlugins();
+        toast(old ? '已重新载入「' + item.name + '」' : '已载入本机插件「' + item.name + '」');
+    }
+
+    async function onDevFilePicked() {
+        const file = els.devFile && els.devFile.files && els.devFile.files[0];
+        // 选完立刻清空 input：同一个文件改完再选一次，change 才会再次触发
+        if (els.devFile) els.devFile.value = '';
+        if (!file) return;
+        try {
+            await installDevPlugin(file);
+        } catch (e) {
+            toast('载入失败：' + ((e && e.message) || e), 6000);
+        }
     }
 
     /* ---------------- 沙盒通信 ---------------- */
@@ -6116,8 +7373,6 @@ function sendToSandbox(msg) {
                 rec.crashed = true;
                 rec.crashReason = p.reason || '无响应';
                 delete rec.enabled;
-                // 自由档崩了就当作「这次运行到此为止」，别让它下次刷新又自己跑起来
-                if (rec.freeRun) rec.freeRun = false;
                 touched = true;
                 const item = itemById(id);
                 toast('⚡「' + (item ? item.name : id) + '」无响应，已强制停用：' + (rec.crashReason || '') +
@@ -6127,7 +7382,6 @@ function sendToSandbox(msg) {
             if (!touched) return;
             saveState();
             render();
-            renderFreeBar();
             return;
         }
 
@@ -6138,62 +7392,6 @@ function sendToSandbox(msg) {
     });
 
     // 用户点「重试」：清掉卡死标记，重建 Worker，重新跑一遍
-    /* 自由档插件的手动开关：跑了就挂一条常驻提示，让用户随时能掐掉。 */
-    async function runFree(id) {
-        const rec = state.installed[id];
-        if (!rec) return;
-        rec.freeRun = true;
-        rec.enabled = true;
-        await saveState();
-        await runPlugins();
-        renderFreeBar();
-        toast('「' + (rec.name || id) + '」已在运行。它能看到并改动整个页面，不放心就点下面的「停止」。');
-    }
-
-    async function stopFree(id) {
-        const rec = state.installed[id];
-        sendToSandbox({ type: 'stop', payload: { id: id } });
-        domUnobserveAll(id);
-        removePluginUi(id);
-        if (rec) {
-            rec.freeRun = false;
-            await saveState();
-        }
-        renderFreeBar();
-        render();
-    }
-
-    function renderFreeBar() {
-        const running = Object.keys(state.installed).filter((id) => {
-            const rec = state.installed[id];
-            if (!rec || rec.type !== 'plugin' || !rec.freeRun) return false;
-            const it = itemById(id);
-            return it && tierOf(it) === 'free';
-        });
-        let bar = document.getElementById('pickcat-free-bar');
-        if (!running.length) {
-            if (bar) bar.remove();
-            return;
-        }
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'pickcat-free-bar';
-            document.body.appendChild(bar);
-        }
-        bar.innerHTML = '<span class="pc-free-tip">🔴 自由档运行中 ' + running.length + ' 个</span>' +
-            running.map((id) => {
-                const name = (state.installed[id] && state.installed[id].name) || id;
-                return '<button class="pc-free-stop" data-free="' + esc(id) + '" type="button">停止 ' + esc(name) + '</button>';
-            }).join('') +
-            (running.length > 1 ? '<button class="pc-free-stop" data-free="__all" type="button">全部停止</button>' : '');
-        bar.onclick = (e) => {
-            const t = e.target && e.target.getAttribute && e.target.getAttribute('data-free');
-            if (!t) return;
-            if (t === '__all') { running.forEach((id) => stopFree(id)); return; }
-            stopFree(t);
-        };
-    }
-
     async function revivePlugin(id) {
         const rec = state.installed[id];
         if (!rec) return;
@@ -6291,9 +7489,9 @@ function sendToSandbox(msg) {
      *
      * 插件在沙盒里没有 document，所以「改页面」这件事只能由宿主代做。
      * 两档：
-     *   Tier B（均衡）：清单里声明 "anchor": ["editor"]，只能操作锚点根之内的节点
-     *   Tier C（自由）：申请 dom-global，可以动整页，但仍禁止：删节点、写 innerHTML、
-     *                  碰扩展自己的节点、改 href/src、插入脚本类标签
+     *   锚点档：清单里声明 "anchor": ["editor"]，只能操作锚点根之内的节点
+     *   整页档：申请 dom-global，可以动整页，但仍禁止：删节点、写 innerHTML、
+     *           碰扩展自己的节点、改 href/src、插入脚本类标签
      *
      * 插件侧拿到的是**句柄**（字符串），不是 DOM 对象 —— postMessage 传不过去，
      * 也没法让插件留着引用去搞事。句柄只在本次页面生命周期内有效。
@@ -6338,7 +7536,7 @@ function sendToSandbox(msg) {
         return rec.el;
     }
 
-    const PICKCAT_OWN = '#pickcat-settings-host, #pickcat-decor, #pickcat-cat-decor, #pickcat-plugin-bar, .pickcat-ws-card, #pickcat-ws-toast, #pickcat-cursor-style, #pickcat-custom-theme-style, #pickcat-sandbox-frame';
+    const PICKCAT_OWN = '#pickcat-settings-host, #pickcat-decor, #pickcat-plugin-bar, .pickcat-ws-card, #pickcat-ws-toast, #pickcat-cursor-style, #pickcat-custom-theme-style, #pickcat-sandbox-frame';
 
     // 这个插件能不能碰这个节点
     function domAllowed(rec, el) {
@@ -6686,15 +7884,6 @@ function sendToSandbox(msg) {
             .pickcat-ws-card.loading .ws-cb::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 6px;
                 border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: pickcat-spin .8s linear infinite; }
             @keyframes pickcat-spin { to { transform: rotate(360deg); } }
-            /* 自由档常驻提示：只要它在跑，这条就一直挂在顶部，随时能掐 */
-            #pickcat-free-bar { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 999999;
-                display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 10px;
-                background: rgba(34,16,16,.94); border: 1px solid rgba(250,50,45,.55); color: #ffd9d8;
-                font: 12px/1 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(10px); }
-            #pickcat-free-bar .pc-free-tip { font-weight: 700; letter-spacing: .2px; }
-            #pickcat-free-bar .pc-free-stop { padding: 6px 10px; border-radius: 6px; cursor: pointer;
-                border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.1); color: #fff; font: 600 12px system-ui, sans-serif; }
-            #pickcat-free-bar .pc-free-stop:hover { background: #fa322d; border-color: #fa322d; }
         `;
         (document.head || document.documentElement).appendChild(st);
     }
@@ -6816,6 +8005,14 @@ function sendToSandbox(msg) {
     }
 
     async function loadPluginCode(item) {
+        // 本机插件：代码就存在 chrome.storage.local，没有 URL、也没有指纹可比
+        if (item.dev) {
+            const key = DEV_CODE_PREFIX + item.id;
+            const code = (await get([key]))[key];
+            if (!code) throw new Error('本机插件的代码不见了，请重新选一次文件');
+            if (code.length > 200 * 1024) throw new Error('插件代码超过 200KB');
+            return code;
+        }
         let url = '';
         if (item.entry) url = assetUrl(item, item.entry);
         else if (item.url) url = assetUrl(item, item.url);
@@ -6864,15 +8061,12 @@ function sendToSandbox(msg) {
         if (pending) setTimeout(() => { runPlugins(); }, 0);
     }
 
-    async function runPlugins() {        if (state.safeMode) return;
+    async function runPlugins() {
+        if (state.safeMode) return;
         const targets = Object.keys(state.installed).filter((id) => {
             const rec = state.installed[id];
             if (rec.revoked || isRevoked(id)) return false;   // 被下架的插件永不再启动
             if (rec.type !== 'plugin' || rec.enabled === false) return false;
-            // 自由档（dom-global）能改整个页面，绝不自作主张地跑：
-            // 必须用户这次会话里亲手点了「运行」，刷新页面也不自动续。
-            const it = itemById(id);
-            if (it && tierOf(it) === 'free' && !rec.freeRun) return false;
             return true;
         });
         if (!targets.length) return;
@@ -6909,16 +8103,21 @@ function sendToSandbox(msg) {
                 // 代码指纹变了 = 作者换了内容，必须让用户重新确认一次，
                 // 不能因为「已经装过了」就静默升级权限。
                 const hash = await sha256Hex(code);
-                if (hash && rec.codeHash && rec.codeHash !== hash) {
-                    rec.needsConfirm = true;
-                    rec.newHash = hash;
-                    await saveState();
-                    toast('「' + item.name + '」代码已更新，请到创意工坊重新确认');
-                    render();
-                    continue;
+                if (rec.dev) {
+                    // 本机插件是你自己改自己测的，重传就该直接生效，不该弹「代码已更新」
+                    if (hash) rec.codeHash = hash;
+                } else {
+                    if (hash && rec.codeHash && rec.codeHash !== hash) {
+                        rec.needsConfirm = true;
+                        rec.newHash = hash;
+                        await saveState();
+                        toast('「' + item.name + '」代码已更新，请到创意工坊重新确认');
+                        render();
+                        continue;
+                    }
+                    if (rec.needsConfirm) continue;      // 等用户确认
+                    if (hash && !rec.codeHash) { rec.codeHash = hash; await saveState(); }
                 }
-                if (rec.needsConfirm) continue;      // 等用户确认
-                if (hash && !rec.codeHash) { rec.codeHash = hash; await saveState(); }
 
                 sendToSandbox({
                     type: 'run',
@@ -6961,7 +8160,11 @@ function sendToSandbox(msg) {
             render();
         });
 
-        els.safeMode.addEventListener('change', () => setSafeMode(els.safeMode.checked));
+        // 「应急逃生」现在是按钮：按一下进逃生态，再按一下恢复
+        if (els.safeMode) els.safeMode.addEventListener('click', () => setSafeMode(!state.safeMode));
+        if (els.devMode) els.devMode.addEventListener('click', toggleDevMode);
+        if (els.devPick) els.devPick.addEventListener('click', () => { if (els.devFile) els.devFile.click(); });
+        if (els.devFile) els.devFile.addEventListener('change', onDevFilePicked);
 
         if (els.updateAll) {
             els.updateAll.addEventListener('click', () => { updateAll(); });
@@ -7010,8 +8213,6 @@ function sendToSandbox(msg) {
             else if (act === 'toggle') togglePlugin(id);
             else if (act === 'reconfirm' && item) reconfirm(item);
             else if (act === 'revive') revivePlugin(id);
-            else if (act === 'freeRun') runFree(id);
-            else if (act === 'freeStop') stopFree(id);
             else if (act === 'report' && item) reportItem(item);
             else if (act === 'update' && item) updateItem(item);
             else if (act === 'update-all') updateAll();
@@ -7080,10 +8281,12 @@ function sendToSandbox(msg) {
         els.chips = root.getElementById('wsChips');
         els.search = root.getElementById('wsSearch');
         els.safeMode = root.getElementById('wsSafeMode');
+        els.devMode = root.getElementById('wsDevMode');
+        els.devBar = root.getElementById('wsDevBar');
+        els.devPick = root.getElementById('wsDevPick');
+        els.devFile = root.getElementById('wsDevFile');
         els.status = root.getElementById('wsStatusText');
         els.refresh = root.getElementById('wsRefresh');
-        els.tier = root.getElementById('wsTier');
-        els.tierHint = root.getElementById('wsTierHint');
         els.updateAll = root.getElementById('wsUpdateAll');
         if (!els.grid) return;
         try {
@@ -7099,22 +8302,16 @@ function sendToSandbox(msg) {
             : { installed: {}, safeMode: false, pausedSkin: null };
         if (!state.installed) state.installed = {};
 
+        const devRes = await get([DEV_MODE_KEY]);
+        devMode = !!devRes[DEV_MODE_KEY];
+
         const dataKeys = Object.keys(state.installed).map((id) => WS_DATA_PREFIX + id);
         const dataRes = dataKeys.length ? await get(dataKeys) : {};
         dataKeys.forEach((k) => { pluginData[k.replace(WS_DATA_PREFIX, '')] = dataRes[k] || {}; });
 
-        // 沙盒等级：默认「均衡」，只有用户明确签过免责协议才会是「自由」
-        try {
-            const tRes = await get([TIER_KEY]);
-            currentTier = TIERS.indexOf(tRes[TIER_KEY]) >= 0 ? tRes[TIER_KEY] : 'balanced';
-        } catch (e) { currentTier = 'balanced'; }
-        syncTierUI();
-
         await loadCatalog();
         render();
         await syncClaimsFromCatalog();
-
-        if (els.tier) els.tier.addEventListener('change', (e) => setTier(e.target.value));
 
         // 刷新页面后把皮肤重新贴回去（纯 CSS / 装饰件，不依赖插件沙盒）
         // 但「应急逃生」开着时不要贴 —— 那个开关的语义就是「现在别给我任何效果」。
@@ -7229,6 +8426,7 @@ function aiNormalizeCfg(raw) {
     c.petOpacity = Math.max(0.2, Math.min(1, Number(c.petOpacity) || 1));
     c.petSide = ['auto', 'left', 'right'].indexOf(String(c.petSide)) >= 0 ? String(c.petSide) : 'auto';
     c.petMirror = ['auto', 'on', 'off'].indexOf(String(c.petMirror)) >= 0 ? String(c.petMirror) : 'auto';
+    c.preferPeer = raw && raw.preferPeer === false ? false : true;
     return c;
 }
 
@@ -7355,14 +8553,14 @@ function aiPetBuild() {
         '.pet-root[data-side="left"]{left:-26px;align-items:flex-start;}',
         '.pet-root[data-side="right"] .pet-btn:hover img{transform:translateX(-16px) scaleX(var(--pet-flip,1));}',
         '.pet-root[data-side="left"] .pet-btn:hover img{transform:translateX(16px) scaleX(var(--pet-flip,1));}',
-        '.pet-btn{display:block;padding:0;margin:0;border:0;background:transparent;cursor:grab;height:var(--pet-h,138px);opacity:var(--pet-op,1);',
+        '.pet-btn{display:block;position:relative;z-index:1;padding:0;margin:0;border:0;background:transparent;cursor:grab;height:var(--pet-h,138px);opacity:var(--pet-op,1);',
         '  transition:filter .2s ease;filter:drop-shadow(0 10px 22px rgba(0,0,0,.42));}',
         '.pet-btn img{height:100%;width:auto;display:block;pointer-events:none;user-select:none;}',
         '.pet-root .pet-btn img{transform:scaleX(var(--pet-flip,1));transition:transform .24s cubic-bezier(.22,.61,.36,1);}',
         '.pet-btn:hover{filter:drop-shadow(0 14px 28px rgba(0,0,0,.5));}',
         '.pet-root.busy .pet-btn{animation:petNod 1.1s ease-in-out infinite;}',
         '@keyframes petNod{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.03)}}',
-        '.pet-panel{position:fixed;width:364px;height:486px;display:flex;flex-direction:column;overflow:hidden;border-radius:14px;',
+        '.pet-panel{position:fixed;z-index:2;width:364px;height:486px;display:flex;flex-direction:column;overflow:hidden;border-radius:14px;',
         '  opacity:0;visibility:hidden;pointer-events:none;transform:translateY(14px) scale(.985);',
         '  transition:opacity .2s ease,transform .26s cubic-bezier(.22,.61,.36,1),visibility .2s;',
         '  background:#1f1f1f;border:1px solid #2b2b2b;box-shadow:0 24px 64px rgba(0,0,0,.5);}',
@@ -7370,6 +8568,8 @@ function aiPetBuild() {
         '.pet-root.hop .pet-btn{animation:petHop .55s ease;}',
         '@keyframes petHop{0%,100%{transform:translateY(0)}30%{transform:translateY(-9px) rotate(-5deg)}60%{transform:translateY(-3px) rotate(4deg)}}',
         '.pp-use{margin-top:4px;font-size:10.5px;color:#7a7a7a;}',
+        '.pp-src{margin-top:2px;opacity:.85;}',
+        '.pet-root.pet-light .pp-src{color:#8a8a8a;}',
         '.ps-sec{margin:12px 0 6px;font-size:11.5px;color:#8a8a8a;letter-spacing:.02em;}',
         '.ps-sec:first-child{margin-top:0;}',
         '.ps-dim{color:#8a8a8a;line-height:1.6;}',
@@ -7401,10 +8601,11 @@ function aiPetBuild() {
         '.pet-root.pet-light .pp-stat{color:#4a4a4a;}',
         '.pet-root.pet-light .pp-stat b{color:#1a1a1a;}',
         '.pet-root.pet-light .pp-empty{color:#7a7a7a;}',
-        '.pp-quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px;}',
-        '.pet-root.pet-dodge .pet-btn{margin-top:var(--pet-shift,0px);}',
+        '.pp-quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px;flex:0 0 auto;}',
+        '.pet-tight .pp-quick,.pet-tight .pp-tip{display:none;}',
         '.pet-root .pet-btn{transition:filter .2s ease,transform .24s cubic-bezier(.22,.61,.36,1);}',
         '.pp-chip{height:26px;padding:0 9px;border-radius:13px;border:1px solid #3a3a3a;background:#262626;color:#d0d0d0;font-size:11.5px;cursor:pointer;}',
+        '.pp-chip[disabled]{opacity:.42;cursor:not-allowed;}',
         '.pp-chip:hover{border-color:#fa322d;color:#fa322d;}',
         '.pp-chip[disabled]{opacity:.45;cursor:default;}',
         '.pet-root.pet-light .pp-chip{background:#f6f6f6;border-color:#e2e2e2;color:#444;}',
@@ -7417,7 +8618,7 @@ function aiPetBuild() {
         '.pp-card .ca button.pri{background:#fa322d;border-color:#fa322d;color:#fff;}',
         '.pet-root.pet-light .pp-card .ca button{background:#fff;border-color:#e2e2e2;color:#333;}',
 
-        '.pp-head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #2b2b2b;}',
+        '.pp-head{display:flex;align-items:center;gap:6px;padding:10px 12px;flex:0 0 auto;border-bottom:1px solid #2b2b2b;}',
         '.pet-root.pet-light .pp-head{border-color:#eee;}',
         '.pp-tab{padding:6px 12px;border-radius:8px;font-size:13px;color:#b3b3b3;cursor:pointer;border:none;background:transparent;}',
         '.pp-tab.on{background:rgba(250,50,45,.14);color:#fa322d;font-weight:600;}',
@@ -7431,7 +8632,7 @@ function aiPetBuild() {
         '.pet-root.pet-light .pp-msg.ai{background:#f4f4f4;color:#1a1a1a;}',
         '.pp-msg.err{align-self:flex-start;background:rgba(239,68,68,.14);color:#ff8d8d;}',
         '.pp-tip{font-size:12px;color:#8a8a8a;padding:0 12px 8px;}',
-        '.pp-foot{border-top:1px solid #2b2b2b;padding:10px 12px;display:flex;gap:8px;align-items:flex-end;}',
+        '.pp-foot{border-top:1px solid #2b2b2b;padding:10px 12px;display:flex;gap:8px;align-items:flex-end;flex:0 0 auto;}',
         '.pet-root.pet-light .pp-foot{border-color:#eee;}',
         '.pp-input{flex:1;min-height:38px;max-height:96px;resize:none;border-radius:10px;border:1px solid #2b2b2b;background:#262626;',
         '  color:#ebebeb;padding:9px 10px;font:13.5px/1.5 inherit;outline:none;}',
@@ -7464,8 +8665,10 @@ function aiPetBuild() {
         '        <button class="pp-chip" data-q="sum">总结本站</button>',
         '        <button class="pp-chip" data-q="polish">润色全文</button>',
         '        <button class="pp-chip" data-q="md">检查 MD</button>',
+        '        <button class="pp-chip" data-q="peer" id="petPeer" hidden>唤起 PickScribe</button>',
         '        <button class="pp-chip" data-q="clear">清空对话</button>',
         '      </div>',
+        '      <div class="pp-quick" id="petPeerActs" hidden></div>',
         '      <div class="pp-foot">',
         '        <textarea class="pp-input" id="petInput" placeholder="问点什么…（Enter 发送）" rows="1"></textarea>',
         '        <button class="pp-stop" id="petStop" style="display:none;">停止</button>',
@@ -7525,6 +8728,7 @@ function aiPetBuild() {
         input.style.height = Math.min(96, input.scrollHeight) + 'px';
     });
     aiPetBindDrag(root.getElementById('petBtn'));
+    window.addEventListener('resize', aiPetOnResize);
     aiPetApplyPos();
     aiPetApplyImage();
     aiPetApplyLook();
@@ -7609,6 +8813,7 @@ function aiPetBindDrag(btn) {
         const ratio = Math.max(0.04, Math.min(0.84, (cy - h0 / 2) / window.innerHeight));
         aiPetPlace(side, ratio);
         try { chrome.storage.local.set({ [AI_PET_POS_KEY]: { side: side, ratio: ratio } }); } catch (e) {}
+        if (aiPetOpen) { try { aiPetOpenPanel(); } catch (e) {} }
     });
 
     btn.addEventListener('pointercancel', function () {
@@ -7699,25 +8904,45 @@ function aiPetHop() {
     setTimeout(function () { root.classList.remove('hop'); }, 700);
 }
 
-function aiPetDodge(on) {
-    if (!aiPetRoot) return;
-    const root = aiPetRoot.querySelector('.pet-root');
-    const panel = aiPetRoot.getElementById('petPanel');
-    if (!root) return;
-    if (!on || !panel) {
-        root.classList.remove('pet-dodge');
-        root.style.removeProperty('--pet-shift');
-        return;
-    }
-    const pTop = parseFloat(panel.style.top || '0');
-    const pBot = pTop + (panel.offsetHeight || 486);
-    const rr = root.getBoundingClientRect();
-    const vh = window.innerHeight;
-    const petH = (aiCfg.petSize || 138) + 14;
-    const below = vh - pBot;
-    const shift = below >= petH ? Math.round(pBot + 8 - rr.top) : Math.round(pTop - 8 - rr.bottom);
-    root.classList.add('pet-dodge');
-    root.style.setProperty('--pet-shift', shift + 'px');
+/** 窗口尺寸变了（含移动端转屏）：面板是 fixed 且高度按角色位置算的，得重新摆一次 */
+function aiPetOnResize() {
+    if (!aiPetOpen) return;
+    clearTimeout(aiPetResizeTimer);
+    aiPetResizeTimer = setTimeout(function () {
+        if (!aiPetOpen) return;
+        try { aiPetOpenPanel(); } catch (e) {}
+    }, 160);
+}
+
+/* 面板开在角色上方。以前是「固定 486 高、塞不下就扔到角色下面」，在笔记本
+   这种矮屏上会落进屏幕中段、再和角色重叠，靠把角色瞬移几百像素来躲开 —— 就是
+   用户说的「飞天」。现在改成：先看上下哪边有余量，面板高度跟着余量收（聊天区
+   本来就是 flex + 滚动），角色尽量一动不动。 */
+function aiPetFitPanel(panelEl, rootEl) {
+    // 面板永远开在角色旁边，角色自己不动 —— 以前「塞不下就把角色瞬移过去」，
+    // 在矮窗口里就表现为角色突然飞走。现在改成：面板挑上下空间更大的一侧，
+    // 高度跟着空间收缩（聊天区本来就是 flex + 滚动）；真挤到重叠时，
+    // 由 .pet-panel 的 z-index 盖在角色前面，看着就是角色从面板后面探出头。
+    if (!panelEl) return null;
+    const vh = Math.max(320, window.innerHeight || 0);
+    const maxH = 486, minH = 140, gap = 8, margin = 8;
+    const rr = rootEl ? rootEl.getBoundingClientRect() : null;
+    const hasPet = !!(rr && rr.height);
+    const petTop = hasPet ? rr.top : vh - 160;
+    const petBottom = hasPet ? rr.bottom : vh - 22;
+    const above = petTop - gap - margin;
+    const below = vh - margin - (petBottom + gap);
+    const useAbove = above >= below;
+    const room = Math.max(above, below);
+    const h = Math.max(minH, Math.min(maxH, room, vh - margin * 2));
+    let top = useAbove ? petTop - gap - h : petBottom + gap;
+    top = Math.max(margin, Math.min(vh - h - margin, top));
+    panelEl.style.height = Math.round(h) + 'px';
+    panelEl.style.top = Math.round(top) + 'px';
+    panelEl.style.bottom = 'auto';
+    // 太矮就别摆快捷按钮了，保住输入框和发送按钮
+    panelEl.classList.toggle('pet-tight', h < 220);
+    return { top: Math.round(top), height: Math.round(h), petTop: petTop, petBottom: petBottom };
 }
 
 function aiPetOpenPanel() {
@@ -7727,25 +8952,12 @@ function aiPetOpenPanel() {
     const panelEl = aiPetRoot.getElementById('petPanel');
     const rootEl = aiPetRoot.querySelector('.pet-root');
     const side = (rootEl && rootEl.getAttribute('data-side')) || 'right';
-    const pr = rootEl ? rootEl.getBoundingClientRect() : { top: 300 };
     panelEl.style.bottom = 'auto';
     if (side === 'left') { panelEl.style.left = '16px'; panelEl.style.right = 'auto'; }
     else { panelEl.style.right = '16px'; panelEl.style.left = 'auto'; }
     panelEl.classList.add('open');
-    const phh = panelEl.offsetHeight || 486;
-    const vh = window.innerHeight;
-    const petTop = Math.round(pr.top);
-    const petBottom = Math.round(pr.top + (pr.height || 138));
-    let wantTop = petTop - 8 - phh;
-    if (wantTop < 8) wantTop = petBottom + 8;
-    wantTop = Math.max(8, Math.min(vh - phh - 8, wantTop));
-    panelEl.style.top = wantTop + 'px';
-    try {
-        const pRect = panelEl.getBoundingClientRect();
-        const rRect = rootEl.getBoundingClientRect();
-        const overlap = pRect.left < rRect.right && pRect.right > rRect.left && pRect.top < rRect.bottom && pRect.bottom > rRect.top;
-        aiPetDodge(overlap);
-    } catch (e) {}
+    aiPetRefreshQuick();
+    aiPetFitPanel(panelEl, rootEl);
     const sumBtn = aiPetRoot.getElementById('petSum');
     if (sumBtn) sumBtn.style.display = aiPostId() ? 'inline' : 'none';
     aiPetPaint();
@@ -7760,7 +8972,6 @@ function aiPetClose() {
     if (!aiPetRoot) return;
     const panel = aiPetRoot.getElementById('petPanel');
     if (panel) panel.classList.remove('open');
-    try { aiPetDodge(false); } catch (e) {}
 }
 
 function aiPetToggle(force) {
@@ -7782,7 +8993,12 @@ function aiPetSwitchTab(name) {
 }
 
 function aiPetBubble(role, text, meta) {
-    aiChatLog.push({ role: role, text: String(text || ''), usage: (meta && meta.usage) || null });
+    aiChatLog.push({
+        role: role,
+        text: String(text || ''),
+        usage: (meta && meta.usage) || null,
+        note: (meta && meta.note) || ''
+    });
     if (aiChatLog.length > 40) aiChatLog = aiChatLog.slice(-40);
     aiPetPaint();
 }
@@ -7805,7 +9021,8 @@ function aiPetPaint() {
         const use = (m.usage && (m.usage.in || m.usage.out))
             ? '<div class="pp-use">↑' + (m.usage.in || 0) + ' · ↓' + (m.usage.out || 0) + ' tokens</div>'
             : '';
-        return '<div class="pp-msg ' + cls + '">' + aiEsc(m.text) + use + '</div>';
+        const note = m.note ? '<div class="pp-use pp-src">' + aiEsc(m.note) + '</div>' : '';
+        return '<div class="pp-msg ' + cls + '">' + aiEsc(m.text) + use + note + '</div>';
     }).join('') + thinking;
     list.scrollTop = list.scrollHeight;
 }
@@ -8042,10 +9259,47 @@ function aiPetCard(title, text, actions) {
     list.scrollTop = list.scrollHeight;
 }
 
+// 「润色全文 / 检查 MD」只对发帖 / 编辑页有意义 —— 判断当前页面有没有可写的正文。
+// 站点发布页是 /forum/editor；另外兼容站点改路径后仍能按控件认出来。
+function aiComposerReady() {
+    try {
+        if (/^\/forum\/editor(\/|$)/.test(location.pathname)) return true;
+    } catch (e) {}
+    const list = ['textarea#post-content', 'textarea[name="content"]', '.pcr-root', '.pcr-editor', '.ProseMirror'];
+    for (let i = 0; i < list.length; i++) {
+        if (document.querySelector(list[i])) return true;
+    }
+    return false;
+}
+
+function aiPetRefreshQuick() {
+    if (!aiPetRoot) return;
+    const quick = aiPetRoot.getElementById('petQuick');
+    if (!quick) return;
+    const can = aiComposerReady();
+    Array.prototype.forEach.call(quick.querySelectorAll('.pp-chip'), function (b) {
+        const q = b.getAttribute('data-q');
+        if (q === 'polish' || q === 'md') b.hidden = !can;
+    });
+}
+
 async function aiQuick(action) {
     if (action === 'clear') {
         aiChatLog.length = 0;
         aiPetPaint();
+        return;
+    }
+    if (action === 'peer') {
+        if (!linkApiHas('ai.open')) {
+            aiPetBubble('err', '没连上 PickScribe 的开放接口，先把它的新版装上并刷新这页喵。');
+            return;
+        }
+        try {
+            await linkApiSend('ai.open', { mode: 'writer' }, 8000);
+            aiPetBubble('ai', '已经让 PickScribe 打开写作助手了喵。');
+        } catch (e) {
+            aiPetBubble('err', linkApiErrText(e));
+        }
         return;
     }
     if (!aiHasKey()) {
@@ -8103,6 +9357,7 @@ async function aiQuick(action) {
         aiThinking = false;
         aiPetPaint();
         const out = String(r.text || '').trim();
+        try { linkApi.lastResult = out; linkApiPaint(); } catch (e) { }
         const acts = [{ label: '复制', run: function () { try { navigator.clipboard.writeText(out); } catch (e) {} } }];
         if (!isMd) {
             acts.push({
@@ -8181,9 +9436,11 @@ function aiPetMount() {
     aiPetApplyImage();
     aiPetApplyTheme();
     aiPetApplyLook();
+    try { linkPaintPeer(); } catch (e) { }
 }
 
 function aiPetDestroy() {
+    try { window.removeEventListener('resize', aiPetOnResize); } catch (e) {}
     if (aiPetHost && aiPetHost.parentNode) aiPetHost.parentNode.removeChild(aiPetHost);
     aiPetHost = null;
     aiPetRoot = null;
@@ -8627,6 +9884,15 @@ function buildAiTab(root) {
         '  <div class="row-line"><span class="rl-label">贴在</span><select id="aiPetSide"><option value="auto">跟随拖动</option><option value="right">右边</option><option value="left">左边</option></select></div>',
         '  <div class="row-line"><span class="rl-label">翻转</span><select id="aiPetMirror"><option value="auto">跟随方向</option><option value="on">翻转</option><option value="off">不翻转</option></select></div>',
         '</div>',
+        '<div class="section-title">正文来源</div>',
+        '<div class="row-card" style="flex-direction:column; align-items:stretch; gap:8px;">',
+        '  <div class="seg" id="aiSrcSeg" role="group" aria-label="AI 总结的正文来源">',
+        '    <button type="button" class="seg-btn on" data-src="peer" aria-pressed="true">优先 PickScribe</button>',
+        '    <button type="button" class="seg-btn" data-src="self" aria-pressed="false">只用本扩展</button>',
+        '  </div>',
+        '  <div class="row-desc" id="aiSrcNow" style="font-size:12px; color:var(--text-muted);">当前：优先用 PickScribe 的正文，读不到再回落</div>',
+        '  <div class="row-desc" style="font-size:12px; color:var(--text-muted);">装了 PickScribe 4.x 时，它会把自己解析好的 Markdown 给我们，比从页面里抠更准；没装、被拒或超时就自动回落到本扩展读页面。</div>',
+        '</div>',
         '<div class="section-title">接口</div>',
         '<div class="row-card" style="flex-direction:column; align-items:stretch; gap:10px;">',
         '  <div class="input-group"><input type="password" id="aiKey" placeholder="API Key（sk-...）"></div>',
@@ -8880,6 +10146,7 @@ const AI_SYS_DEFAULT = [
 let aiThinking = false;
 let aiLastAutoPost = '';
 let aiRouteTimer = null;
+let aiQuickHref = '';
 
 function aiEffectiveModel() {
     const custom = String(aiCfg.modelCustom || '').trim();
@@ -8956,6 +10223,34 @@ function aiPostContent() {
     return String(clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 9000);
 }
 
+/* 正文双来源：装了 PickScribe 就优先用它解析好的 Markdown，失败静默回落 DOM */
+function aiPeerReady() {
+    return aiCfg.preferPeer !== false && linkApiHas('post.context');
+}
+
+async function aiContentFromPeer() {
+    const data = await linkApiSend('post.context', { fields: ['id', 'title', 'body'] }, 70000);
+    const body = String((data && data.body) || '').trim();
+    if (!body) throw { code: 'EMPTY_POST', message: '对方没给正文' };
+    return { text: body.slice(0, 9000), title: String((data && data.title) || '') };
+}
+
+async function aiResolveContent() {
+    if (aiPeerReady()) {
+        try {
+            const got = await aiContentFromPeer();
+            if (got.text && got.text.length > 120) return { text: got.text, source: 'pickscribe' };
+        } catch (e) {
+            /* 拒绝 / 超时 / 权限关掉都静默回落，不打扰用户 */
+        }
+    }
+    await aiWaitFor(function () {
+        const t = aiPostContent();
+        return t && t.length > 120;
+    }, 8000);
+    return { text: aiPostContent(), source: 'page' };
+}
+
 async function aiRunSummary(postId, force) {
     if (!aiHasKey()) {
         aiPetBubble('err', '还没配置 API Key，先到「设置 → AI 助手」填一下喵');
@@ -8979,11 +10274,8 @@ async function aiRunSummary(postId, force) {
     aiThinking = true;
     aiPetPaint();
     try {
-        await aiWaitFor(function () {
-            const t = aiPostContent();
-            return t && t.length > 120;
-        }, 8000);
-        const content = aiPostContent();
+        const got = await aiResolveContent();
+        const content = got.text;
         if (!content) {
             aiThinking = false;
             aiPetPaint();
@@ -8995,8 +10287,12 @@ async function aiRunSummary(postId, force) {
             { role: 'user', content: aiSumPrompt(content) }
         ], { maxTokens: 700, temperature: 0.25 });
         const reply = (res && res.text) || '';
+        try { linkApi.lastResult = reply; linkApiPaint(); } catch (e) { }
         aiSumCacheSet(id, reply);
-        aiPetBubble('ai', reply, { usage: res && res.usage });
+        aiPetBubble('ai', reply, {
+            usage: res && res.usage,
+            note: got.source === 'pickscribe' ? '正文来自 PickScribe 接口' : '正文由本扩展读取'
+        });
     } catch (e) {
         aiPetBubble('err', (e && e.message) || '总结失败');
     } finally {
@@ -9008,6 +10304,13 @@ async function aiRunSummary(postId, force) {
 function aiRouteWatchStart() {
     if (aiRouteTimer) return;
     aiRouteTimer = setInterval(function () {
+        // 站内是 SPA，换页不重载 —— 地址一变就重算「润色全文 / 检查 MD」该不该露出
+        try {
+            if (location.href !== aiQuickHref) {
+                aiQuickHref = location.href;
+                aiPetRefreshQuick();
+            }
+        } catch (e) {}
         const id = aiPostId();
         if (!id) {
             aiLastAutoPost = '';

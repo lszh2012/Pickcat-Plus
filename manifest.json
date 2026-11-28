@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PICKCAT Plus",
-  "version": "2.13.0",
-  "version_name": "2.13.0 beta",
+  "version": "2.99.0",
+  "version_name": "2.99.0 beta 1",
   "description": "更好的 PICKCAT 社区体验！",
   "permissions": [
     "storage"

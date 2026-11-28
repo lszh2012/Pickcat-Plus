@@ -333,7 +333,7 @@ function slog() {
                 rec.handlers.postChange.push(cb);
             },
 
-            /* ---- DOM（Tier B / Tier C）----
+            /* ---- DOM（锚点档 / 整页档）----
              * 注意：这里没有任何 DOM 对象。每次调用都是「请宿主代我做」，
              * 宿主那边会再校验一遍节点归不归这个插件管。
              * 句柄是字符串，只在本次页面生命周期内有效。
