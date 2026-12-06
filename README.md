@@ -1,6 +1,6 @@
 # 🐾 PICKCAT Plus
 
-![Version](https://img.shields.io/badge/Version-v2.99.0_Beta1-orange.svg)
+![Version](https://img.shields.io/badge/Version-v2.99.1_Beta-orange.svg)
 ![Manifest](https://img.shields.io/badge/Manifest-V3-purple.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![Build](https://img.shields.io/badge/build-none-lightgrey.svg)
@@ -209,6 +209,25 @@ v2.1.0 改了目录结构（新增 `sandbox.html` / `sandbox.js` / `workshop/`�
 ---
 
 ## 📝 更新日志
+
+### v2.99.1 <sub>Beta</sub>
+
+> 渠道仍是 beta（`version_name: "2.99.1 beta"`）。这一版的主体是设置面板重做，站点功能逻辑基本没动。
+
+- 新版设置面板（`ui/panel.js`）：Bewly 风格的居中玻璃窗 + 左侧悬浮胶囊导航，七个分区（外观 / 输入增强 / 整站 / 创意工坊 / AI 助手 / 联动 / 关于）。旧面板保留，关于页可一键切回（`pickcat_ui_v2`）。
+- 外观可调：主题色 14 个预设 + 自定取色，模糊、饱和度、阴影、圆角、字号、密度都能改，写完即生效。
+- 整站页接上真实读写：七个配色、页眉页脚侧栏、创作入口列表（拖拽排序、逐项开关、改名换图标、新增自定义入口）、本地背景图（上传后压到 1600px 存 base64）、高级自定义 CSS。
+- AI 助手页可编辑：总开关、角色外观（四个内置形象 / 自定义上传 / 大小 / 不透明度 / 方向 / 镜像）、Key 与模型、总结开关与正文来源、提示词。
+- 创意工坊页接上真实状态：已装列表、启用停用、卸载、打开整页工坊、应急逃生开关。
+- 站点明暗切换：右侧月亮球一点，整页从点击处圆形扩散切换；走主世界的桥（`page/theme-main.js`）改站点的 `$colorMode`，所以站内那个切换按钮的显示状态也会跟着变，不再只是"表面变个色"。
+- 悬浮设置球改成贴边三态：藏起来只露一点、靠近露一半、移到跟前全出来。
+- 面板毛玻璃重做：默认 20px 模糊、卡片 58% 白、加边光和窗外柔光层，去掉了窗口内的白色内阴影。
+- 面板明暗跟随站点：先看 `<html>` 的 `dark`/`light`，再退回系统偏好。这条之前是 bug——只判了 dark，系统深色 + 站点亮色时会一直显示成暗的。
+- 修了面板里下拉框点不中（菜单挂到 Shadow Root 且用 fixed 定位，判定点击范围时漏了菜单本身）。
+- 修了角色形象全部裂图（相对路径在 content script 里被解析到站点域名，改走 `chrome.runtime.getURL`）。
+- 修了「暗切明没有动画」：View Transition 里 new 快照盖在 old 上面，只裁 old 等于没裁，现在两个方向统一裁 new。
+- 修了切主题时闪一下（禁用过渡的样式把视图过渡的动画也压成了 0.001 秒）。
+- 首页右侧胶囊导航（`dock.js`）代码已写，但**本版没有注册到 manifest**，不会加载；等确认形态后再启用。
 
 ### v2.99.0 <sub>Beta 1</sub>
 
@@ -656,6 +675,7 @@ PICKCAT-Plus/
 - **Helen.S** —— 万圣夜惊魂主题（[原仓库](https://github.com/Helencpu/pickcat-plus-halloween)）。明月、蝙蝠、幽灵全部是内联 SVG 手画的，零外链。
 - **Grant（石榴，[@GrantPome](https://github.com/GrantPome)）** —— [PickScribe](https://github.com/GrantPome/PickScribe)：Pickcat 富文本编辑器与 AI 助手。v2.3.0 融合了其中的编辑器模块（Markdown ↔ HTML 转换、工具栏、查找替换、粘贴净化都是他的实现）。
 - **[pickcat-miao](https://github.com/lszh2012/pickcat-miao)** —— 「自动加喵」的前身，一个独立的小扩展。v2.1.0 把它的逻辑收编进了本扩展，现在不用装两个了。
+- **[MingCute Icon](https://github.com/Richard9394/MingCute)** —— 新版设置面板的图标（MIT，个别图标 Apache-2.0）。按需内联进 `src/ui/icons.ts`，只内联了用到的 24 个，不分发整包。
 - 以及所有愿意折腾的 PICKCAT 社区成员。
 
 ---

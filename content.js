@@ -2562,12 +2562,24 @@ function createSettingsPanel() {
             /* ★ 可拖动悬浮球：整块 50×50 就是抓手，位置由 JS 写 left/top */
             #hover-zone {
                 position: fixed; top: 50%; right: 8px; left: auto;
-                width: 50px; height: 50px;
-                transform: translateY(-50%);
+                width: 50px; height: 108px;
                 z-index: 2147483001;
                 display: flex; align-items: center; justify-content: center;
                 touch-action: none; user-select: none; -webkit-user-select: none;
+                /* 贴边三态：缩进量由 --ball-tuck 控制，靠近才整个走出来 */
+                --ball-tuck: 26px;
+                transform: translate3d(var(--ball-tuck), 0, 0);
+                transition: transform 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+                will-change: transform;
             }
+            #hover-zone[data-side="right"][data-state="tucked"] { --ball-tuck: 26px; }
+            #hover-zone[data-side="right"][data-state="peek"]   { --ball-tuck: 12px; }
+            #hover-zone[data-side="right"][data-state="open"]   { --ball-tuck: 0px; }
+            #hover-zone[data-side="left"][data-state="tucked"]  { --ball-tuck: -26px; }
+            #hover-zone[data-side="left"][data-state="peek"]    { --ball-tuck: -12px; }
+            #hover-zone[data-side="left"][data-state="open"]    { --ball-tuck: 0px; }
+            /* 拖动中不要跟手，必须关掉过渡 */
+            #hover-zone.dragging { --ball-tuck: 0px; transition: none; }
 
             #floating-ball {
                 width: 50px; height: 50px; border-radius: 50%;
@@ -2576,13 +2588,35 @@ function createSettingsPanel() {
                 display: flex; align-items: center; justify-content: center;
                 cursor: grab;
                 transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s;
-                opacity: 0.55;
+                opacity: 1;
             }
+            #hover-zone[data-state="tucked"] #floating-ball { opacity: 0.45; }
+            #hover-zone[data-state="peek"] #floating-ball { opacity: 0.8; }
+            #hover-zone[data-state="open"] #floating-ball { opacity: 1; }
             #floating-ball svg { width: 28px; height: 28px; fill: var(--text-main); transition: transform 0.5s; pointer-events: none; }
 
+            /* 两个球竖着叠：上面切明暗，下面开设置 */
+            #ball-stack { display: flex; flex-direction: column; gap: 8px; }
+            #theme-ball {
+                width: 50px; height: 50px; border-radius: 50%;
+                background: var(--bg-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+                box-shadow: 0 4px 12px rgba(0,0,0,0.15); border: 1px solid var(--border);
+                display: flex; align-items: center; justify-content: center;
+                cursor: pointer;
+                transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s;
+            }
+            #theme-ball svg { width: 26px; height: 26px; fill: var(--text-main); pointer-events: none; }
+            #theme-ball .ico-sun { display: none; }
+            :host(.pickcat-dark) #theme-ball .ico-moon { display: none; }
+            :host(.pickcat-dark) #theme-ball .ico-sun { display: block; }
+            #hover-zone[data-state="tucked"] #theme-ball { opacity: 0.45; }
+            #hover-zone[data-state="peek"] #theme-ball { opacity: 0.8; }
+            #hover-zone[data-state="open"] #theme-ball { opacity: 1; }
+            #hover-zone[data-state="open"] #theme-ball:hover { transform: scale(1.06); }
+
             /* 悬停：浮起来一点，明确"能抓" */
-            #hover-zone:hover #floating-ball { opacity: 1; transform: scale(1.06); }
-            #hover-zone:hover #floating-ball svg { transform: rotate(15deg) scale(1.1); }
+            #hover-zone[data-state="open"] #floating-ball { transform: scale(1.06); }
+            #hover-zone[data-state="open"] #floating-ball svg { transform: rotate(15deg) scale(1.1); }
             /* 拖动中：关掉过渡才能跟手 */
             #hover-zone.dragging { cursor: grabbing; }
             #hover-zone.dragging #floating-ball {
@@ -3248,8 +3282,14 @@ function createSettingsPanel() {
 </style>
 
         <div id="hover-zone">
-            <div id="floating-ball">
-                <svg viewBox="0 0 24 24"><path d="M12 21c-4.5 0-8.5-3-8.5-7.5 0-2.5 1.5-4.5 3-5.5-.5-1-1-2.5-1-4 0-.5.5-1 1-1 1.5 0 3 1.5 3.5 2.5 1-.3 2-.5 3-.5s2 .2 3 .5c.5-1 2-2.5 3.5-2.5.5 0 1 .5 1 1 0 1.5-.5 3-1 4 1.5 1 3 3 3 5.5 0 4.5-4 7.5-8.5 7.5zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/><path d="M19 2l.5 1.5h1.5l-1.2 1 .4 1.5-1.2-1-1.2 1 .4-1.5-1.2-1h1.5z"/></svg>
+            <div id="ball-stack">
+                <div id="theme-ball" title="切换站点明暗（从点击处扩散）">
+                    <svg class="ico-moon" viewBox="0 0 24 24"><path d="M20.7 14.6A8.7 8.7 0 0 1 9.4 3.3 9 9 0 1 0 20.7 14.6z"/></svg>
+                    <svg class="ico-sun" viewBox="0 0 24 24"><path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-13.2a1 1 0 0 1 1 1V6a1 1 0 0 1-2 0V4.8a1 1 0 0 1 1-1zm0 16.4a1 1 0 0 1 1 1V20a1 1 0 0 1-2 0v-1.8a1 1 0 0 1 1-1zM4.8 11a1 1 0 0 1 1 1 1 1 0 0 1-1 1H3.8a1 1 0 0 1 0-2h1zm15.4 0a1 1 0 0 1 1 1 1 1 0 0 1-1 1h-1a1 1 0 0 1 0-2h1zM6.4 5a1 1 0 0 1 1.4 0 1 1 0 0 1 0 1.4l-.8.8A1 1 0 0 1 5.6 5.8l.8-.8zm10.4 10.4a1 1 0 0 1 1.4 0 1 1 0 0 1 0 1.4l-.8.8a1 1 0 0 1-1.4-1.4l.8-.8zM17.6 5a1 1 0 0 1 1.4 1.4l-.8.8a1 1 0 0 1-1.4-1.4l.8-.8zM7.2 15.4a1 1 0 0 1 1.4 1.4l-.8.8a1 1 0 0 1-1.4-1.4l.8-.8z"/></svg>
+                </div>
+                <div id="floating-ball">
+                    <svg viewBox="0 0 24 24"><path d="M12 21c-4.5 0-8.5-3-8.5-7.5 0-2.5 1.5-4.5 3-5.5-.5-1-1-2.5-1-4 0-.5.5-1 1-1 1.5 0 3 1.5 3.5 2.5 1-.3 2-.5 3-.5s2 .2 3 .5c.5-1 2-2.5 3.5-2.5.5 0 1 .5 1 1 0 1.5-.5 3-1 4 1.5 1 3 3 3 5.5 0 4.5-4 7.5-8.5 7.5zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/><path d="M19 2l.5 1.5h1.5l-1.2 1 .4 1.5-1.2-1-1.2 1 .4-1.5-1.2-1h1.5z"/></svg>
+                </div>
             </div>
         </div>
 
@@ -3594,7 +3634,7 @@ function createSettingsPanel() {
                             <img class="logo-dark" src="${safeGetURL('icons/white_logo_about.png')}" alt="PICKCAT Plus">
                         </div>
                         <div class="row-card" style="flex-direction: column; align-items: flex-start; gap: 12px;">
-                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.99.0 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
+                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.99.1 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
                             <div class="update-row">
                                 <span id="updateStatus" class="update-status">检查中…</span>
                                 <button id="updateBtn" class="update-btn" type="button">检查更新</button>
@@ -3617,6 +3657,7 @@ function createSettingsPanel() {
                                 <a href="https://github.com/lszh2012/Pickcat-Plus" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">👉 访问 GitHub 仓库</a>
                                 <a href="https://pickcat.dao3.fun/profile/01a0d3af-d524-7801-a9df-dea9be93072a" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">🐾 我的 PICKCAT 主页</a>
                                 <button id="onboardReplay" type="button" style="align-self:flex-start; background:none; border:none; padding:0; color:var(--primary); font-size:13px; cursor:pointer;">🎓 再看一次新手引导</button>
+                                <button id="openUi2" type="button" style="align-self:flex-start; background:none; border:none; padding:0; color:var(--primary); font-size:13px; cursor:pointer;">🎛 打开新版设置面板（实验）</button>
                             </div>
                             <div style="margin-top:16px; width:100%; display:flex; gap:8px;">
                                 <button id="resetAllBtn" style="flex:1; padding:10px; background:#ef4444; color:white; border:none; border-radius:8px; cursor:pointer; font:inherit;">🔄 重置所有设置</button>
@@ -3654,6 +3695,7 @@ function createSettingsPanel() {
     `;
 
     const floatingBall = shadow.getElementById('floating-ball');
+    const themeBall = shadow.getElementById('theme-ball');
     const panel = shadow.getElementById('settings-panel');
     const closeBtn = shadow.getElementById('close-panel');
     const hoverZone = shadow.getElementById('hover-zone');
@@ -3661,13 +3703,14 @@ function createSettingsPanel() {
     /* ---------- 悬浮球：可拖动 + 位置记忆 ---------- */
     const BALL_KEY = 'pickcatBallPos';
     const BALL_SIZE = 50;
+    const BALL_STACK_H = 108;   /* 两个球 50 + 8 间距 + 50 */
     const BALL_GAP = 8;
     let ballPos = null;
     let dragState = null;
 
     function clampBall(x, y) {
         const maxX = Math.max(BALL_GAP, window.innerWidth - BALL_SIZE - BALL_GAP);
-        const maxY = Math.max(BALL_GAP, window.innerHeight - BALL_SIZE - BALL_GAP);
+        const maxY = Math.max(BALL_GAP, window.innerHeight - BALL_STACK_H - BALL_GAP);
         return {
             x: Math.min(Math.max(BALL_GAP, Number(x) || 0), maxX),
             y: Math.min(Math.max(BALL_GAP, Number(y) || 0), maxY)
@@ -3683,18 +3726,279 @@ function createSettingsPanel() {
         hoverZone.style.left = p.x + 'px';
         hoverZone.style.top = p.y + 'px';
         hoverZone.style.right = 'auto';
-        hoverZone.style.transform = 'none';
+        /* 不要写 transform：贴边三态的位移就靠 CSS 的 --ball-tuck */
+        hoverZone.style.transform = '';
         updatePanelSide();
+        setBallSide(p.x + BALL_SIZE / 2 < window.innerWidth / 2 ? 'left' : 'right');
     }
 
+    /* ---------- 贴边三态：隐藏 → 靠近露一半 → 悬停全显 ---------- */
+    let ballState = 'tucked';
+
+    function setBallSide(side) {
+        if (hoverZone.dataset.side !== side) hoverZone.dataset.side = side;
+    }
+
+    function setBallState(next) {
+        if (dragState) next = 'open';
+        if (ballState === next) return;
+        ballState = next;
+        hoverZone.dataset.state = next;
+    }
+
+    /* 用指针到球的距离判三态：比在边上铺一条隐形感应条更稳，
+       球被拖到任意位置都成立，也不会挡住页面本身的边角点击。
+       这里不用 rAF —— 页面在后台或掉帧时 rAF 会被节流，球就不跟随了；
+       改成「时间戳节流」，每 40ms 最多量一次 rect，开销可以忽略。 */
+    let ballLastPointer = null;
+    let ballLastEval = 0;
+
+    function evalBallProximity() {
+        if (dragState) { setBallState('open'); return; }
+        const pt = ballLastPointer;
+        if (!pt) return;
+        const r = hoverZone.getBoundingClientRect();
+        /* 矩形外扩后的距离：0 表示落在球里 */
+        const dx = Math.max(r.left - pt.x, 0, pt.x - r.right);
+        const dy = Math.max(r.top - pt.y, 0, pt.y - r.bottom);
+        const d = Math.hypot(dx, dy);
+        if (d <= 6) setBallState('open');
+        else if (d <= 90) setBallState('peek');
+        else setBallState('tucked');
+    }
+
+    window.addEventListener('pointermove', function (e) {
+        if (e.pointerType && e.pointerType !== 'mouse') return;   // 触屏没有「悬停」，别乱跳
+        ballLastPointer = { x: e.clientX, y: e.clientY };
+        const now = Date.now();
+        if (now - ballLastEval < 40) return;
+        ballLastEval = now;
+        evalBallProximity();
+    }, { passive: true });
+
+    document.addEventListener('mouseleave', function () {
+        ballLastPointer = null;
+        setBallState('tucked');
+    });
+    window.addEventListener('blur', function () { setBallState('tucked'); });
+    /* 面板一开就把球收起来（原来靠 display:none，现在改成让位） */
+    hoverZone.dataset.state = 'tucked';
+
     function defaultBallPos() {
-        return clampBall(window.innerWidth - BALL_SIZE - BALL_GAP, window.innerHeight / 2 - BALL_SIZE / 2);
+        return clampBall(window.innerWidth - BALL_SIZE - BALL_GAP, window.innerHeight / 2 - BALL_STACK_H / 2);
     }
 
     function openPanel() {
         updatePanelSide();
         panel.classList.add('open');
         hoverZone.style.display = 'none';
+    }
+
+    /* 默认走新版面板（ui/panel.js）；用户把「使用新版设置面板」关掉、
+       或者新版脚本没加载时，回退旧面板。 */
+    let uiV2On = true;
+    try {
+        chrome.storage.local.get(['pickcat_ui_v2'], function (res) {
+            if (res && res.pickcat_ui_v2 === false) uiV2On = false;
+        });
+        chrome.storage.onChanged.addListener(function (ch, area) {
+            if (area === 'local' && ch && ch.pickcat_ui_v2) uiV2On = ch.pickcat_ui_v2.newValue !== false;
+        });
+    } catch (e) {}
+
+    function openSettingsEntry() {
+        if (uiV2On && window.PC && typeof window.PC.openPanel === 'function') {
+            try {
+                window.PC.openPanel();
+                return;
+            } catch (e) {
+                console.warn('[pickcat] 新版设置面板打不开，回退旧面板：' + ((e && e.message) || e));
+            }
+        }
+        openPanel();
+    }
+
+    /* ---------- 站点明暗切换：View Transition 圆形扩散（照 Bewly 的做法） ---------- */
+    function siteDarkNow() {
+        const h = document.documentElement;
+        if (!h) return false;
+        const c = (h.className || '').toLowerCase();
+        if (/(^|\s)dark(\s|$)/.test(c)) return true;
+        if (/(^|\s)light(\s|$)/.test(c)) return false;
+        const dt = (h.getAttribute('data-theme') || '').toLowerCase();
+        if (dt === 'dark') return true;
+        if (dt === 'light') return false;
+        try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return false; }
+    }
+
+    function setSiteThemeClass(dark) {
+        const h = document.documentElement;
+        if (!h) return;
+        const next = dark ? 'dark' : 'light';
+        const rest = (h.className || '').split(/\s+/).filter(function (c) { return c && c !== 'dark' && c !== 'light'; });
+        rest.push(next);
+        h.className = rest.join(' ');
+        /* 站点自己的切换按钮也认这个键，刷新后不会丢 */
+        try { localStorage.setItem('pickcat-theme', next); } catch (e) {}
+    }
+
+    function syncThemeBallIcon() {
+        if (!themeBall) return;
+        themeBall.setAttribute('title', siteDarkNow() ? '切换到亮色' : '切换到深色');
+    }
+
+    /* 切换期间必须把过渡关掉：否则页面上所有 `transition: background .3s` 会跟着慢慢变色，
+       跟圆形扩散打架。影子根不吃 document 的样式，得往每个 shadowRoot 各插一份。 */
+    function killTransitionsIn(root) {
+        try {
+            const st = document.createElement('style');
+            /* 只关过渡，别动 animation-duration：
+               带 !important 的 animation-duration 会把视图过渡的伪元素动画一起压成 0.001s，
+               表现就是「没有渐变、直接闪」——上一版就是这么翻车的。 */
+            st.textContent = '*,*::before,*::after{transition:none !important}';
+            (root === document ? document.head : root).appendChild(st);
+            return st;
+        } catch (e) { return null; }
+    }
+
+    /* 站点自己的色板对象在主世界（@nuxtjs/color-mode 的 $colorMode）。
+       content script 跑在隔离世界，碰不到页面 JS 挂在 DOM 上的扩展属性，
+       所以改由 page/theme-main.js（world: "MAIN"）代劳，这里只发消息等回执。 */
+    let themeReqSeq = 0;
+    /* 正在做视图过渡时别再开第二个：两个 startViewTransition 叠加会把快照拍花 */
+    let themeVtBusy = false;
+
+    function askPageTheme(dark) {
+        return new Promise(function (res) {
+            const id = 't' + (++themeReqSeq) + '_' + Date.now();
+            let done = false;
+            const finish = function (ok) {
+                if (done) return;
+                done = true;
+                try { window.removeEventListener('message', onMsg); } catch (e) {}
+                res(!!ok);
+            };
+            const onMsg = function (ev) {
+                if (ev.source && ev.source !== window) return;
+                const d = ev.data;
+                if (!d || d.__pickcatThemeReply !== 1 || d.id !== id) return;
+                finish(d.ok);
+            };
+            try { window.addEventListener('message', onMsg, false); } catch (e) {}
+            try {
+                window.postMessage({ __pickcatTheme: 1, id: id, want: dark ? 'dark' : 'light' }, '*');
+            } catch (e) { finish(false); return; }
+            /* 主世界没装（老版本浏览器 / 桥没加载）时不要干等 */
+            setTimeout(function () { finish(false); }, 1200);
+        });
+    }
+
+    function flipSiteTheme(ev) {
+        const dark = !siteDarkNow();
+        const x = ev && typeof ev.clientX === 'number' ? ev.clientX : window.innerWidth / 2;
+        const y = ev && typeof ev.clientY === 'number' ? ev.clientY : window.innerHeight / 2;
+
+        let reduce = false;
+        try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+
+        const apply = function () {
+            return askPageTheme(dark).then(function (ok) {
+                if (!ok) setSiteThemeClass(dark);   // 主世界桥没响应，退回改类
+                syncThemeBallIcon();
+            });
+        };
+
+        if (!document.startViewTransition || reduce) { apply(); return; }
+
+        /* 连着点两下时，第二下直接切完，别让两个过渡互相打架 */
+        if (themeVtBusy) { apply(); return; }
+        themeVtBusy = true;
+
+        const kill = [killTransitionsIn(document)];
+        [shadow, document.getElementById('pickcat-pet-host'), document.getElementById('pickcat-panel-host')]
+            .forEach(function (host) {
+                if (host && host.shadowRoot) kill.push(killTransitionsIn(host.shadowRoot));
+            });
+
+        /* 关键一：把浏览器默认的交叉淡入淡出关掉。不关的话两个整页快照会在圆形裁剪下面
+           互相叠加，看起来就是一层糊掉的重影（这是“不流畅”的主要来源）。
+           关键二：扩展自己的两块 UI 单独命名，走独立的短淡入淡出，
+           不至于被冻在旧配色里整整半秒再“啪”一下变。 */
+        const vtFix = document.createElement('style');
+        vtFix.textContent =
+            '::view-transition-old(root),::view-transition-new(root)' +
+            '{animation:none;mix-blend-mode:normal}' +
+            '::view-transition-group(pickcat-ui),::view-transition-group(pickcat-pet){animation-duration:.18s}';
+        try { document.head.appendChild(vtFix); } catch (e) {}
+
+        const named = [];
+        [['pickcat-ui', document.getElementById('pickcat-settings-host')],
+         ['pickcat-pet', document.getElementById('pickcat-pet-host')]].forEach(function (pair) {
+            if (!pair[1]) return;
+            try {
+                pair[1].style.setProperty('view-transition-name', pair[0]);
+                named.push(pair[1]);
+            } catch (e) {}
+        });
+
+        /* 等 <html> 的类真的变了再让浏览器拍「新画面」：
+           站点的 color-mode 是异步应用类的，直接同步返回会出现「旧画面 → 旧画面」的空动画。 */
+        const waitTheme = function () {
+            const want = dark ? 'dark' : 'light';
+            const re = new RegExp('(^|\\s)' + want + '(\\s|$)');
+            const hit = function () { return re.test(document.documentElement.className || ''); };
+            return new Promise(function (res) {
+                let done = false;
+                const finish = function () { if (!done) { done = true; try { mo.disconnect(); } catch (e) {} res(); } };
+                const mo = new MutationObserver(function () { if (hit()) finish(); });
+                try { mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
+                if (hit()) finish();
+                setTimeout(finish, 180);
+            });
+        };
+
+        const cleanup = function () {
+            themeVtBusy = false;
+            try { vtFix.remove(); } catch (e) {}
+            named.forEach(function (el) { try { el.style.removeProperty('view-transition-name'); } catch (e) {} });
+            kill.forEach(function (s) { try { if (s) s.remove(); } catch (e) {} });
+        };
+
+        const vt = document.startViewTransition(function () {
+            return apply().then(waitTheme);
+        });
+        try {
+            /* 默认交叉淡入淡出已经被上面的 CSS 关掉了，所以这里的圆形裁剪就是唯一的动画。
+               两个方向都裁「新画面」：View Transition 里 ::view-transition-new 默认叠在 old 之上，
+               裁 old 是看不见的（它被 new 盖住）——上一版暗转亮没效果就是这个原因。 */
+            vt.ready.then(function () {
+                const r = Math.hypot(
+                    Math.max(x, window.innerWidth - x),
+                    Math.max(y, window.innerHeight - y)
+                );
+                const at = ' at ' + x + 'px ' + y + 'px';
+                document.documentElement.animate(
+                    { clipPath: ['circle(0px' + at + ')', 'circle(' + r + 'px' + at + ')'] },
+                    {
+                        duration: 460,
+                        easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+                        fill: 'both',
+                        pseudoElement: '::view-transition-new(root)'
+                    }
+                );
+            }).catch(function () {});
+            vt.finished.then(cleanup).catch(cleanup);
+            /* finished 在某些情况下（页面不可见、被新过渡顶掉）可能不触发，兜底复位 */
+            setTimeout(function () { if (themeVtBusy) cleanup(); }, 1600);
+        } catch (e) {
+            cleanup();
+        }
+    }
+
+
+    if (themeBall) {
+        themeBall.addEventListener('click', flipSiteTheme);
+        syncThemeBallIcon();
     }
 
     /* 给「新手引导」（另一个 content script，同一隔离环境共享 window）留的桥 */
@@ -3714,7 +4018,22 @@ function createSettingsPanel() {
         };
     } catch (e) {}
 
+    /* 给「首页右侧胶囊」（dock.js，同一隔离环境共享 window）留的桥 */
+    try {
+        window.__pickcatDock = {
+            toggleTheme: function () { try { flipSiteTheme(null); } catch (e) {} },
+            openSettings: function () {
+                try {
+                    if (window.PC && typeof window.PC.openPanel === 'function' && uiV2On !== false) window.PC.openPanel();
+                    else openPanel();
+                } catch (e) {}
+            }
+        };
+    } catch (e) {}
+
     hoverZone.addEventListener('pointerdown', (e) => {
+        /* 明暗球是独立按钮，别让它启动拖拽 */
+        if (e.target && e.target.closest && e.target.closest('#theme-ball')) return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         const rect = hoverZone.getBoundingClientRect();
         dragState = {
@@ -3750,7 +4069,7 @@ function createSettingsPanel() {
 
         // 没拖动 = 点击，开面板
         if (!moved) {
-            openPanel();
+            openSettingsEntry();
             return;
         }
         // 松手时贴近左右边缘就吸住，避免球半挂在屏幕外
@@ -3758,7 +4077,7 @@ function createSettingsPanel() {
             if (ballPos.x <= 40) ballPos.x = BALL_GAP;
             else if (ballPos.x >= window.innerWidth - BALL_SIZE - 40) ballPos.x = window.innerWidth - BALL_SIZE - BALL_GAP;
             if (ballPos.y <= 40) ballPos.y = BALL_GAP;
-            else if (ballPos.y >= window.innerHeight - BALL_SIZE - 40) ballPos.y = window.innerHeight - BALL_SIZE - BALL_GAP;
+            else if (ballPos.y >= window.innerHeight - BALL_STACK_H - 40) ballPos.y = window.innerHeight - BALL_STACK_H - BALL_GAP;
             ballPos = clampBall(ballPos.x, ballPos.y);
             applyBallPos(ballPos);
             try { chrome.storage.local.set({ [BALL_KEY]: ballPos }); } catch (err) { /* 忽略 */ }
@@ -3793,6 +4112,136 @@ function createSettingsPanel() {
         panel.classList.remove('open');
         setTimeout(() => { hoverZone.style.display = 'flex'; }, 300); 
     });
+
+    /* 新版设置面板（ui/panel.js）用：写存储 + 立刻重跑一遍应用逻辑。
+       只做「落盘 + 重新应用」，不暴露任何内部函数，面板坏了也不影响主程序。 */
+    try {
+        window.__pickcatHost = {
+            apply: function (patch, done) {
+                try {
+                    chrome.storage.local.set(patch, function () {
+                        try { loadAllConfigs(done); } catch (e) { if (done) done(); }
+                    });
+                } catch (e) {
+                    if (done) done();
+                }
+            },
+            refresh: function (done) {
+                try { loadAllConfigs(done); } catch (e) { if (done) done(); }
+            },
+            /* 打开整页工坊：只能让 background 开标签页，内容脚本直接开会被拦 */
+            openWorkshop: function () {
+                try {
+                    chrome.runtime.sendMessage({ type: 'pickcat-open', payload: { page: 'workshop' } });
+                } catch (e) {}
+            },
+            /* 回退通道：打开旧版面板并切到指定 tab */
+            openOldPanel: function (tabId) {
+                try {
+                    if (window.__pickcatUi) window.__pickcatUi.openTab(tabId || 'tab-appearance');
+                } catch (e) {}
+            },
+            /* AI 配置：面板写部分字段，这里合并进当前值再应用（会落盘 + 重挂角色） */
+            setAiCfg: function (patch) {
+                try {
+                    aiApplyCfg(Object.assign({}, aiCfg, patch || {}));
+                } catch (e) {}
+            },
+            /* ---- 创意工坊：已装列表与操作，供新版面板直接管理 ---- */
+            wsList: function () {
+                try {
+                    return catalog.filter(function (i) {
+                        return !i.hidden && isInstalled(i.id);
+                    }).map(function (i) {
+                        const rec = state.installed[i.id] || {};
+                        return {
+                            id: i.id,
+                            name: i.name || i.id,
+                            type: i.type || 'plugin',
+                            emoji: i.emoji || '',
+                            icon: i.icon || '',
+                            version: rec.version || i.version || '',
+                            enabled: rec.enabled !== false,
+                            hasSettings: !!(i.settings && i.settings.length),
+                            community: i.source === 'community',
+                            desc: i.desc || ''
+                        };
+                    });
+                } catch (e) {
+                    return [];
+                }
+            },
+            wsToggle: function (id) {
+                try { togglePlugin(id); } catch (e) {}
+            },
+            wsUninstall: function (id) {
+                try { uninstall(id); } catch (e) {}
+            },
+            wsOpenItemSettings: function (id) {
+                try { openPluginPage(id); } catch (e) {}
+            },
+            wsSafeMode: function (on) {
+                try { setSafeMode(!!on); } catch (e) {}
+            },
+            wsSafeModeOn: function () {
+                try { return !!state.safeMode; } catch (e) { return false; }
+            },
+            wsSync: function () {
+                try { refreshCommunity(); } catch (e) {}
+            },
+            wsCheckUpdate: function () {
+                return checkUpdate(true).then(function () {
+                    try {
+                        return { latest: latestVersion || '', current: localVersion() };
+                    } catch (e) {
+                        return { latest: '', current: '' };
+                    }
+                });
+            },
+            wsResetAll: function (done) {
+                try {
+                    chrome.storage.local.get(null, function (items) {
+                        const keys = Object.keys(items || {}).filter(function (k) { return k.indexOf('pickcat') === 0; });
+                        chrome.storage.local.remove(keys, function () {
+                            try { loadAllConfigs(); } catch (e) {}
+                            if (done) done();
+                        });
+                    });
+                } catch (e) {
+                    if (done) done();
+                }
+            },
+            /* ---- 联动：把旧面板的四个动作暴露给新面板 ---- */
+            linkAction: function (name) {
+                try {
+                    if (name === 'post.context') linkApiDoContext();
+                    else if (name === 'editor.read') linkApiDoReadEditor();
+                    else if (name === 'editor.write') linkApiDoWrite();
+                    else if (name === 'post.summarize') linkApiDoSummarize();
+                } catch (e) {}
+            },
+            /* 新版面板右侧胶囊用：切站点明暗（走扩散动画） */
+            toggleSiteTheme: function () {
+                try { flipSiteTheme(null); } catch (e) {}
+            },
+            /* PickScribe 开放接口的快照，供新版面板「联动」页展示 */
+            linkStatus: function () {
+                try {
+                    const info = linkApi && linkApi.info;
+                    const page = typeof linkApiPageType === 'function' ? linkApiPageType() : 'unknown';
+                    return {
+                        ready: !!(linkApi && linkApi.ready),
+                        version: (info && info.version) || '',
+                        page: page,
+                        permissions: (info && info.perms) || {},
+                        actions: (info && info.actions) || []
+                    };
+                } catch (e) {
+                    return null;
+                }
+            }
+        };
+    } catch (e) {}
 
     /* 新手引导用：把面板关掉（球要重新露出来） */
     try {
@@ -4831,6 +5280,21 @@ function createSettingsPanel() {
             onboardReplay.addEventListener('click', () => {
                 // onboarding.js 监听这个键：done:false 时从第一步重播
                 chrome.storage.local.set({ pickcat_onboard_v1: { step: 0, done: false, at: Date.now() } });
+            });
+        }
+        // 新版设置面板（ui/panel.js）：先作为独立入口共存，旧面板不动
+        const openUi2 = shadow.getElementById('openUi2');
+        if (openUi2) {
+            openUi2.addEventListener('click', () => {
+                try {
+                    if (window.PC && typeof window.PC.openPanel === 'function') {
+                        window.PC.openPanel();
+                    } else {
+                        console.warn('[pickcat-ui2] ui/panel.js 没加载，检查 manifest 里那条 content script');
+                    }
+                } catch (e) {
+                    console.warn('[pickcat-ui2] 打开失败：', e);
+                }
             });
         }
         chrome.storage.onChanged.addListener((ch, area) => {

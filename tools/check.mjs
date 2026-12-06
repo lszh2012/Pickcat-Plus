@@ -24,7 +24,7 @@ step('社区清单', ['tools/validate.mjs', 'workshop/community.json', ...fixArg
 step('内置清单', ['tools/validate.mjs', 'workshop/builtin.json', ...fixArgs]);
 step('撤回表', ['tools/validate-revoked.mjs']);
 
-for (const f of ['content.js', 'onboarding.js', 'editor.js', 'sandbox.js', 'background.js', 'workshop.js', 'suite/core.js', 'suite/shell.js', 'suite/winui.js', 'suite/pages/home.js', 'suite/pages/forum.js', 'suite/pages/works.js', 'suite/pages/work.js', 'suite/pages/post.js', 'suite/pages/editor.js']) {
+for (const f of ['content.js', 'onboarding.js', 'dock.js', 'editor.js', 'sandbox.js', 'background.js', 'workshop.js', 'ui/panel.js', 'page/theme-main.js', 'suite/core.js', 'suite/shell.js', 'suite/winui.js', 'suite/pages/home.js', 'suite/pages/forum.js', 'suite/pages/works.js', 'suite/pages/work.js', 'suite/pages/post.js', 'suite/pages/editor.js']) {
   if (!existsSync(resolve(ROOT, f))) continue;
   process.stdout.write(`\n===== 语法检查 ${f} =====\n`);
   const r = spawnSync(process.execPath, ['--check', f], { cwd: ROOT, stdio: 'inherit' });

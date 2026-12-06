@@ -1,0 +1,2348 @@
+/* PICKCAT Plus 设置面板 · 由 src/ 构建，不要直接改这个文件 */
+const __PC_CSS = "/* PICKCAT Plus 设置面板 · 设计令牌\n * 视觉基线参考 BewlyBewly（MIT）：单一灰相、inset 边光、玻璃、四档阴影。\n * 所有组件只允许使用这里的变量；新增颜色请先加变量再加用法。\n */\n\n:host {\n  /* 主题色（由 theme.ts 注入，默认品牌红） */\n  --pc-accent: #fa322d;\n  --pc-accent-10: color-mix(in oklab, var(--pc-accent), transparent 90%);\n  --pc-accent-20: color-mix(in oklab, var(--pc-accent), transparent 80%);\n  --pc-accent-30: color-mix(in oklab, var(--pc-accent), transparent 70%);\n  --pc-accent-40: color-mix(in oklab, var(--pc-accent), transparent 60%);\n  --pc-accent-50: color-mix(in oklab, var(--pc-accent), transparent 50%);\n  --pc-accent-60: color-mix(in oklab, var(--pc-accent), transparent 40%);\n  --pc-accent-80: color-mix(in oklab, var(--pc-accent), transparent 20%);\n\n  /* 语义色 */\n  --pc-info: hsl(198 93% 60%);\n  --pc-success: hsl(164 60% 40%);\n  --pc-warning: hsl(48 90% 53%);\n  --pc-error: hsl(358 75% 59%);\n\n  /* 尺寸与圆角（由「外观」里的圆角档位覆盖） */\n  --pc-radius: 12px;\n  --pc-radius-half: 6px;\n  --pc-radius-full: 999px;\n  --pc-font: 14.8px;\n  --pc-gap: 16px;\n\n  /* 玻璃（模糊/饱和度由「外观」滑杆覆盖） */\n  --pc-blur: 20px;\n  --pc-sat: 170%;\n  --pc-glass: blur(var(--pc-blur)) saturate(var(--pc-sat));\n\n  /* 中性灰：单一色相，四档透明度 */\n  --pc-fill-1: rgb(131 131 145 / 15%);\n  --pc-fill-2: rgb(131 131 145 / 30%);\n  --pc-fill-3: rgb(131 131 145 / 45%);\n  --pc-fill-4: rgb(131 131 145 / 60%);\n  --pc-fill-alt: rgb(255 255 255 / 58%);\n  --pc-border: rgb(131 131 145 / 18%);\n\n  /* 文字四级 */\n  --pc-text-1: hsl(217 19% 10%);\n  --pc-text-2: hsl(215 19% 24% / 80%);\n  --pc-text-3: hsl(215 19% 28% / 60%);\n  --pc-text-4: hsl(215 19% 36% / 40%);\n\n  /* 底色：窗口比卡片更透，靠 blur 把背景糊开，而不是靠加白 */\n  --pc-bg: hsl(240 31% 96%);\n  --pc-content: hsl(0 0% 100% / 0.58);\n  --pc-content-solid: hsl(0 0% 100%);\n  --pc-elevated: hsl(0 0% 100% / 0.84);\n  --pc-elevated-solid: hsl(0 0% 100%);\n\n  /* 遮罩：亮色下别把页面压得太黑，不然玻璃看起来发灰 */\n  --pc-mask: rgb(18 20 26 / 0.3);\n\n  /* 阴影四档 + 边光 */\n  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);\n  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.06);\n  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.08);\n  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.14), 0 32px 45px -12px rgb(0 0 0 / 0.1),\n    0 30px 40px -8px rgb(0 0 0 / 0.12);\n  --pc-edge: inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.78),\n    inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.42), inset 0 0 16px rgb(255 255 255 / 0.42);\n\n  /* 柔光：窗口外的一团环境光 + 窗口内的顶部高光 */\n  --pc-aura-1: radial-gradient(58% 44% at 50% -6%, rgb(255 255 255 / 0.5), transparent 72%);\n  --pc-aura-2: radial-gradient(64% 58% at 84% 96%, color-mix(in oklab, var(--pc-accent) 20%, transparent), transparent 78%);\n  --pc-glow: 0 40px 120px -30px rgb(20 24 40 / 0.3), 0 0 150px rgb(255 255 255 / 0.34);\n  --pc-sheen: radial-gradient(\n      120% 70% at 50% -10%,\n      rgb(255 255 255 / 0.75) 0%,\n      rgb(255 255 255 / 0.22) 40%,\n      rgb(255 255 255 / 0) 72%\n    ),\n    linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 40%);\n  --pc-card-top: inset 0 1px 0 rgb(255 255 255 / 0.55);\n\n  /* 动效 */\n  --pc-ease: cubic-bezier(0.25, 0.15, 0.29, 1.51);\n  --pc-dur: 300ms;\n\n  /* 密度（1 = 标准，0.85 = 紧凑，1.15 = 宽松） */\n  --pc-density: 1;\n}\n\n:host(.pc-dark) {\n  --pc-text-1: hsl(215 19% 98%);\n  --pc-text-2: hsl(215 19% 90% / 80%);\n  --pc-text-3: hsl(215 19% 82% / 60%);\n  --pc-text-4: hsl(215 19% 74% / 40%);\n\n  --pc-bg: hsl(230 12% 4%);\n  /* 暗色不要压得太黑：稍微提亮 + 降不透明度，玻璃才有「透出来的一点光」 */\n  --pc-content: hsl(230 14% 19% / 0.52);\n  --pc-content-solid: hsl(230 14% 19%);\n  --pc-elevated: hsl(230 14% 24% / 0.92);\n  --pc-elevated-solid: hsl(230 14% 24%);\n\n  --pc-border: rgb(131 131 145 / 28%);\n  --pc-fill-alt: rgb(255 255 255 / 8%);\n  --pc-mask: rgb(0 0 0 / 0.55);\n\n  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.18), 0 2px 4px -2px rgb(0 0 0 / 0.14);\n  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.2), 0 4px 6px -4px rgb(0 0 0 / 0.16);\n  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.22), 0 8px 10px -6px rgb(0 0 0 / 0.18);\n  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.24), 0 32px 45px -12px rgb(0 0 0 / 0.2),\n    0 30px 40px -8px rgb(0 0 0 / 0.22);\n  --pc-edge: inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.14),\n    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.05), inset 0 0 14px rgb(255 255 255 / 0.03);\n\n  /* 暗色下的柔光：冷色微光 + 品牌色余光，别用纯白不然显脏 */\n  --pc-aura-1: radial-gradient(60% 50% at 50% 2%, rgb(150 180 255 / 0.3), transparent 74%);\n  --pc-aura-2: radial-gradient(64% 58% at 84% 96%, color-mix(in oklab, var(--pc-accent) 22%, transparent), transparent 80%);\n  --pc-glow: 0 40px 140px -40px rgb(0 0 0 / 0.7), 0 0 170px rgb(90 120 255 / 0.14);\n  --pc-sheen: radial-gradient(\n      120% 70% at 50% -10%,\n      rgb(255 255 255 / 0.16) 0%,\n      rgb(255 255 255 / 0.05) 38%,\n      rgb(255 255 255 / 0) 70%\n    ),\n    linear-gradient(180deg, rgb(255 255 255 / 0.04) 0%, rgb(255 255 255 / 0) 40%);\n  --pc-card-top: inset 0 1px 0 rgb(255 255 255 / 0.1);\n}\n\n/* 阴影强度档：由 theme.ts 写 .pc-shadow-none / .pc-shadow-strong */\n:host(.pc-shadow-none) {\n  --pc-shadow-1: 0 0 0 transparent;\n  --pc-shadow-2: 0 0 0 transparent;\n  --pc-shadow-3: 0 0 0 transparent;\n  --pc-shadow-4: 0 0 0 transparent;\n  --pc-edge: 0 0 0 transparent;\n}\n\n:host(.pc-shadow-strong) {\n  --pc-shadow-1: 0 6px 10px -2px rgb(0 0 0 / 0.14), 0 3px 6px -3px rgb(0 0 0 / 0.1);\n  --pc-shadow-2: 0 16px 24px -6px rgb(0 0 0 / 0.2), 0 6px 10px -6px rgb(0 0 0 / 0.14);\n}\n\n:host(.pc-shadow-soft) {\n  --pc-shadow-3: 0 10px 18px -8px rgb(0 0 0 / 0.08);\n  --pc-shadow-4: 0 18px 28px -14px rgb(0 0 0 / 0.1), 0 10px 18px -10px rgb(0 0 0 / 0.06);\n  --pc-edge: 0 0 0 transparent;\n}\n\n/* 关掉玻璃：模糊与饱和度归零，底色转为实色 */\n:host(.pc-no-glass) {\n  --pc-blur: 0px;\n  --pc-glass: none;\n  --pc-content: var(--pc-content-solid);\n  --pc-elevated: var(--pc-elevated-solid);\n  --pc-edge: 0 0 0 transparent;\n}\n\n* {\n  box-sizing: border-box;\n}\n\n.pc-root {\n  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',\n    'Microsoft YaHei', sans-serif;\n  font-size: var(--pc-font);\n  color: var(--pc-text-1);\n  -webkit-font-smoothing: antialiased;\n}\n\n/* 组件样式：全部基于 tokens.css 的变量，不写死颜色。 */\n\n/* ---------- 外壳 ---------- */\n.pc-mask {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483100;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--pc-mask);\n  opacity: 0;\n  pointer-events: none;\n  transition: opacity var(--pc-dur) ease;\n}\n.pc-mask.pc-open {\n  opacity: 1;\n  pointer-events: auto;\n}\n\n/* 窗口 + 左侧悬浮导航的整体 */\n.pc-wrap {\n  position: relative;\n  display: flex;\n  margin-left: 44px;\n}\n\n/* 柔光：窗口背后的一团环境光。用大范围径向渐变代替 filter: blur()，\n * 后者要每帧重算整块区域，低端机掉帧、截图也会卡住。 */\n.pc-aura {\n  position: absolute;\n  inset: -120px -90px;\n  z-index: 0;\n  pointer-events: none;\n  background: var(--pc-aura-1), var(--pc-aura-2);\n  opacity: 0.95;\n}\n\n.pc-win {\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  /* 跟随视口，不写死像素：页面缩放/大屏时会自动变宽变高 */\n  width: min(1320px, calc(100vw - 120px));\n  height: min(920px, calc(100vh - 64px));\n  border-radius: var(--pc-radius);\n  background: var(--pc-content);\n  border: 1px solid var(--pc-border);\n  backdrop-filter: var(--pc-glass);\n  /* 不再要白色内阴影：只留外投影 + 外面那团柔光 */\n  box-shadow: var(--pc-shadow-4), var(--pc-glow);\n  overflow: hidden;\n  transform: scale(0.98);\n  opacity: 0;\n  transition: transform var(--pc-dur) var(--pc-ease), opacity var(--pc-dur) ease;\n}\n\n/* 窗口内的顶部高光与内侧亮边都去掉（用户要求：不要白色内阴影） */\n\n.pc-mask.pc-open .pc-win {\n  transform: scale(1);\n  opacity: 1;\n}\n\n.pc-head {\n  position: relative;\n  z-index: 2;\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 20px 24px 14px;\n  font-size: 1.25rem;\n  font-weight: 700;\n}\n\n.pc-close {\n  position: relative;\n  z-index: 1;\n  width: 32px;\n  height: 32px;\n  display: grid;\n  place-items: center;\n  border: 0;\n  border-radius: var(--pc-radius-half);\n  background: transparent;\n  color: var(--pc-text-1);\n  opacity: .72;\n  cursor: pointer;\n  /* 只过渡底色：color 挂 transition 时，明暗切换会让它停在旧值（浅色面板上出现白叉） */\n  transition: background var(--pc-dur) ease;\n}\n.pc-close:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n}\n\n.pc-body {\n  position: relative;\n  flex: 1 1 auto;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 4px 24px calc(24px * var(--pc-density));\n  scrollbar-width: thin;\n  scrollbar-color: var(--pc-fill-3) transparent;\n  /* 滚动时内容在上/下边缘淡出，替代硬边 */\n  -webkit-mask-image: linear-gradient(\n    to bottom,\n    transparent 0,\n    #000 20px,\n    #000 calc(100% - 26px),\n    transparent 100%\n  );\n  mask-image: linear-gradient(\n    to bottom,\n    transparent 0,\n    #000 20px,\n    #000 calc(100% - 26px),\n    transparent 100%\n  );\n}\n.pc-body::-webkit-scrollbar {\n  width: 8px;\n}\n.pc-body::-webkit-scrollbar-thumb {\n  background: var(--pc-fill-3);\n  border-radius: 4px;\n}\n.pc-body::-webkit-scrollbar-track {\n  background: transparent;\n}\n\n/* 内容底部不再需要额外渐变：滚动边界已由 .pc-body 的 mask 处理 */\n\n/* ---------- 左侧悬浮胶囊导航 ---------- */\n.pc-rail {\n  position: absolute;\n  left: -44px;\n  top: 50%;\n  transform: translateY(-50%);\n  /* 必须在窗口之上：窗口有 backdrop-filter，会自己开一个层叠上下文 */\n  z-index: 2;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 8px;\n  border: 1px solid var(--pc-border);\n  border-radius: 30px;\n  /* 常态就有玻璃底，不然只有一圈图标浮在页面上 */\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-glass);\n  box-shadow: var(--pc-edge), var(--pc-shadow-4);\n  overflow: hidden;\n  transition: transform var(--pc-dur) var(--pc-ease), background var(--pc-dur) ease;\n}\n.pc-rail:hover {\n  transform: translateY(-50%) scale(1.04);\n}\n\n.pc-rail-item {\n  position: relative;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 40px;\n  height: 40px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: 30px;\n  background: transparent;\n  color: var(--pc-text-2);\n  cursor: pointer;\n  overflow: hidden;\n  white-space: nowrap;\n  transition: width var(--pc-dur) ease, background var(--pc-dur) ease, color var(--pc-dur) ease;\n}\n.pc-rail:hover .pc-rail-item {\n  width: 186px;\n}\n.pc-rail-item svg {\n  flex: 0 0 20px;\n  width: 20px;\n  height: 20px;\n}\n/* 实心图标只在选中时出现 */\n.pc-rail-item .pc-ico-solid {\n  display: none;\n}\n.pc-rail-item.pc-on .pc-ico-line {\n  display: none;\n}\n.pc-rail-item.pc-on .pc-ico-solid {\n  display: block;\n}\n.pc-rail-item .pc-rail-text {\n  font-size: 0.9375rem;\n  opacity: 0;\n  transition: opacity var(--pc-dur) ease;\n}\n.pc-rail:hover .pc-rail-item .pc-rail-text {\n  opacity: 1;\n}\n.pc-rail-item:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n}\n/* 选中项：实心主题色 + 白字（照 Bewly 的做法，不做左侧小竖条） */\n.pc-rail-item.pc-on {\n  background: var(--pc-accent);\n  color: #fff;\n}\n.pc-rail-item.pc-on:hover {\n  background: var(--pc-accent);\n  color: #fff;\n}\n\n/* 右侧有胶囊时，窗口两侧各让出 100px，免得胶囊探出屏幕 */\n.pc-wrap.pc-has-right .pc-win {\n  width: min(1320px, calc(100vw - 220px));\n}\n\n/* 右侧胶囊：跟左边镜像——贴窗口右边缘，悬停时向左展开 */\n.pc-rail-right {\n  left: auto;\n  right: -44px;\n}\n.pc-rail-right .pc-rail-item {\n  flex-direction: row-reverse;\n}\n.pc-rail-right .pc-rail-item .pc-rail-text {\n  text-align: right;\n}\n/* 右侧是「动作」不是「分区」，不做常亮选中态 */\n.pc-rail-right .pc-rail-item.pc-on {\n  background: transparent;\n  color: var(--pc-text-2);\n}\n.pc-rail-right .pc-rail-item.pc-on .pc-ico-line {\n  display: block;\n}\n.pc-rail-right .pc-rail-item.pc-on .pc-ico-solid {\n  display: none;\n}\n\n/* ---------- 分组与行 ---------- */\n.pc-group + .pc-group {\n  margin-top: calc(24px * var(--pc-density));\n}\n.pc-group-title {\n  margin: 0;\n  font-size: 1rem;\n  font-weight: 700;\n}\n.pc-group-desc {\n  margin: 4px 0 0;\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-card {\n  margin: 8px -16px 0;\n  padding: 0 16px;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-alt);\n  border: 1px solid var(--pc-border);\n  /* 卡片自己也糊一层，避免背后的文字在卡片里看得清 */\n  backdrop-filter: blur(calc(var(--pc-blur) * 0.6)) saturate(var(--pc-sat));\n  box-shadow: var(--pc-edge), var(--pc-shadow-1), var(--pc-card-top);\n}\n\n.pc-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: calc(16px * var(--pc-density)) 0;\n  font-size: 1rem;\n}\n.pc-row + .pc-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-row-l {\n  width: 71.4%;\n  min-width: 0;\n}\n.pc-row-title {\n  color: var(--pc-text-1);\n}\n.pc-desc {\n  margin-top: 4px;\n  font-size: 0.875rem;\n  line-height: 1.55;\n  color: var(--pc-text-2);\n}\n.pc-desc.pc-danger {\n  color: var(--pc-error);\n}\n.pc-row-r {\n  width: 28.6%;\n  display: flex;\n  justify-content: flex-end;\n  align-items: center;\n  gap: 8px;\n  flex: 0 0 auto;\n}\n.pc-row-bottom {\n  margin-top: 12px;\n}\n\n/* ---------- 开关 ---------- */\n.pc-switch {\n  --w: 50px;\n  --hgt: 25px;\n  --bw: 2px;\n  position: relative;\n  display: inline-block;\n  width: var(--w);\n  height: var(--hgt);\n  cursor: pointer;\n  flex: 0 0 auto;\n}\n.pc-switch input {\n  position: absolute;\n  opacity: 0;\n  pointer-events: none;\n}\n.pc-switch .pc-track {\n  position: relative;\n  display: block;\n  width: var(--w);\n  height: var(--hgt);\n  border: var(--bw) solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: var(--pc-fill-1);\n  transition: background var(--pc-dur) ease, border-color var(--pc-dur) ease;\n}\n.pc-switch .pc-thumb {\n  position: absolute;\n  top: calc(-1 * var(--bw));\n  left: calc(-1 * var(--bw));\n  width: calc(var(--hgt) - var(--bw));\n  height: calc(var(--hgt) - var(--bw));\n  border: var(--bw) solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: #fff;\n  transition: transform 0.3s var(--pc-ease), border-color var(--pc-dur) ease;\n}\n.pc-switch:hover .pc-track {\n  background: var(--pc-fill-2);\n}\n.pc-switch input:checked + .pc-track {\n  background: var(--pc-accent-60);\n  border-color: var(--pc-accent);\n}\n.pc-switch:hover input:checked + .pc-track {\n  background: var(--pc-accent-80);\n  box-shadow: 0 0 6px 2px var(--pc-accent-40), inset 0 0 6px var(--pc-accent-30);\n}\n.pc-switch input:checked + .pc-track .pc-thumb {\n  transform: translateX(calc(var(--w) - var(--hgt)));\n  border-color: var(--pc-accent);\n}\n.pc-switch input:active + .pc-track .pc-thumb {\n  transform: scale(0.92);\n}\n.pc-switch input:disabled + .pc-track {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n/* ---------- 下拉 ---------- */\n.pc-select {\n  position: relative;\n  width: 100%;\n}\n.pc-select-btn {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  width: 100%;\n  padding: 8px 14px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  cursor: pointer;\n  transition: box-shadow var(--pc-dur) ease, background var(--pc-dur) ease;\n}\n.pc-select-btn:hover {\n  background: var(--pc-fill-2);\n}\n.pc-select.pc-open .pc-select-btn {\n  box-shadow: 0 0 0 2px var(--pc-accent);\n}\n.pc-select-label {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.pc-select-arrow {\n  width: 7px;\n  height: 7px;\n  border: solid var(--pc-fill-4);\n  border-width: 0 2px 2px 0;\n  transform: rotate(45deg) translateY(-2px);\n  transition: transform var(--pc-dur) ease, border-color var(--pc-dur) ease;\n}\n.pc-select.pc-open .pc-select-arrow {\n  border-color: var(--pc-accent);\n  transform: rotate(-135deg) translateY(-2px);\n}\n.pc-select-menu {\n  /* 位置由 controls.ts 按按钮的 rect 以 fixed 写死（挂在 shadow root 上），\n     这样不会被 .pc-body 的裁剪和后面的行盖住 */\n  position: fixed;\n  z-index: 2147483400;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  border-radius: var(--pc-radius);\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-glass);\n  box-shadow: var(--pc-edge), var(--pc-shadow-3);\n  transform-origin: top center;\n  animation: pc-dropdown var(--pc-dur) ease;\n}\n.pc-select-item {\n  padding: 8px 10px;\n  border-radius: var(--pc-radius-half);\n  color: var(--pc-text-1);\n  cursor: pointer;\n  transition: background var(--pc-dur) ease;\n}\n.pc-select-item:hover {\n  background: var(--pc-fill-2);\n}\n.pc-select-item.pc-on {\n  color: var(--pc-accent);\n}\n\n/* ---------- 输入 ---------- */\n.pc-input {\n  width: 100%;\n  padding: 8px 12px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  outline: none;\n  transition: box-shadow var(--pc-dur) ease;\n}\n.pc-input::placeholder {\n  color: var(--pc-text-4);\n}\n.pc-input:focus {\n  box-shadow: 0 0 0 2px var(--pc-accent);\n}\n\n/* ---------- 滑杆 ---------- */\n.pc-slider {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n}\n.pc-slider input[type='range'] {\n  flex: 1 1 auto;\n  height: 4px;\n  appearance: none;\n  border-radius: 2px;\n  background: var(--pc-fill-2);\n  outline: none;\n}\n.pc-slider input[type='range']::-webkit-slider-thumb {\n  appearance: none;\n  width: 14px;\n  height: 14px;\n  border-radius: 50%;\n  background: #fff;\n  border: 2px solid var(--pc-accent);\n  cursor: pointer;\n  transition: transform var(--pc-dur) var(--pc-ease);\n}\n.pc-slider input[type='range']::-webkit-slider-thumb:hover {\n  transform: scale(1.15);\n}\n.pc-slider-value {\n  min-width: 44px;\n  text-align: right;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n  font-variant-numeric: tabular-nums;\n}\n\n/* ---------- 按钮 ---------- */\n.pc-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  padding: 8px 16px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  cursor: pointer;\n  transition: background var(--pc-dur) ease, transform 0.15s ease, box-shadow var(--pc-dur) ease;\n}\n.pc-btn:hover {\n  background: var(--pc-fill-2);\n}\n.pc-btn:active {\n  transform: scale(0.97);\n}\n.pc-btn.pc-primary {\n  background: var(--pc-accent);\n  color: #fff;\n  box-shadow: var(--pc-edge);\n}\n.pc-btn.pc-primary:hover {\n  background: var(--pc-accent-80);\n}\n.pc-btn.pc-ghost {\n  background: transparent;\n  color: var(--pc-text-2);\n}\n.pc-btn.pc-ghost:hover {\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n}\n.pc-btn.pc-block {\n  width: 100%;\n}\n.pc-btn:disabled {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n/* ---------- 提示 ---------- */\n.pc-tip {\n  position: relative;\n  display: inline-flex;\n}\n.pc-tip[data-tip]:hover::after {\n  content: attr(data-tip);\n  position: absolute;\n  left: 50%;\n  bottom: calc(100% + 8px);\n  transform: translateX(-50%);\n  padding: 6px 10px;\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-elevated-solid);\n  color: var(--pc-text-1);\n  font-size: 0.8125rem;\n  white-space: nowrap;\n  box-shadow: var(--pc-edge), var(--pc-shadow-2);\n  pointer-events: none;\n  z-index: 6;\n}\n\n/* ---------- 弹窗 ---------- */\n.pc-dialog-mask {\n  position: absolute;\n  inset: 0;\n  z-index: 10;\n  display: grid;\n  place-items: center;\n  background: rgb(0 0 0 / 0.45);\n  animation: pc-fade var(--pc-dur) ease;\n}\n.pc-dialog {\n  width: min(560px, 86%);\n  max-height: 70%;\n  display: flex;\n  flex-direction: column;\n  border-radius: var(--pc-radius);\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-glass);\n  box-shadow: var(--pc-edge), var(--pc-shadow-4);\n  animation: pc-pop var(--pc-dur) var(--pc-ease);\n}\n.pc-dialog-head {\n  padding: 18px 20px 10px;\n  font-size: 1.0625rem;\n  font-weight: 700;\n}\n.pc-dialog-body {\n  padding: 0 20px 8px;\n  overflow-y: auto;\n  color: var(--pc-text-2);\n  line-height: 1.6;\n}\n.pc-dialog-foot {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 12px 20px 18px;\n}\n\n/* ---------- 动效 ---------- */\n@keyframes pc-fade {\n  from {\n    opacity: 0;\n  }\n}\n@keyframes pc-pop {\n  from {\n    opacity: 0;\n    transform: scale(1.05);\n  }\n}\n@keyframes pc-dropdown {\n  from {\n    opacity: 0;\n    transform: scale(0.95) translateY(-8px);\n    filter: blur(4px);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .pc-rail,\n  .pc-rail-item,\n  .pc-win,\n  .pc-select-menu,\n  .pc-dialog,\n  .pc-switch .pc-track,\n  .pc-switch .pc-thumb {\n    transition-duration: 1ms !important;\n    animation-duration: 1ms !important;\n  }\n}\n\n/* 窄屏：窗口铺满，侧栏回到窗口内部 */\n@media (max-width: 1100px) {\n  .pc-wrap {\n    margin-left: 0;\n  }\n  .pc-win {\n    width: 100vw;\n    height: 100vh;\n    border-radius: 0;\n  }\n  .pc-rail,\n  .pc-rail:hover {\n    left: 8px;\n    top: 8px;\n    transform: none;\n    flex-direction: row;\n  }\n  .pc-rail:hover .pc-rail-item {\n    width: 40px;\n  }\n  .pc-rail-item .pc-rail-text {\n    display: none;\n  }\n}\n\n/* ---------- 颜色行 / 滑杆 / 文本域 / 列表 ---------- */\n.pc-color-box {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 260px;\n}\n.pc-color-box .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-color {\n  flex: none;\n  width: 36px;\n  height: 34px;\n  padding: 0;\n  border: 1px solid var(--pc-border);\n  border-radius: 8px;\n  background: transparent;\n  cursor: pointer;\n}\n.pc-color::-webkit-color-swatch-wrapper {\n  padding: 0;\n}\n.pc-color::-webkit-color-swatch {\n  border: none;\n  border-radius: 7px;\n  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);\n}\n.pc-color.pc-empty {\n  opacity: 0.45;\n}\n.pc-range {\n  flex: 1;\n  min-width: 80px;\n  height: 22px;\n  margin: 0;\n  accent-color: var(--pc-accent);\n  background: transparent;\n  cursor: pointer;\n}\n.pc-hint {\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n  white-space: nowrap;\n}\n.pc-textarea {\n  width: 100%;\n  box-sizing: border-box;\n  padding: 10px 12px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;\n  resize: vertical;\n}\n.pc-file {\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n.pc-editors {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n}\n.pc-editor-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 8px 0;\n}\n.pc-editor-row + .pc-editor-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-editor-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 0.9375rem;\n  color: var(--pc-text-1);\n}\n.pc-editor-ops {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.pc-editor-drag {\n  flex: none;\n  width: 16px;\n  color: var(--pc-text-4);\n  cursor: grab;\n  user-select: none;\n  letter-spacing: -1px;\n}\n.pc-editor-row {\n  cursor: default;\n}\n.pc-editor-row.pc-dragging {\n  opacity: 0.45;\n}\n.pc-editor-row.pc-dropping {\n  box-shadow: inset 0 2px 0 var(--pc-accent);\n}\n.pc-editor-edit {\n  padding: 8px 0 12px 24px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n/* ---------- 只读信息表 ---------- */\n.pc-kv {\n  width: 100%;\n}\n.pc-kv-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 6px 0;\n  font-size: 0.9375rem;\n}\n.pc-kv-row + .pc-kv-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-kv-k {\n  color: var(--pc-text-2);\n}\n.pc-kv-v {\n  color: var(--pc-text-1);\n  font-weight: 600;\n}\n.pc-btn-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n}\n.pc-row-bottom {\n  margin-top: 6px;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 整行字段（输入框 + 按钮） ---------- */.pc-field {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n}\n.pc-field .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-notice {\n  margin-bottom: 12px;\n  padding: 10px 12px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 后缀词表 ---------- */.pc-suffix-list {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n}\n.pc-suffix-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 10px 0;\n}\n.pc-suffix-row + .pc-suffix-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-suffix-text {\n  font-size: 0.9375rem;\n  color: var(--pc-text-1);\n}\n.pc-suffix-ops {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.pc-suffix-empty {\n  padding: 12px 0;\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-suffix-add {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n}\n.pc-suffix-add .pc-input {\n  flex: 1;\n}\n\n/* ---------- 色块选择 ---------- */.pc-swatches {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n  padding: 4px 0 2px;\n}\n\n.pc-swatch {\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: 8px;\n  cursor: pointer;\n  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);\n  transition: transform 160ms ease, box-shadow 160ms ease;\n  position: relative;\n}\n\n.pc-swatch:hover {\n  transform: translateY(-1px);\n}\n\n.pc-swatch.pc-on {\n  transform: scale(1.12);\n  box-shadow: 0 0 0 2px var(--pc-content-solid), 0 0 0 4px var(--pc-accent);\n}\n\n.pc-swatch-pick {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--pc-fill-1);\n  color: var(--pc-text-2);\n  overflow: hidden;\n}\n\n.pc-swatch-pick input {\n  position: absolute;\n  inset: 0;\n  opacity: 0;\n  cursor: pointer;\n  border: 0;\n  padding: 0;\n}\n\n.pc-color-chip {\n  display: inline-block;\n  width: 56px;\n  height: 28px;\n  border-radius: 8px;\n  box-shadow: inset 0 0 0 1px var(--pc-border);\n}\n\n/* ---------- 关于页的链接与致谢 ---------- */\n.pc-link-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n}\n\n.pc-link-card {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 14px;\n  border-radius: var(--pc-radius);\n  background: color-mix(in oklab, var(--pc-accent) 10%, transparent);\n  color: var(--pc-accent);\n  text-decoration: none;\n  font-size: 13.5px;\n  font-weight: 600;\n  transition: background 160ms ease;\n}\n\n.pc-link-card:hover {\n  background: color-mix(in oklab, var(--pc-accent) 18%, transparent);\n}\n\n.pc-credit p {\n  margin: 0 0 6px;\n  color: var(--pc-text-2);\n  font-size: 13px;\n}\n\n.pc-credit p:last-child {\n  margin-bottom: 0;\n}\n\n/* ---------- 分段按钮（胶囊，选中实心） ---------- */\n.seg {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  padding: 3px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: var(--pc-fill-1);\n}\n.seg-btn {\n  border: 0;\n  padding: 6px 14px;\n  border-radius: var(--pc-radius-full);\n  background: transparent;\n  color: var(--pc-text-2);\n  font: inherit;\n  font-size: 0.8125rem;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;\n}\n.seg-btn:hover {\n  color: var(--pc-text-1);\n}\n.seg-btn.on {\n  background: var(--pc-accent);\n  color: #fff;\n  box-shadow: 0 2px 10px var(--pc-accent-30);\n}\n\n/* 原生 file input 藏起来，用按钮触发 */\n.pc-file {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  opacity: 0;\n  pointer-events: none;\n}\n\n/* ---------- 关于页顶部品牌区 ---------- */\n.pc-about-hero {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 10px;\n  padding: 18px 0 22px;\n}\n.pc-about-logo img {\n  display: block;\n  width: min(320px, 60%);\n  height: auto;\n  margin: 0 auto;\n}\n.pc-about-logo .lg-dark {\n  display: none;\n}\n:host(.pc-dark) .pc-about-logo .lg-light {\n  display: none;\n}\n:host(.pc-dark) .pc-about-logo .lg-dark {\n  display: block;\n}\n.pc-about-ver {\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-2);\n}\n.pc-about-sub {\n  font-size: 0.8125rem;\n  color: var(--pc-text-3);\n  text-align: center;\n  max-width: 34em;\n  line-height: 1.6;\n}\n.pc-about-actions {\n  justify-content: center;\n  margin-top: 4px;\n}\n\n/* ---------- 已装列表 ---------- */\n.pc-list {\n  width: 100%;\n}\n.pc-list-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 12px 0;\n}\n.pc-list-row + .pc-list-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-list-main {\n  min-width: 0;\n  flex: 1;\n}\n.pc-list-title {\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-1);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.pc-list-meta {\n  margin-top: 4px;\n  font-size: 0.8125rem;\n  line-height: 1.5;\n  color: var(--pc-text-2);\n}\n.pc-list-ops {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n.pc-list-head {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 10px;\n  width: 100%;\n}\n.pc-list-head-label {\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-empty {\n  padding: 18px 0;\n  text-align: center;\n  font-size: 0.875rem;\n  color: var(--pc-text-3);\n}\n\n/* ---------- 角色形象选择 ---------- */\n.pc-pets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  width: 100%;\n}\n.pc-pet {\n  width: 56px;\n  height: 56px;\n  padding: 4px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;\n}\n.pc-pet img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: contain;\n  pointer-events: none;\n}\n.pc-pet:hover {\n  border-color: var(--pc-accent-40);\n}\n.pc-pet.pc-on {\n  border-color: var(--pc-accent);\n  box-shadow: 0 0 0 2px var(--pc-accent-20);\n  transform: translateY(-1px);\n}\n";
+"use strict";
+/** 极简 DOM 助手。不引入框架：面板是「静态行 + 少量状态」。 */
+var PC;
+(function (PC) {
+    function h(tag, props = null, ...children) {
+        const el = document.createElement(tag);
+        if (props) {
+            for (const key of Object.keys(props)) {
+                const value = props[key];
+                if (value == null)
+                    continue;
+                if (key === 'class')
+                    el.className = String(value);
+                else if (key === 'text')
+                    el.textContent = String(value);
+                else if (key === 'dataset') {
+                    const map = value;
+                    for (const k of Object.keys(map))
+                        el.dataset[k] = map[k];
+                }
+                else if (key === 'attrs') {
+                    const map = value;
+                    for (const k of Object.keys(map)) {
+                        const v = map[k];
+                        if (v === false || v == null)
+                            continue;
+                        el.setAttribute(k, v === true ? '' : String(v));
+                    }
+                }
+                else if (key === 'on') {
+                    const map = value;
+                    for (const k of Object.keys(map))
+                        el.addEventListener(k, map[k]);
+                }
+                else if (key === 'style') {
+                    if (typeof value === 'string')
+                        el.setAttribute('style', value);
+                    else
+                        Object.assign(el.style, value);
+                }
+            }
+        }
+        append(el, children);
+        return el;
+    }
+    PC.h = h;
+    function append(el, children) {
+        for (const c of children) {
+            if (c == null || c === false)
+                continue;
+            el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+        }
+    }
+    PC.append = append;
+    function clear(el) {
+        while (el.firstChild)
+            el.removeChild(el.firstChild);
+    }
+    PC.clear = clear;
+})(PC || (PC = {}));
+/** 外观配置 → CSS 变量。所有视觉可调项都在这里落到宿主元素上。 */
+var PC;
+(function (PC) {
+    PC.UI_DEFAULT = {
+        accent: '#fa322d',
+        blur: 20,
+        sat: 170,
+        shadow: 'normal',
+        radius: 12,
+        font: 14.8,
+        density: 'normal',
+        glass: true,
+    };
+    PC.ACCENT_PRESETS = [
+        '#fa322d',
+        '#f46d43',
+        '#f59e0b',
+        '#eab308',
+        '#22c55e',
+        '#14b8a6',
+        '#06b6d4',
+        '#00a1d6',
+        '#3b82f6',
+        '#6366f1',
+        '#8b5cf6',
+        '#d946ef',
+        '#ec4899',
+        '#fb7185',
+    ];
+    const clamp = (v, min, max, def) => {
+        const n = typeof v === 'number' ? v : Number(v);
+        return isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+    };
+    function normalizeUiCfg(raw) {
+        const r = (raw || {});
+        const accent = typeof r.accent === 'string' && /^#[0-9a-f]{3,8}$/i.test(r.accent) ? r.accent : PC.UI_DEFAULT.accent;
+        const shadow = r.shadow === 'none' || r.shadow === 'soft' || r.shadow === 'strong' ? r.shadow : 'normal';
+        const density = r.density === 'compact' || r.density === 'comfy' ? r.density : 'normal';
+        return {
+            accent: accent,
+            blur: clamp(r.blur, 0, 30, PC.UI_DEFAULT.blur),
+            sat: clamp(r.sat, 100, 200, PC.UI_DEFAULT.sat),
+            shadow: shadow,
+            radius: clamp(r.radius, 8, 16, PC.UI_DEFAULT.radius),
+            font: clamp(r.font, 13, 16, PC.UI_DEFAULT.font),
+            density: density,
+            glass: r.glass !== false,
+        };
+    }
+    PC.normalizeUiCfg = normalizeUiCfg;
+    const DENSITY = { compact: 0.85, normal: 1, comfy: 1.15 };
+    function applyTheme(host, cfg, dark) {
+        const s = host.style;
+        s.setProperty('--pc-accent', cfg.accent);
+        s.setProperty('--pc-blur', cfg.blur + 'px');
+        s.setProperty('--pc-sat', cfg.sat + '%');
+        s.setProperty('--pc-radius', cfg.radius + 'px');
+        s.setProperty('--pc-radius-half', Math.round(cfg.radius / 2) + 'px');
+        s.setProperty('--pc-font', cfg.font + 'px');
+        s.setProperty('--pc-density', String(DENSITY[cfg.density]));
+        host.classList.toggle('pc-dark', dark);
+        host.classList.toggle('pc-no-glass', !cfg.glass || cfg.blur === 0);
+        host.classList.toggle('pc-shadow-none', cfg.shadow === 'none');
+        host.classList.toggle('pc-shadow-soft', cfg.shadow === 'soft');
+        host.classList.toggle('pc-shadow-strong', cfg.shadow === 'strong');
+    }
+    PC.applyTheme = applyTheme;
+})(PC || (PC = {}));
+/**
+ * 内联图标：24x24、currentColor，line/fill 成对。
+ *
+ * 图标来自 MingCute Icon（https://github.com/Richard9394/MingCute），MIT 许可，
+ * 部分图标 Apache-2.0；版权归原作者。这里只内联了用到的 12 对，
+ * 不引入运行时依赖。
+ */
+var PC;
+(function (PC) {
+    const NS = 'http://www.w3.org/2000/svg';
+    /** 线性版（默认态） */
+    const LINE = {
+        appearance: "<path fill=\"currentColor\" d=\"M14.003 14.369c.38 2.297-.457 4.052-2.343 5.394a6.3 6.3 0 0 1-2.994 1.149c-1.151.12-2.307-.094-3.383-.504a9 9 0 0 1-1.903-.992c-.125-.087-.559-.38-.72-.591a1.01 1.01 0 0 1 .019-1.235c.089-.11.257-.237.362-.323c.439-.395.879-.822 1.1-1.384c.157-.4.163-.834.21-1.255c.143-1.291.621-2.339 1.66-3.163a5 5 0 0 1 2.01-.956c.711-.158 1.398-.129 2.11-.012c.801-1.41 1.702-2.841 2.887-3.964c1.476-1.399 3.429-2.36 5.283-3.153l1.589-.634c.585-.217 1.229-.534 1.787-.074c.671.554.323 1.275.077 1.938l-.634 1.589c-.793 1.854-1.754 3.807-3.153 5.283c-1.123 1.185-2.553 2.086-3.964 2.887m-8.95 3.729c1.272.661 2.716 1.103 4.141.68c.892-.265 1.771-.854 2.329-1.604a3.03 3.03 0 0 0 0-3.57a3.03 3.03 0 0 0-1.382-1.033a3.03 3.03 0 0 0-2.06 0q-.407.148-.755.407c-1.27.943-.821 2.12-1.242 3.41c-.212.648-.591 1.199-1.031 1.71m7.659-7.993l-.736 1.195c.482.339.885.742 1.224 1.224l1.195-.736a3.5 3.5 0 0 0-1.683-1.683m6.709-5.026c-1.896.795-4.129 1.823-5.494 3.398a5.77 5.77 0 0 1 2.096 2.096c1.575-1.365 2.603-3.598 3.398-5.494\"/>",
+        typing: "<path fill=\"currentColor\" d=\"M6.741 15.966C5.643 15.672 5.796 14.079 7 14h10c.543.036 1 .428 1 1s-.457.964-1 1H7Zm9-3c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741h-1Zm-4.5 0c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741h-1Zm-4.5 0c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741H7Zm9-3c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741h-1Zm-4.5 0c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741h-1Zm-4.5 0c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741H7ZM3.886 19.993C2.798 19.894 2.04 19.092 2 18V6c.021-.569.239-1.103.667-1.487C3.039 4.18 3.506 4.018 4 4h16c.569.021 1.103.239 1.487.667c.333.372.495.839.513 1.333v12c-.042 1.135-.865 1.958-2 2H4Zm.12-13.987v11.988h15.988V6.006Z\"/>",
+        site: "<path fill=\"currentColor\" d=\"M21 19.057c-.063 1.1-.843 1.88-1.943 1.943H4.943c-.445-.026-.846-.153-1.198-.435c-.47-.377-.711-.915-.745-1.508V4.943c.026-.445.153-.846.435-1.198c.377-.47.915-.711 1.508-.745h14.114c.593.034 1.131.275 1.508.745c.282.352.409.753.435 1.198ZM5 10l.006 8.994L11 19v-9Zm8 0v9l5.994-.006L19 10ZM5.006 5.006L5 8h14l-.006-2.994Z\"/>",
+        workshop: "<path fill=\"currentColor\" d=\"M8.741 21.966c-.978-.262-.978-1.67 0-1.932L9 20h6c.451.03.844.288.966.741c.176.656-.327 1.217-.966 1.259H9ZM8 6V3c.05-.755.802-1.269 1.5-.866c.152.088.278.214.366.366c.101.175.121.302.134.5v3h4V3c.05-.755.802-1.269 1.5-.866c.152.088.278.214.366.366c.101.175.121.302.134.5v3h2.057c1.1.063 1.88.843 1.943 1.943v5.082c-.085 3.372-2.603 5.89-5.975 5.975h-4.05c-2.005-.051-3.818-.967-4.951-2.644c-.672-.995-.994-2.137-1.024-3.331V7.943c.063-1.1.843-1.88 1.943-1.943ZM6.006 8.006L6 8.057v4.918c.02.811.226 1.582.684 2.26c.76 1.126 2 1.731 3.341 1.765h3.95c1.341-.034 2.581-.639 3.341-1.765c.458-.678.664-1.449.684-2.26V8.057l-.006-.051Z\"/>",
+        ai: "<path fill=\"currentColor\" d=\"M13.098 21.194c-.556-1.07-1.078-2.152-1.825-3.109a11.7 11.7 0 0 0-1.741-1.796l-.663-.513c-.282-.202-1.375-.823-1.634-1.133l-.148-.236a1.01 1.01 0 0 1 .148-1.051c.259-.308 1.353-.93 1.634-1.132a11.6 11.6 0 0 0 2.404-2.309q.516-.663.933-1.391c.258-.45.483-.928.722-1.39c.1-.192.192-.418.342-.578c.188-.2.455-.316.73-.316s.542.116.73.316c.15.16.243.387.342.579c.239.462.464.939.722 1.389a11.8 11.8 0 0 0 2.052 2.631q.604.58 1.285 1.069c.281.202 1.375.824 1.634 1.132a1 1 0 0 1 .001 1.287c-.26.309-1.354.931-1.635 1.133l-.663.513a11.7 11.7 0 0 0-2.231 2.474c-.388.577-.528.859-.847 1.48c-.179.349-.402.926-.66 1.201c-.253.27-.644.379-1 .279a1.02 1.02 0 0 1-.632-.529M14 9.41c-.994 1.815-2.465 3.444-4.19 4.59c1.725 1.146 3.196 2.775 4.19 4.59c.994-1.815 2.465-3.444 4.19-4.59c-1.725-1.146-3.196-2.775-4.19-4.59m-8.899 2.528c-.259-.499-.515-.991-.923-1.393c-.256-.254-.394-.339-.697-.544c-.161-.109-.337-.205-.465-.357a1 1 0 0 1-.225-.783l.077-.268c.181-.405.665-.601.994-.858q.332-.262.599-.593c.221-.275.302-.433.469-.748c.104-.195.187-.414.34-.577a1.006 1.006 0 0 1 1.46-.001c.153.164.236.383.34.577c.168.316.248.473.469.749q.266.331.6.593c.491.385 1.182.61 1.07 1.404a1 1 0 0 1-.225.505c-.128.152-.303.248-.465.357c-.303.205-.441.29-.697.544a3.7 3.7 0 0 0-.528.657C6.955 11.739 6.799 12.5 6 12.5l-.27-.037a1.02 1.02 0 0 1-.629-.525M6 8.419L5.451 9L6 9.581L6.55 9ZM11 5c-.03.227-.016.296-.134.5c-.378.655-1.354.655-1.732 0C9.016 5.296 9.03 5.227 9 5c-.227-.03-.296-.016-.5-.134c-.654-.378-.654-1.354 0-1.732c.204-.118.273-.104.5-.134c.03-.227.016-.296.134-.5c.378-.655 1.354-.655 1.732 0c.118.204.104.273.134.5c.227.03.296.016.5.134c.655.378.655 1.354 0 1.732c-.204.118-.273.104-.5.134\"/>",
+        link: "<path fill=\"currentColor\" d=\"M21.634 16.467a5.5 5.5 0 0 1-1.145 3.049a5.5 5.5 0 0 1-2.124 1.66c-2.122.937-4.424.442-6.09-1.123l-2.143-2.143c-.179-.204-.293-.429-.293-.707c0-.927 1.052-1.281 1.707-.707c1.544 1.353 2.533 3.272 4.803 3.138a3.5 3.5 0 0 0 1.581-.484c1.5-.895 2.12-2.822 1.414-4.421c-.183-.413-.441-.756-.749-1.084l-2.099-2.099c-.423-.482-.381-1.234.207-1.573c.407-.235.867-.139 1.207.159l2.143 2.143c1.073 1.142 1.674 2.612 1.581 4.192M9.266 10.632c-.507-.878.488-1.873 1.366-1.366l.207.159l4.243 4.242c.297.34.393.801.158 1.207c-.339.589-1.091.63-1.573.208l-4.242-4.243Zm1.241-5.034c-2.205-1.715-5.471-.227-5.635 2.559c-.134 2.27 1.785 3.26 3.138 4.803l.159.207c.436.756-.282 1.692-1.125 1.466c-.194-.052-.299-.128-.448-.259l-2.143-2.143c-.349-.372-.555-.611-.818-1.053c-1.274-2.136-.919-4.947.839-6.704a5.5 5.5 0 0 1 2.92-1.526c1.804-.322 3.516.264 4.837 1.505l2.143 2.143l.159.207c.569.985-.665 2.003-1.573 1.207l-2.099-2.099Z\"/>",
+        about: "<path fill=\"currentColor\" d=\"M11 12c-.466-.061-.834-.25-.966-.741a1 1 0 0 1 .1-.759c.186-.322.506-.476.866-.5h1c.571.037.963.429 1 1v5.134c.182.14.248.162.366.366A1.01 1.01 0 0 1 13 17.866c-.292.169-.679.155-1 .134c-.271-.018-.511-.096-.707-.293c-.197-.196-.275-.436-.293-.707Zm.741-3.034a1 1 0 0 1-.607-.466c-.439-.76.29-1.69 1.127-1.466c.254.068.475.238.607.466c.439.76-.29 1.69-1.127 1.466m-.483 13.006c-1.75-.119-3.446-.731-4.895-1.712C1.054 16.668.538 9.075 5.166 4.701a9.8 9.8 0 0 1 3.148-1.999a10.2 10.2 0 0 1 4.428-.674c1.75.119 3.446.731 4.895 1.712c5.309 3.592 5.825 11.185 1.197 15.559a9.8 9.8 0 0 1-3.148 1.999a10.2 10.2 0 0 1-4.428.674m.116-17.947a8 8 0 0 0-4.377 1.733C2.03 9.744 3.51 17.709 9.585 19.629a8 8 0 0 0 7.418-1.387c4.967-3.985 3.487-11.951-2.588-13.871a8.1 8.1 0 0 0-3.041-.346\"/>",
+        close: "<path fill=\"currentColor\" d=\"M10.586 12.001L4.929 6.344c-.359-.41-.404-1.01 0-1.414c.404-.405 1.005-.359 1.414 0L12 10.586l5.657-5.656c.409-.359 1.01-.404 1.414 0s.359 1.005 0 1.414l-5.657 5.657l5.657 5.656c.359.41.404 1.011 0 1.415s-1.005.359-1.414 0L12 13.415l-5.657 5.657c-.409.359-1.01.404-1.414 0s-.359-1.005 0-1.414Z\"/>",
+        upload: "<path fill=\"currentColor\" d=\"M6.006 10.006v9.988h11.988v-9.988c-.664-.025-1.331.037-1.994-.006c-.451-.03-.844-.288-.966-.741a1 1 0 0 1 0-.518c.122-.453.515-.711.966-.741h2c.799.029 1.524.474 1.84 1.224c.104.247.15.509.16.776v10c-.032.878-.575 1.662-1.434 1.915A2.3 2.3 0 0 1 18 22H6c-1.135-.042-1.958-.865-2-2V10c.018-.494.18-.961.513-1.333C4.897 8.239 5.431 8.021 6 8h2c.36.024.68.178.866.5c.177.307.177.693 0 1c-.186.322-.506.476-.866.5c-.663.043-1.33-.019-1.994.006M11 5.414l-.793.793c-.149.131-.254.207-.448.259c-.843.226-1.561-.711-1.125-1.466l.159-.207l2.5-2.5C11.497 2.114 11.722 2 12 2s.503.114.707.293l2.5 2.5l.159.207c.436.755-.282 1.692-1.125 1.466c-.194-.052-.299-.128-.448-.259L13 5.414V14c-.036.543-.428 1-1 1s-.964-.457-1-1Z\"/>",
+        reset: "<path fill=\"currentColor\" d=\"M4.481 14.719c1.373 3.981 5.82 6.148 9.818 4.944a8.06 8.06 0 0 0 4.001-2.731a8 8 0 0 0 .692-1.042c.188-.339.304-.763.649-.99c.632-.414 1.503.025 1.546.78c.023.403-.252.823-.427 1.146a10 10 0 0 1-2.481 2.957c-4.022 3.275-10.078 2.857-13.595-.965a10.2 10.2 0 0 1-2.586-5.408a9 9 0 0 1-.099-1.299c0-.33.12-.636.371-.861c.386-.344.91-.339 1.341-.09l2.677 1.804c.145.113.267.232.356.393c.381.694-.137 1.595-.926 1.615c-.375.01-1.208-.224-1.337-.253m15.038-5.438c-1.373-3.981-5.82-6.147-9.818-4.944A8.06 8.06 0 0 0 5.7 7.068a8 8 0 0 0-.692 1.042c-.188.339-.304.764-.649.99c-.632.414-1.503-.025-1.546-.78c-.023-.402.252-.823.427-1.145a10 10 0 0 1 2.481-2.958c4.022-3.275 10.078-2.856 13.595.965a10.2 10.2 0 0 1 2.586 5.408c.063.418.1.875.099 1.299c0 .33-.12.637-.371.861c-.386.345-.91.339-1.34.09l-2.678-1.804a1.3 1.3 0 0 1-.356-.393c-.381-.694.137-1.594.926-1.615c.375-.01 1.208.225 1.337.253\"/>",
+        check: "<path fill=\"currentColor\" d=\"M9.171 16.072L19.778 5.465c.409-.359 1.01-.404 1.414 0c.404.405.359 1.005 0 1.415L9.878 18.193c-.204.179-.429.293-.707.293s-.503-.114-.707-.293l-5.657-5.657c-.297-.339-.393-.8-.159-1.207c.34-.588 1.092-.629 1.574-.207Z\"/>",
+        trash: "<path fill=\"currentColor\" d=\"m19.003 7l-.943 13.197c-.039.308-.082.495-.236.774c-.35.633-.99.99-1.7 1.029H7.876c-.565-.031-1.081-.25-1.458-.683c-.281-.324-.425-.699-.478-1.12L4.997 7H4c-.271-.018-.511-.096-.707-.293C2.638 6.052 3.131 5.057 4 5h16c.869.057 1.362 1.052.707 1.707c-.196.197-.436.275-.707.293Zm-12 0l.933 12.995h8.128L16.997 7Zm2.738-3.034C8.899 3.74 8.745 2.57 9.5 2.134c.175-.101.302-.121.5-.134h4c.451.03.844.288.966.741c.176.656-.327 1.217-.966 1.259h-4Z\"/>",
+    };
+    /** 实心版（选中态） */
+    const FILL = {
+        appearance: "<path fill=\"currentColor\" d=\"M14.006 14.368c.072.475.11.594.105 1.076c-.02 1.826-.995 3.283-2.451 4.319a6.3 6.3 0 0 1-2.994 1.149c-1.389.144-2.789-.194-4.042-.784a9 9 0 0 1-1.244-.713c-.125-.086-.559-.379-.72-.59a1 1 0 0 1-.204-.621c.015-.647.712-1.002 1.096-1.427c.239-.265.457-.56.589-.895c.158-.404.164-.843.211-1.268c.05-.441.13-.877.285-1.295c.597-1.612 2.203-2.695 3.88-2.895c.552-.065 1.068-.013 1.615.07c.82-1.406 1.696-2.833 2.886-3.961c1.474-1.399 3.429-2.36 5.283-3.153l1.589-.634c.585-.217 1.229-.534 1.787-.074c.671.554.323 1.275.077 1.938l-.634 1.589c-.793 1.853-1.754 3.809-3.153 5.283c-1.129 1.19-2.555 2.066-3.961 2.886m-2.027-3.075c.476.365.862.752 1.228 1.228l1.19-.732a3.57 3.57 0 0 0-1.686-1.686Zm1.946-2.818a5.9 5.9 0 0 1 2.1 2.099c1.613-1.474 2.554-3.517 3.397-5.496c-1.979.843-4.022 1.784-5.497 3.397\"/>",
+        typing: "<path fill=\"currentColor\" d=\"M20.324 4.026C21.308 4.186 21.961 5.031 22 6v12c-.022.535-.202 1.03-.586 1.414s-.879.564-1.414.586H4c-.641-.026-1.229-.293-1.614-.819C2.129 18.83 2.017 18.43 2 18V6c.046-1.146.854-1.954 2-2h16ZM7 15c-1.32.076-1.32 1.924 0 2h10c.544-.031 1-.431 1-1s-.456-.969-1-1Zm0-4c-.923.053-1.385 1.171-.625 1.78c.184.149.392.207.625.22h1c.307-.018.583-.129.78-.375c.192-.238.263-.557.194-.854c-.109-.466-.514-.745-.974-.771Zm4.5 0c-.923.053-1.385 1.171-.625 1.78c.184.149.392.207.625.22h1a1.04 1.04 0 0 0 .625-.22a1 1 0 0 0 .155-1.405c-.197-.246-.473-.357-.78-.375Zm4.5 0c-.923.053-1.385 1.171-.625 1.78c.184.149.392.207.625.22h1a1.04 1.04 0 0 0 .625-.22a1 1 0 0 0 .155-1.405c-.197-.246-.473-.357-.78-.375ZM7 7c-.923.053-1.385 1.171-.625 1.78c.184.149.392.207.625.22h1a1.04 1.04 0 0 0 .625-.22a1 1 0 0 0 .155-1.405C8.583 7.129 8.307 7.018 8 7Zm4.5 0c-.923.053-1.385 1.171-.625 1.78c.184.149.392.207.625.22h1a1.04 1.04 0 0 0 .625-.22a1 1 0 0 0 .155-1.405c-.197-.246-.473-.357-.78-.375ZM16 7c-.923.053-1.385 1.171-.625 1.78c.184.149.392.207.625.22h1a1.04 1.04 0 0 0 .625-.22a1 1 0 0 0 .155-1.405c-.197-.246-.473-.357-.78-.375Z\"/>",
+        site: "<path fill=\"currentColor\" d=\"M13 21V10h8v9c-.046 1.146-.854 1.954-2 2Zm-2 0H5c-1.146-.046-1.954-.854-2-2v-9h8ZM21 8H3V5c.046-1.146.854-1.954 2-2h14c1.146.046 1.954.854 2 2Z\"/>",
+        workshop: "<path fill=\"currentColor\" d=\"M15.229 20.026c1.017.237 1.017 1.711 0 1.948L15 22H9c-.46-.026-.865-.305-.974-.771c-.15-.645.344-1.193.974-1.229h6ZM16 6h2c.641.026 1.229.293 1.614.819c.257.351.369.751.386 1.181v5c-.081 3.399-2.601 5.919-6 6h-4c-1.318-.031-2.574-.419-3.631-1.223a6 6 0 0 1-1.146-1.146C4.419 15.574 4.031 14.318 4 13V8c.022-.535.202-1.03.586-1.414S5.465 6.022 6 6h2V3a1 1 0 0 1 .102-.44C8.575 1.593 9.94 1.961 10 3v3h4V3a1 1 0 0 1 .102-.44c.473-.967 1.838-.599 1.898.44Z\"/>",
+        ai: "<path fill=\"currentColor\" d=\"M14.236 6.265c.713.157.891.948 1.165 1.513l.392.746a11.7 11.7 0 0 0 3.337 3.7l.7.465c.594.372 1.346.697 1.142 1.562a1 1 0 0 1-.201.398c-.245.301-.619.461-.941.662a11.7 11.7 0 0 0-4.037 4.165a8 8 0 0 0-.501.991c-.252.588-.538 1.293-1.292 1.293c-.887 0-1.091-.897-1.401-1.538l-.392-.746q-.418-.728-.934-1.391a11.7 11.7 0 0 0-3.103-2.774c-.322-.202-.691-.368-.937-.67A1 1 0 0 1 7 13.998c0-.71.657-.987 1.17-1.309l.7-.465a11.7 11.7 0 0 0 3.337-3.699c.231-.405.342-.623.501-.992c.287-.668.632-1.466 1.528-1.268m-7.893-.687c.422.142.556.484.743.848a3.7 3.7 0 0 0 1.051 1.31l.615.439c.203.185.361.426.397.703c.094.73-.536 1.013-1.011 1.386a3.66 3.66 0 0 0-1.052 1.31c-.278.545-.493.979-1.208.906c-.581-.06-.73-.45-.964-.906a3.7 3.7 0 0 0-.452-.717a4 4 0 0 0-.947-.835c-.166-.109-.369-.208-.496-.367a1.08 1.08 0 0 1-.212-.792c.084-.642.613-.78 1.056-1.127a3.7 3.7 0 0 0 1.051-1.31c.235-.457.388-.835.97-.898c.154-.016.312 0 .459.05M11 3c1.343.155 1.343 1.845 0 2c-.155 1.343-1.845 1.343-2 0c-1.343-.155-1.343-1.845 0-2c.155-1.343 1.845-1.343 2 0\"/>",
+        link: "<path fill=\"currentColor\" d=\"M22.134 16.496a6 6 0 0 1-1.249 3.327c-1.673 2.15-4.674 2.913-7.168 1.812c-.674-.298-1.25-.715-1.785-1.217l-2.154-2.155c-.231-.259-.39-.541-.43-.892c-.139-1.24 1.232-2.102 2.289-1.438l.262.209l2.089 2.089c.642.603 1.439.956 2.332.903c.476-.028.944-.17 1.354-.414a3.03 3.03 0 0 0 1.336-1.702c.335-1.101-.008-2.209-.779-3.03l-2.089-2.089c-.638-.714-.588-1.796.263-2.33c.61-.384 1.339-.255 1.858.209l2.155 2.154c1.167 1.242 1.817 2.847 1.716 4.564M8.862 10.93c-.749-1.191.437-2.679 1.765-2.214c.244.085.375.185.565.355l4.243 4.243c.464.519.593 1.248.209 1.858c-.534.851-1.616.901-2.33.263l-4.243-4.243Zm1.337-4.936c-2.017-1.57-4.977 0-4.827 2.547c.045.767.384 1.425.904 1.977l2.088 2.089c.17.19.27.321.355.565c.412 1.177-.734 2.323-1.911 1.911c-.244-.085-.375-.185-.565-.355l-2.155-2.154c-.502-.535-.919-1.111-1.217-1.785c-1.101-2.494-.338-5.495 1.812-7.167a6 6 0 0 1 3.327-1.25c1.717-.101 3.322.549 4.564 1.716l2.154 2.155c.17.19.27.321.355.565c.112.319.112.672 0 .991c-.38 1.085-1.663 1.292-2.476.565l-2.089-2.088Z\"/>",
+        about: "<path fill=\"currentColor\" d=\"M12.746 2.027a10 10 0 0 1 4.699 1.584c5.563 3.618 6.124 11.579 1.116 15.936a10 10 0 0 1-2.998 1.8a10.1 10.1 0 0 1-4.309.626a10 10 0 0 1-4.699-1.584C.992 16.771.431 8.81 5.439 4.453a10 10 0 0 1 2.998-1.8a10.1 10.1 0 0 1 4.309-.626M11 12v5c.013.233.071.441.22.625c.197.246.473.357.78.375c.295.017.66.035.94-.102a1.01 1.01 0 0 0 .365-1.491c-.109-.147-.158-.166-.305-.272V11c-.033-.568-.432-.967-1-1h-1a1.04 1.04 0 0 0-.625.22c-.562.45-.462 1.362.185 1.678c.184.09.24.079.44.102m1-5c-1.432.163-1.225 2.001.002 2c1.049-.001 1.382-1.438.44-1.898c-.111-.055-.317-.116-.442-.102\"/>",
+        close: "<path fill=\"currentColor\" d=\"m12 9.879l5.303-5.303c.606-.548 1.522-.6 2.122 0s.548 1.515 0 2.121l-5.304 5.304l5.304 5.303c.548.606.6 1.521 0 2.121s-1.516.548-2.122 0L12 14.122l-5.303 5.303c-.607.549-1.522.6-2.122 0s-.548-1.515 0-2.121l5.304-5.303l-5.304-5.304c-.548-.606-.6-1.521 0-2.121s1.515-.548 2.122 0Z\"/>",
+        upload: "<path fill=\"currentColor\" d=\"M13 8h5c1.146.046 1.954.853 2 2v10c-.034.856-.535 1.621-1.368 1.898A2 2 0 0 1 18 22H6c-.43-.017-.83-.129-1.181-.386c-.526-.385-.793-.973-.819-1.614V10c.046-1.147.854-1.954 2-2h5v6c.031.544.431 1 1 1s.969-.456 1-1Zm0-2.586V8h-2V5.414l-.793.793c-.152.133-.256.208-.453.26c-.837.22-1.554-.708-1.124-1.461l.163-.213l2.5-2.5C11.498 2.114 11.722 2 12 2s.502.114.707.293l2.5 2.5l.163.213c.43.753-.287 1.681-1.124 1.461c-.197-.052-.301-.127-.453-.26Z\"/>",
+        reset: "<path fill=\"currentColor\" d=\"M5.322 15.416c.409.724.856 1.388 1.457 1.971c2.467 2.395 6.294 2.791 9.204.969a7.5 7.5 0 0 0 1.814-1.593l.369-.489c.296-.426.483-.882.972-1.121c1.049-.512 2.292.371 2.148 1.531c-.057.454-.352.855-.598 1.217a10.5 10.5 0 0 1-3.269 3.093c-5.369 3.235-12.376 1.059-14.976-4.642a10.5 10.5 0 0 1-.918-3.586c-.016-.225-.051-.694-.004-.975c.119-.711.73-1.251 1.443-1.312c.373-.032.711.074 1.026.267l2.678 1.805c.232.17.426.36.556.621c.422.848-.055 1.962-.96 2.242c-.319.099-.621.065-.942.002m13.355-6.831c-.408-.724-.856-1.388-1.456-1.971c-2.467-2.395-6.294-2.791-9.204-.968a7.5 7.5 0 0 0-1.814 1.593l-.37.489c-.295.427-.483.882-.971 1.12c-1.049.512-2.292-.372-2.147-1.532c.056-.453.352-.854.598-1.216a10.5 10.5 0 0 1 3.269-3.093C11.951-.228 18.957 1.948 21.556 7.65c.515 1.129.828 2.348.918 3.586c.017.225.052.694.005.975a1.606 1.606 0 0 1-1.444 1.312c-.373.031-.71-.075-1.025-.268l-2.678-1.804c-.232-.17-.427-.36-.556-.621c-.422-.848.055-1.962.96-2.242c.319-.099.62-.064.941-.003\"/>",
+        check: "<path fill=\"currentColor\" d=\"M9.171 15.365L19.424 5.112c.703-.635 1.769-.588 2.314.235c.403.609.281 1.363-.192 1.886L10.232 18.547c-.17.154-.283.243-.496.33c-.574.233-1.178.074-1.625-.33L2.454 12.89c-.474-.524-.595-1.277-.192-1.886c.544-.823 1.611-.87 2.313-.235Z\"/>",
+        trash: "<path fill=\"currentColor\" d=\"m19.003 7l-.939 13.142c-.045.408-.174.783-.433 1.106c-.387.485-.951.729-1.562.752H7.931c-.816-.031-1.552-.486-1.859-1.262a2 2 0 0 1-.136-.596L4.997 7H4a1.04 1.04 0 0 1-.625-.22c-.637-.51-.401-1.568.396-1.754L4 5h16c.923.053 1.385 1.171.625 1.78A1.04 1.04 0 0 1 20 7Zm-4.774-4.974c.895.209 1.035 1.47.211 1.872A1 1 0 0 1 14 4h-4c-.46-.026-.865-.305-.974-.771C8.876 2.584 9.37 2.036 10 2h4Z\"/>",
+    };
+    /* 后补：右侧胶囊栏用的三个图标（同样来自 MingCute，line/fill 成对） */
+    LINE.sun = "<path fill=\"currentColor\" d=\"M11.034 19.741c.196-.73 1.139-.983 1.673-.448c.197.196.275.436.293.707v1c-.018.271-.096.511-.293.707c-.25.25-.624.351-.966.259c-.453-.122-.711-.515-.741-.966v-1Zm5.757-1.584c-.378-.654.11-1.5.866-1.5c.278 0 .503.114.707.293l.707.707c.179.204.293.43.293.707c0 .354-.193.689-.5.866c-.407.235-.868.139-1.207-.159l-.707-.707ZM6.602 16.691c.255.068.475.237.607.466c.235.406.139.867-.159 1.207l-.707.707c-.339.298-.8.394-1.207.159a1 1 0 0 1-.466-.607c-.096-.36.021-.695.259-.966l.707-.707c.271-.238.607-.356.966-.259m4.786 1.279a6.02 6.02 0 0 1-5.119-4.186C4.997 9.691 8.354 5.598 12.612 6.03a6.02 6.02 0 0 1 5.119 4.186c1.272 4.093-2.085 8.186-6.343 7.754m.202-9.948a4 4 0 0 0-2.133.892c-3.04 2.508-.966 7.461 2.953 7.064a4 4 0 0 0 2.133-.892c3.04-2.508.966-7.461-2.953-7.064m-8.849 4.944c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741H3Zm17 0c-.73-.196-.983-1.139-.448-1.673c.196-.197.436-.275.707-.293h1c.271.018.511.096.707.293c.25.25.351.624.259.966c-.122.453-.515.711-.966.741h-1ZM4.77 6.136c-.378-.654.11-1.5.866-1.5c.278 0 .503.114.707.293l.707.707c.179.204.293.429.293.707c0 .354-.193.689-.5.866c-.406.235-.867.139-1.207-.159l-.707-.707ZM18.623 4.67c.254.068.475.237.607.466c.235.406.139.867-.159 1.207l-.707.707c-.34.298-.8.394-1.207.159a1 1 0 0 1-.466-.607c-.096-.36.021-.695.259-.966l.707-.707c.271-.238.606-.355.966-.259m-7.589-1.929c.196-.73 1.139-.983 1.673-.448c.197.196.275.436.293.707v1c-.018.271-.096.511-.293.707c-.25.25-.624.351-.966.259c-.453-.122-.711-.515-.741-.966V3Z\"/>";
+    FILL.sun = "<path fill=\"currentColor\" d=\"M12.229 19.026c.466.109.745.514.771.974v1c-.036.63-.584 1.124-1.229.974c-.466-.109-.745-.514-.771-.974v-1c.036-.63.584-1.124 1.229-.974M6.596 16.69c.26.068.483.241.617.473c.231.406.132.864-.163 1.201l-.707.707c-.338.295-.795.395-1.201.163a1 1 0 0 1-.474-.616c-.094-.358.024-.69.261-.961l.707-.707c.27-.236.602-.354.96-.26m11.315 0c.197.052.301.127.453.26l.707.707c.237.271.355.603.261.961a1 1 0 0 1-.714.714c-.358.094-.69-.024-.961-.261l-.707-.707l-.163-.213c-.429-.753.288-1.681 1.124-1.461M12.578 6.027a6 6 0 0 1 3.469 1.543a6 6 0 0 1 1.713 2.746c1.184 4.058-2.135 8.057-6.338 7.657a6 6 0 0 1-3.469-1.543a6 6 0 0 1-1.713-2.746c-1.184-4.058 2.135-8.057 6.338-7.657m-8.349 4.999c.797.186 1.033 1.244.396 1.754A1.04 1.04 0 0 1 4 13H3c-.307-.018-.583-.129-.78-.375a1 1 0 0 1-.194-.854c.109-.466.514-.745.974-.771h1Zm17 0c.797.186 1.033 1.244.396 1.754A1.04 1.04 0 0 1 21 13h-1c-.307-.018-.583-.129-.78-.375a1 1 0 0 1-.194-.854c.109-.466.514-.745.974-.771h1ZM5.889 4.668c.198.052.302.128.454.261l.707.707c.236.27.354.602.26.96a.99.99 0 0 1-.714.714c-.358.094-.69-.024-.96-.26l-.707-.707l-.163-.213c-.43-.753.287-1.681 1.123-1.462m12.729 0c.259.069.483.241.616.474c.232.405.132.863-.163 1.201l-.707.707c-.337.295-.795.394-1.201.163a1 1 0 0 1-.473-.617c-.094-.358.024-.69.26-.96l.707-.707c.271-.237.603-.355.961-.261m-6.389-2.642c.466.109.745.514.771.974v1c-.036.63-.584 1.124-1.229.974c-.466-.109-.745-.514-.771-.974V3c.036-.63.584-1.124 1.229-.974\"/>";
+    LINE.moon = "<path fill=\"currentColor\" d=\"M10.625 20.896a9 9 0 0 1-3.67-1.443a9.06 9.06 0 0 1-3.259-3.982a9 9 0 0 1-.42-1.26c-.164-.651-.327-1.384.419-1.736c.195-.092.419-.118.63-.074c.274.057.521.206.787.294l.607.167c.428.094.842.137 1.281.138a6.03 6.03 0 0 0 4.777-2.369a6.03 6.03 0 0 0 1.188-4.282a6 6 0 0 0-.269-1.237c-.188-.568-.537-1.046-.105-1.603a1 1 0 0 1 .331-.276c.198-.103.411-.127.63-.097c1.457.2 3.024.979 4.153 1.905c5.506 4.515 3.804 13.395-2.988 15.542a9.1 9.1 0 0 1-4.092.313m-5.001-6.015a7.1 7.1 0 0 0 1.849 2.457a7 7 0 0 0 3.887 1.633c4.849.439 8.686-4.14 7.387-8.84a7 7 0 0 0-1.409-2.658a7.1 7.1 0 0 0-2.457-1.849c.089.683.148 1.343.092 2.032c-.294 3.636-3.074 6.653-6.675 7.239c-.901.147-1.774.104-2.674-.014\"/>";
+    FILL.moon = "<path fill=\"currentColor\" d=\"M13.574 3.137c1.471.211 3.002.972 4.142 1.911c5.493 4.52 3.788 13.389-2.999 15.534a9 9 0 0 1-10.064-3.383a9 9 0 0 1-1.374-2.968c-.032-.126-.164-.623-.157-.869c.018-.614.618-1.086 1.219-.953c.271.06.517.204.78.291l.604.164c.425.092.839.134 1.275.136a6.03 6.03 0 0 0 4.777-2.37a6.03 6.03 0 0 0 .923-5.509c-.173-.527-.495-1.003-.152-1.534q.105-.163.263-.277c.225-.162.491-.212.763-.173\"/>";
+    LINE.up = "<path fill=\"currentColor\" d=\"m11 6.757l-3.95 3.95c-.481.423-1.233.381-1.573-.207c-.235-.407-.139-.867.159-1.207l5.657-5.657c.149-.131.254-.207.448-.259c.36-.096.695.021.966.259l5.657 5.657c.298.34.394.8.159 1.207c-.34.588-1.092.63-1.573.207L13 6.757V20c-.036.543-.428 1-1 1s-.964-.457-1-1Z\"/>";
+    FILL.up = "<path fill=\"currentColor\" d=\"m10.5 7.965l-3.096 3.096c-.62.553-1.509.612-2.121 0a1.505 1.505 0 0 1-.21-1.859l.21-.263l5.656-5.656c.345-.308.76-.483 1.229-.43c.351.039.634.198.893.43l5.657 5.656l.209.263c.18.286.258.63.221.966a1.5 1.5 0 0 1-.43.893c-.613.612-1.502.553-2.122 0L13.5 7.965V20c-.046.83-.634 1.5-1.5 1.5s-1.453-.67-1.5-1.5Z\"/>";
+    function icon(name, size = 20, solid = false) {
+        const body = (solid ? FILL : LINE)[name] || (solid ? FILL : LINE).about;
+        const svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('width', String(size));
+        svg.setAttribute('height', String(size));
+        svg.setAttribute('fill', 'currentColor');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.innerHTML = body;
+        return svg;
+    }
+    PC.icon = icon;
+})(PC || (PC = {}));
+/** 基础控件：Switch / Select / Input / Slider / Button / Tooltip / Dialog。 */
+var PC;
+(function (PC) {
+    function Switch(o) {
+        const input = PC.h('input', { attrs: { type: 'checkbox', disabled: !!o.disabled } });
+        input.checked = !!o.checked;
+        input.addEventListener('change', () => o.onChange(input.checked));
+        return PC.h('label', { class: 'pc-switch' }, input, PC.h('span', { class: 'pc-track' }, PC.h('span', { class: 'pc-thumb' })));
+    }
+    PC.Switch = Switch;
+    function Select(o) {
+        let value = o.value;
+        let open = false;
+        const labelEl = PC.h('span', { class: 'pc-select-label', text: pickLabel() });
+        const menu = PC.h('div', { class: 'pc-select-menu' });
+        const root = PC.h('div', { class: 'pc-select' }, PC.h('button', { class: 'pc-select-btn', attrs: { type: 'button' } }, labelEl, PC.h('i', { class: 'pc-select-arrow' })));
+        function pickLabel() {
+            const hit = o.options.filter((x) => x.value === value)[0];
+            return hit ? hit.label : '';
+        }
+        function close() {
+            open = false;
+            root.classList.remove('pc-open');
+            if (menu.parentNode)
+                menu.parentNode.removeChild(menu);
+            document.removeEventListener('mousedown', onDocDown, true);
+            window.removeEventListener('scroll', close, true);
+            window.removeEventListener('resize', close, true);
+        }
+        function onDocDown(e) {
+            const t = e.target;
+            /* 菜单挂在 shadow root 上（不在 root 里），漏掉这条会在按下的瞬间关掉、选项点不中 */
+            if (root.contains(t) || menu.contains(t))
+                return;
+            close();
+        }
+        /** 菜单定位：fixed + 挂到 shadow root，避免被 .pc-body 裁剪或被下面的行盖住 */
+        function place() {
+            const btn = root.querySelector('.pc-select-btn');
+            const r = btn.getBoundingClientRect();
+            menu.style.position = 'fixed';
+            menu.style.left = Math.round(r.left) + 'px';
+            menu.style.width = Math.round(r.width) + 'px';
+            menu.style.zIndex = '2147483400';
+            const vh = window.innerHeight;
+            const want = menu.offsetHeight;
+            const below = r.bottom + 6;
+            menu.style.top = (below + want > vh - 12 ? Math.max(12, r.top - want - 6) : below) + 'px';
+        }
+        function renderMenu() {
+            PC.clear(menu);
+            for (const opt of o.options) {
+                menu.appendChild(PC.h('div', {
+                    class: 'pc-select-item' + (opt.value === value ? ' pc-on' : ''),
+                    text: opt.label,
+                    on: {
+                        click: (e) => {
+                            e.stopPropagation();
+                            value = opt.value;
+                            labelEl.textContent = pickLabel();
+                            close();
+                            o.onChange(opt.value);
+                        },
+                    },
+                }));
+            }
+        }
+        root.querySelector('.pc-select-btn').addEventListener('click', function () {
+            if (open)
+                return close();
+            open = true;
+            root.classList.add('pc-open');
+            renderMenu();
+            const host = root.getRootNode().host ? root.getRootNode() : document.body;
+            host.appendChild(menu);
+            menu.style.visibility = 'hidden';
+            place();
+            menu.style.visibility = '';
+            setTimeout(function () {
+                document.addEventListener('mousedown', onDocDown, true);
+                window.addEventListener('scroll', close, true);
+                window.addEventListener('resize', close, true);
+            }, 0);
+        });
+        return root;
+    }
+    PC.Select = Select;
+    function Input(o) {
+        const el = PC.h('input', { class: 'pc-input', attrs: { type: 'text', placeholder: o.placeholder || '' } });
+        el.value = o.value || '';
+        if (o.onInput)
+            el.addEventListener('input', () => o.onInput(el.value));
+        return el;
+    }
+    PC.Input = Input;
+    function Slider(o) {
+        const val = PC.h('span', { class: 'pc-slider-value', text: fmt(o.value) });
+        const range = PC.h('input', {
+            attrs: { type: 'range', min: o.min, max: o.max, step: o.step || 1 },
+        });
+        range.value = String(o.value);
+        function fmt(v) {
+            return v + (o.suffix || '');
+        }
+        range.addEventListener('input', function () {
+            const n = Number(range.value);
+            val.textContent = fmt(n);
+            o.onInput(n);
+        });
+        return PC.h('div', { class: 'pc-slider' }, range, val);
+    }
+    PC.Slider = Slider;
+    function Button(o) {
+        const cls = [
+            'pc-btn',
+            o.variant === 'primary' ? 'pc-primary' : '',
+            o.variant === 'ghost' ? 'pc-ghost' : '',
+            o.block ? 'pc-block' : '',
+        ]
+            .filter(Boolean)
+            .join(' ');
+        return PC.h('button', {
+            class: cls,
+            attrs: { type: 'button', disabled: !!o.disabled },
+            text: o.label,
+            on: { click: () => o.onClick() },
+        });
+    }
+    PC.Button = Button;
+    /* ---------- 提示 ---------- */
+    function Tooltip(content, child) {
+        return PC.h('span', { class: 'pc-tip', attrs: { 'data-tip': content } }, child);
+    }
+    PC.Tooltip = Tooltip;
+    function Dialog(o) {
+        const close = () => {
+            if (mask.parentNode)
+                mask.parentNode.removeChild(mask);
+        };
+        const mask = PC.h('div', { class: 'pc-dialog-mask' }, PC.h('div', { class: 'pc-dialog' }, PC.h('div', { class: 'pc-dialog-head', text: o.title }), PC.h('div', { class: 'pc-dialog-body' }, typeof o.body === 'string' ? document.createTextNode(o.body) : o.body), PC.h('div', { class: 'pc-dialog-foot' }, Button({
+            label: o.cancelText || '取消',
+            variant: 'ghost',
+            onClick: () => {
+                if (o.onCancel)
+                    o.onCancel();
+                close();
+            },
+        }), Button({
+            label: o.okText || '确定',
+            variant: 'primary',
+            onClick: () => {
+                if (o.onOk)
+                    o.onOk();
+                close();
+            },
+        }))));
+        mask.addEventListener('click', (e) => {
+            if (e.target === mask) {
+                if (o.onCancel)
+                    o.onCancel();
+                close();
+            }
+        });
+        return mask;
+    }
+    PC.Dialog = Dialog;
+})(PC || (PC = {}));
+/** 分组与行。视觉参考：组标题 + 一张卡片 + 行间细分割线 + 右侧 2/7 控件栏。 */
+var PC;
+(function (PC) {
+    function SettingsGroup(title, desc, rows) {
+        return PC.h('section', { class: 'pc-group' }, title ? PC.h('h3', { class: 'pc-group-title', text: title }) : null, desc ? PC.h('p', { class: 'pc-group-desc', text: desc }) : null, PC.h('div', { class: 'pc-card' }, ...rows));
+    }
+    PC.SettingsGroup = SettingsGroup;
+    function SettingsRow(o) {
+        const controls = o.control ? (Array.isArray(o.control) ? o.control : [o.control]) : [];
+        return PC.h('div', { class: 'pc-row' }, PC.h('div', { class: 'pc-row-l' }, PC.h('div', { class: 'pc-row-title', text: o.title }), o.desc ? PC.h('div', { class: 'pc-desc' + (o.danger ? ' pc-danger' : ''), text: o.desc }) : null, o.bottom ? PC.h('div', { class: 'pc-row-bottom' }, o.bottom) : null), PC.h('div', { class: 'pc-row-r' }, ...controls));
+    }
+    PC.SettingsRow = SettingsRow;
+    /** 整宽内容行（例如壁纸缩略图网格） */
+    function FullRow(child) {
+        return PC.h('div', { class: 'pc-row' }, PC.h('div', { class: 'pc-row-l', style: { width: '100%' } }, child));
+    }
+    PC.FullRow = FullRow;
+})(PC || (PC = {}));
+/** 悬浮胶囊导航：常态 40px 只露图标，hover 展开 186px 并出文字。
+ *  选中项同时换实心图标（Bewly 的 line/fill 两套）。
+ *  左右两侧共用同一套实现：左侧放分区导航，右侧放快捷动作（明暗 / 回顶 / 关闭）。 */
+var PC;
+(function (PC) {
+    function Rail(tabs, activeId, onSelect, side = 'left') {
+        const items = {};
+        const el = PC.h('nav', {
+            class: 'pc-rail' + (side === 'right' ? ' pc-rail-right' : ''),
+            attrs: { 'aria-label': side === 'right' ? '快捷动作' : '设置分区' },
+        });
+        for (const tab of tabs) {
+            const line = PC.icon(tab.icon, 20);
+            line.classList.add('pc-ico-line');
+            const solid = PC.icon(tab.icon, 20, true);
+            solid.classList.add('pc-ico-solid');
+            const btn = PC.h('button', {
+                class: 'pc-rail-item' + (tab.id === activeId ? ' pc-on' : ''),
+                attrs: { type: 'button', title: tab.label },
+                on: { click: () => onSelect(tab.id) },
+            }, line, solid, PC.h('span', { class: 'pc-rail-text', text: tab.label }));
+            items[tab.id] = btn;
+            el.appendChild(btn);
+        }
+        return {
+            el: el,
+            setActive: function (id) {
+                for (const key of Object.keys(items))
+                    items[key].classList.toggle('pc-on', key === id);
+            },
+        };
+    }
+    PC.Rail = Rail;
+})(PC || (PC = {}));
+/** 面板外壳：遮罩 + 居中玻璃窗口 + 悬浮导航 + 可滚动内容。 */
+var PC;
+(function (PC) {
+    function Shell(o) {
+        let current = o.initial || (o.tabs[0] && o.tabs[0].id) || '';
+        const body = PC.h('div', { class: 'pc-body' });
+        const mask = PC.h('div', { class: 'pc-mask' });
+        const rail = PC.Rail(o.tabs, current, function (id) {
+            go(id);
+        });
+        const win = PC.h('div', { class: 'pc-win', attrs: { role: 'dialog', 'aria-modal': 'true' } }, PC.h('div', { class: 'pc-head' }, PC.h('span', { text: o.title }), PC.h('button', {
+            class: 'pc-close',
+            attrs: { type: 'button', title: '关闭', 'aria-label': '关闭' },
+            on: { click: () => close() },
+        }, PC.icon('close', 18))), body);
+        // 导航放在窗口外面（窗口有 overflow:hidden，放里面会被裁掉）；aura 是窗口背后的柔光
+        const aura = PC.h('div', { class: 'pc-aura' });
+        let actionRail = null;
+        if (o.actions && o.actions.length) {
+            actionRail = PC.Rail(o.actions, '', function (id) {
+                if (o.onAction)
+                    o.onAction(id);
+            }, 'right');
+        }
+        const kids = [aura, rail.el, win];
+        if (actionRail)
+            kids.push(actionRail.el);
+        const wrap = PC.h('div', { class: 'pc-wrap' + (actionRail ? ' pc-has-right' : '') }, ...kids);
+        mask.appendChild(wrap);
+        function render() {
+            PC.clear(body);
+            const page = o.pages[current];
+            if (page)
+                body.appendChild(page());
+            rail.setActive(current);
+        }
+        function go(id) {
+            if (!o.pages[id])
+                return;
+            current = id;
+            render();
+            body.scrollTop = 0;
+        }
+        function open() {
+            mask.classList.add('pc-open');
+            render();
+        }
+        function close() {
+            mask.classList.remove('pc-open');
+            if (o.onClose)
+                o.onClose();
+        }
+        render();
+        return {
+            el: mask,
+            open: open,
+            close: close,
+            isOpen: function () {
+                return mask.classList.contains('pc-open');
+            },
+            go: go,
+            body: body,
+        };
+    }
+    PC.Shell = Shell;
+})(PC || (PC = {}));
+/** 存储读写：面板与 content.js 共用同一批键，面板只做「读写 + 订阅」，
+ *  具体生效由 content.js / editor.js 自己的 storage.onChanged 监听完成。 */
+var PC;
+(function (PC) {
+    PC.hasChrome = () => typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
+    PC.Store = {
+        get(keys, done) {
+            if (!PC.hasChrome())
+                return done({});
+            try {
+                chrome.storage.local.get(keys, (res) => done(res || {}));
+            }
+            catch (e) {
+                done({});
+            }
+        },
+        set(obj) {
+            if (!PC.hasChrome())
+                return;
+            try {
+                chrome.storage.local.set(obj);
+            }
+            catch (e) {
+                /* 存不下就算了 */
+            }
+        },
+        on(keys, cb) {
+            if (!PC.hasChrome() || !chrome.storage.onChanged)
+                return;
+            chrome.storage.onChanged.addListener((changes, area) => {
+                if (area !== 'local')
+                    return;
+                const hit = {};
+                for (const k of keys)
+                    if (changes[k])
+                        hit[k] = changes[k].newValue;
+                if (Object.keys(hit).length)
+                    cb(hit);
+            });
+        },
+    };
+    /** 宿主桥：content.js 提供的「写存储 + 立刻重新应用」。
+     *  背景、指针、隐藏大猫这些必须调 applyXxx() 才会即时生效，光写存储要等刷新。
+     *  桥不在（预览页、或 content.js 没起来）就退回纯写存储。 */
+    PC.Host = {
+        available() {
+            return !!window.__pickcatHost;
+        },
+        apply(patch, done) {
+            const h = window.__pickcatHost;
+            if (h && typeof h.apply === 'function') {
+                try {
+                    h.apply(patch, done);
+                    return;
+                }
+                catch (e) {
+                    /* 落到下面的纯存储写入 */
+                }
+            }
+            PC.Store.set(patch);
+            if (done)
+                done();
+        },
+        /** 打开整页工坊（由 background 开新标签页）。 */
+        openWorkshop() {
+            const h = window.__pickcatHost;
+            if (h && typeof h.openWorkshop === 'function') {
+                try {
+                    h.openWorkshop();
+                }
+                catch (e) {
+                    /* 忽略 */
+                }
+            }
+        },
+        /** 打开旧版设置面板并切到指定 tab（回退通道）。 */
+        openOldPanel(tabId) {
+            const h = window.__pickcatHost;
+            if (h && typeof h.openOldPanel === 'function') {
+                try {
+                    h.openOldPanel(tabId);
+                }
+                catch (e) {
+                    /* 忽略 */
+                }
+            }
+        },
+        /** PickScribe 开放接口的连接状态（只读快照）。 */
+        linkStatus() {
+            const h = window.__pickcatHost;
+            if (h && typeof h.linkStatus === 'function') {
+                try {
+                    return h.linkStatus();
+                }
+                catch (e) {
+                    return null;
+                }
+            }
+            return null;
+        },
+        /** 写 AI 配置并立刻应用（content.js 的 aiApplyCfg 会落盘 + 重挂角色）。 */
+        setAiCfg(patch) {
+            const h = window.__pickcatHost;
+            if (h && typeof h.setAiCfg === 'function') {
+                try {
+                    h.setAiCfg(patch);
+                    return;
+                }
+                catch (e) {
+                    /* 落到纯存储写入 */
+                }
+            }
+            PC.Store.set({ pickcat_ai_cfg: patch });
+        },
+        /** 工坊：已经装上的条目（含启用状态与是否有设置页）。 */
+        wsList() {
+            const h = window.__pickcatHost;
+            if (h && typeof h.wsList === 'function') {
+                try {
+                    const list = h.wsList();
+                    return Array.isArray(list) ? list : [];
+                }
+                catch (e) {
+                    return [];
+                }
+            }
+            return [];
+        },
+        wsToggle(id) {
+            this.call('wsToggle', id);
+        },
+        wsUninstall(id) {
+            this.call('wsUninstall', id);
+        },
+        wsOpenItemSettings(id) {
+            this.call('wsOpenItemSettings', id);
+        },
+        wsSafeMode(on) {
+            this.call('wsSafeMode', on);
+        },
+        wsSafeModeOn() {
+            const h = window.__pickcatHost;
+            return !!(h && typeof h.wsSafeModeOn === 'function' && h.wsSafeModeOn());
+        },
+        wsSync() {
+            this.call('wsSync');
+        },
+        wsResetAll(done) {
+            const h = window.__pickcatHost;
+            if (h && typeof h.wsResetAll === 'function') {
+                try {
+                    h.wsResetAll(done);
+                    return;
+                }
+                catch (e) {
+                    /* 忽略 */
+                }
+            }
+            if (done)
+                done();
+        },
+        wsCheckUpdate(done) {
+            const h = window.__pickcatHost;
+            if (h && typeof h.wsCheckUpdate === 'function') {
+                try {
+                    const p = h.wsCheckUpdate();
+                    if (p && typeof p.then === 'function')
+                        p.then(done, () => done(null));
+                    else
+                        done(null);
+                    return;
+                }
+                catch (e) {
+                    /* 忽略 */
+                }
+            }
+            done(null);
+        },
+        linkAction(name) {
+            this.call('linkAction', name);
+        },
+        /** 切换站点明暗（带扩散动画，走 content script 那边的实现）。 */
+        toggleSiteTheme() {
+            this.call('toggleSiteTheme');
+        },
+        /** 统一调桥上的无返回值方法。 */
+        call(name, arg) {
+            const h = window.__pickcatHost;
+            if (!h || typeof h[name] !== 'function')
+                return;
+            try {
+                h[name](arg);
+            }
+            catch (e) {
+                /* 忽略 */
+            }
+        },
+    };
+})(PC || (PC = {}));
+/** 外观设置页：主题色、玻璃、阴影、圆角、字号、密度。 */
+var PC;
+(function (PC) {
+    function AppearancePage(ctx) {
+        const wrap = PC.h('div');
+        /* 主题色 */
+        const swatches = PC.h('div', { class: 'pc-swatches' });
+        const paintSwatches = () => {
+            PC.clear(swatches);
+            for (const color of PC.ACCENT_PRESETS) {
+                const on = color.toLowerCase() === ctx.cfg.accent.toLowerCase();
+                const dot = PC.h('button', {
+                    class: 'pc-swatch' + (on ? ' pc-on' : ''),
+                    attrs: { type: 'button', title: color, 'aria-label': color },
+                    style: { background: color },
+                    on: { click: () => { ctx.set({ accent: color }); paintSwatches(); } },
+                });
+                swatches.appendChild(dot);
+            }
+            const pickerWrap = PC.h('label', { class: 'pc-swatch pc-swatch-pick', attrs: { title: '自定义颜色' } }, PC.icon('appearance', 14), PC.h('input', {
+                attrs: { type: 'color', value: ctx.cfg.accent },
+                on: {
+                    input: (e) => {
+                        ctx.set({ accent: e.target.value });
+                        paintSwatches();
+                    },
+                },
+            }));
+            swatches.appendChild(pickerWrap);
+        };
+        paintSwatches();
+        /* 玻璃 */
+        const blurRow = PC.SettingsRow({
+            title: '玻璃模糊',
+            desc: '窗口与卡片的背景模糊强度，0 等于关掉毛玻璃。',
+            control: PC.Slider({ min: 0, max: 30, value: ctx.cfg.blur, suffix: 'px', onInput: (v) => ctx.set({ blur: v }) }),
+        });
+        const satRow = PC.SettingsRow({
+            title: '玻璃饱和度',
+            desc: '越高颜色越浓，太高会看起来发脏。',
+            control: PC.Slider({ min: 100, max: 200, value: ctx.cfg.sat, suffix: '%', onInput: (v) => ctx.set({ sat: v }) }),
+        });
+        /* 阴影 */
+        const shadowRow = PC.SettingsRow({
+            title: '阴影强度',
+            desc: '影响卡片、下拉与窗口的层次感。',
+            control: PC.Select({
+                value: ctx.cfg.shadow,
+                options: [
+                    { value: 'none', label: '无' },
+                    { value: 'soft', label: '弱' },
+                    { value: 'normal', label: '标准' },
+                    { value: 'strong', label: '强' },
+                ],
+                onChange: (v) => ctx.set({ shadow: v }),
+            }),
+        });
+        /* 圆角 */
+        const radiusRow = PC.SettingsRow({
+            title: '圆角',
+            desc: '卡片、控件与弹窗统一使用这个值。',
+            control: PC.Select({
+                value: String(ctx.cfg.radius),
+                options: [
+                    { value: '8', label: '8 px' },
+                    { value: '12', label: '12 px' },
+                    { value: '16', label: '16 px' },
+                ],
+                onChange: (v) => ctx.set({ radius: Number(v) }),
+            }),
+        });
+        /* 字号 */
+        const fontRow = PC.SettingsRow({
+            title: '字号',
+            desc: '面板整体基准字号，13 – 16 px。',
+            control: PC.Slider({ min: 13, max: 16, step: 0.2, value: ctx.cfg.font, suffix: 'px', onInput: (v) => ctx.set({ font: v }) }),
+        });
+        /* 密度 */
+        const densityRow = PC.SettingsRow({
+            title: '行间距',
+            desc: '紧凑适合一屏看更多，宽松更好点。',
+            control: PC.Select({
+                value: ctx.cfg.density,
+                options: [
+                    { value: 'compact', label: '紧凑' },
+                    { value: 'normal', label: '标准' },
+                    { value: 'comfy', label: '宽松' },
+                ],
+                onChange: (v) => ctx.set({ density: v }),
+            }),
+        });
+        PC.append(wrap, [
+            PC.SettingsGroup('颜色', '主题色会用在主按钮、选中态与开关上；默认是品牌红。', [
+                PC.SettingsRow({ title: '主题色', desc: '和站点主色保持一致，选了自定义色也能随时换回。', control: PC.h('span') }),
+                PC.FullRow(swatches),
+            ]),
+            PC.SettingsGroup('玻璃与层次', '模糊、饱和度与阴影共同决定「玻璃感」；机器卡就往下调。', [
+                blurRow,
+                satRow,
+                shadowRow,
+            ]),
+            PC.SettingsGroup('排版', '这些值会影响整个面板，不用重启。', [radiusRow, fontRow, densityRow]),
+        ]);
+        return wrap;
+    }
+    PC.AppearancePage = AppearancePage;
+})(PC || (PC = {}));
+/** 输入增强页：可视化编辑器 + 自动加后缀（6 个控件 + 后缀词表）。 */
+var PC;
+(function (PC) {
+    const K_EDITOR = 'pickcat_editor_enabled';
+    const K_ON = 'pickcat_enabled';
+    const K_LIST = 'pickcat_suffixes_v2';
+    const K_MODE = 'pickcat_suffix_mode';
+    const K_RANDOM = 'pickcat_random';
+    const K_TOAST = 'pickcat_toast_enabled';
+    const KEYS = [K_EDITOR, K_ON, K_LIST, K_MODE, K_RANDOM, K_TOAST];
+    function TypingPage(_ctx) {
+        const wrap = PC.h('div');
+        let list = [];
+        /* ---------- 可视化编辑器 ---------- */
+        const editorSwitch = PC.Switch({
+            checked: true,
+            onChange: (v) => PC.Store.set({ [K_EDITOR]: v }),
+        });
+        /* ---------- 自动加后缀 ---------- */
+        const onSwitch = PC.Switch({ checked: false, onChange: (v) => PC.Store.set({ [K_ON]: v }) });
+        const modeSelect = PC.Select({
+            value: 'line',
+            options: [
+                { value: 'line', label: '按行加（换行时）' },
+                { value: 'sentence', label: '按句加（标点前）' },
+            ],
+            onChange: (v) => PC.Store.set({ [K_MODE]: v }),
+        });
+        const randomSwitch = PC.Switch({ checked: false, onChange: (v) => PC.Store.set({ [K_RANDOM]: v }) });
+        const toastSwitch = PC.Switch({ checked: true, onChange: (v) => PC.Store.set({ [K_TOAST]: v }) });
+        /* ---------- 词表 ---------- */
+        const listBox = PC.h('div', { class: 'pc-suffix-list' });
+        const addInput = PC.Input({ placeholder: '输入新词，例如：喵' });
+        const addBtn = PC.Button({
+            label: '添加',
+            variant: 'primary',
+            onClick: () => {
+                const text = (addInput.value || '').trim().slice(0, 12);
+                if (!text)
+                    return;
+                if (list.length >= 12)
+                    return;
+                if (list.some((s) => s.text === text)) {
+                    addInput.value = '';
+                    return;
+                }
+                list.push({ text, enabled: true });
+                addInput.value = '';
+                saveList();
+                paintList();
+            },
+        });
+        addInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter')
+                addBtn.click();
+        });
+        function saveList() {
+            PC.Store.set({ [K_LIST]: list });
+        }
+        function paintList() {
+            PC.clear(listBox);
+            if (!list.length) {
+                listBox.appendChild(PC.h('div', { class: 'pc-suffix-empty', text: '还没有词，加一个试试。' }));
+                return;
+            }
+            list.forEach((item, index) => {
+                const row = PC.h('div', { class: 'pc-suffix-row' }, PC.h('span', { class: 'pc-suffix-text', text: item.text }), PC.h('span', { class: 'pc-suffix-ops' }, PC.Switch({
+                    checked: item.enabled,
+                    onChange: (v) => {
+                        item.enabled = v;
+                        saveList();
+                    },
+                }), PC.Button({
+                    label: '删除',
+                    variant: 'ghost',
+                    onClick: () => {
+                        list.splice(index, 1);
+                        saveList();
+                        paintList();
+                    },
+                })));
+                listBox.appendChild(row);
+            });
+        }
+        /* ---------- 装配 ---------- */
+        PC.append(wrap, [
+            PC.SettingsGroup('可视化编辑器', '帖子编辑页把 Markdown 输入框换成富文本编辑器。', [
+                PC.SettingsRow({
+                    title: '启用富文本编辑器',
+                    desc: '由 PickScribe 提供支持，原作者 Grant（@GrantPome）。',
+                    control: editorSwitch,
+                }),
+            ]),
+            PC.SettingsGroup('自动加后缀', '在输入框里按行或按句补一个词，默认关闭。', [
+                PC.SettingsRow({
+                    title: '启用自动加后缀',
+                    desc: '打开后才会在你打字时补词。',
+                    control: onSwitch,
+                }),
+                PC.SettingsRow({
+                    title: '加后缀模式',
+                    desc: '按行加会在换行时补，按句加会在中文标点前补。',
+                    control: modeSelect,
+                }),
+                PC.SettingsRow({
+                    title: '随机挑一个',
+                    desc: '词表里有多个词时，每次随机取一个；关掉则按顺序轮换。',
+                    control: randomSwitch,
+                }),
+                PC.SettingsRow({
+                    title: '右下角提示',
+                    desc: '补词时在右下角浮一条提示，关掉就安静补。',
+                    control: toastSwitch,
+                }),
+            ]),
+            PC.SettingsGroup('词表', '最多 12 个，每个都可以单独停用。', [
+                PC.FullRow(listBox),
+                PC.FullRow(PC.h('div', { class: 'pc-suffix-add' }, addInput, addBtn)),
+            ]),
+        ]);
+        /* ---------- 读初始值 ---------- */
+        PC.Store.get(KEYS, (res) => {
+            ;
+            editorSwitch.querySelector('input').checked = res[K_EDITOR] !== false;
+            onSwitch.querySelector('input').checked = res[K_ON] === true;
+            randomSwitch.querySelector('input').checked = res[K_RANDOM] === true;
+            toastSwitch.querySelector('input').checked = res[K_TOAST] !== false;
+            const mode = res[K_MODE] === 'sentence' ? 'sentence' : 'line';
+            const label = modeSelect.querySelector('.pc-select-label');
+            if (label)
+                label.textContent = mode === 'sentence' ? '按句加（标点前）' : '按行加（换行时）';
+            list = Array.isArray(res[K_LIST]) && res[K_LIST].length ? res[K_LIST].slice(0, 12) : [{ text: '喵', enabled: true }];
+            list = list.map((s) => ({ text: String(s && s.text ? s.text : '').slice(0, 12), enabled: s ? s.enabled !== false : true }));
+            paintList();
+        });
+        /* ---------- 外部改动同步（旧面板改、或另一个标签页改） ---------- */
+        PC.Store.on(KEYS, (ch) => {
+            const inside = wrap.contains(document.activeElement);
+            if (ch[K_EDITOR] !== undefined)
+                editorSwitch.querySelector('input').checked = ch[K_EDITOR] !== false;
+            if (ch[K_ON] !== undefined)
+                onSwitch.querySelector('input').checked = !!ch[K_ON];
+            if (ch[K_RANDOM] !== undefined)
+                randomSwitch.querySelector('input').checked = !!ch[K_RANDOM];
+            if (ch[K_TOAST] !== undefined)
+                toastSwitch.querySelector('input').checked = ch[K_TOAST] !== false;
+            if (ch[K_LIST] !== undefined && !inside) {
+                list = Array.isArray(ch[K_LIST]) ? ch[K_LIST].slice(0, 12) : [];
+                paintList();
+            }
+        });
+        return wrap;
+    }
+    PC.TypingPage = TypingPage;
+})(PC || (PC = {}));
+/** 整站页：Logo、背景与指针、页面元素、整站配色、页眉页脚、创作入口（P2-b + P2-c）。 */
+var PC;
+(function (PC) {
+    const K = {
+        logoLight: 'pickcatLogoLight',
+        logoDark: 'pickcatLogoDark',
+        logoSplit: 'pickcatLogoSplit',
+        bgUrl: 'pickcatBgUrl',
+        bgBase64: 'pickcatBgBase64',
+        mask: 'pickcatMaskEnabled',
+        cursor: 'pickcatCursor',
+        hideCat: 'pickcatHideCat',
+        categoryList: 'pickcatCategoryList',
+        creationGrid: 'pickcatCreationGrid',
+        shortcuts: 'pickcatKitten4',
+        siteTheme: 'pickcatSiteTheme',
+        editors: 'pickcatEditors',
+    };
+    const KEY_LIST = [
+        K.logoLight, K.logoDark, K.logoSplit, K.bgUrl, K.bgBase64, K.mask, K.cursor,
+        K.hideCat, K.categoryList, K.creationGrid, K.shortcuts, K.siteTheme, K.editors,
+    ];
+    const blankTheme = () => ({ colors: {}, header: {}, footer: {}, aside: {}, main: {}, card: {}, css: '' });
+    function SiteThemePage(_ctx) {
+        const wrap = PC.h('div');
+        let theme = blankTheme();
+        let saveTimer = 0;
+        function queueSave() {
+            if (saveTimer)
+                clearTimeout(saveTimer);
+            saveTimer = window.setTimeout(() => PC.Host.apply({ [K.siteTheme]: theme }), 260);
+        }
+        /* ---------- 站点 Logo ---------- */
+        const logoLightInput = PC.Input({ placeholder: '亮色下的 logo：图床直链或图片 ID' });
+        const logoDarkInput = PC.Input({ placeholder: '暗色下的 logo（可留空，与亮色共用）' });
+        const logoSplit = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.logoSplit]: v }) });
+        const logoLightBtn = PC.Button({
+            label: '保存亮色',
+            variant: 'primary',
+            onClick: () => PC.Host.apply({ [K.logoLight]: (logoLightInput.value || '').trim() }),
+        });
+        const logoDarkBtn = PC.Button({
+            label: '保存暗色',
+            variant: 'primary',
+            onClick: () => PC.Host.apply({ [K.logoDark]: (logoDarkInput.value || '').trim() }),
+        });
+        const logoClear = PC.Button({
+            label: '恢复默认',
+            variant: 'ghost',
+            onClick: () => {
+                logoLightInput.value = '';
+                logoDarkInput.value = '';
+                PC.Host.apply({ [K.logoLight]: '', [K.logoDark]: '', [K.logoSplit]: false });
+            },
+        });
+        /* ---------- 背景与指针 ---------- */
+        const bgInput = PC.Input({ placeholder: '背景图：图床直链 / 纯 ID / ![图片ID]' });
+        const fileInput = PC.h('input', { class: 'pc-file', attrs: { type: 'file', accept: 'image/*' } });
+        const bgSave = PC.Button({
+            label: '保存',
+            variant: 'primary',
+            onClick: () => PC.Host.apply({ [K.bgUrl]: (bgInput.value || '').trim(), [K.bgBase64]: '' }),
+        });
+        const bgClear = PC.Button({
+            label: '清空',
+            variant: 'ghost',
+            onClick: () => {
+                bgInput.value = '';
+                PC.Host.apply({ [K.bgUrl]: '', [K.bgBase64]: '' });
+            },
+        });
+        const maskSwitch = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.mask]: v }) });
+        const cursorSelect = PC.Select({
+            value: 'default',
+            options: [
+                { value: 'default', label: '默认指针' },
+                { value: 'style1', label: '款式 1' },
+                { value: 'style2', label: '款式 2' },
+                { value: 'style3', label: '款式 3' },
+                { value: 'style6', label: '万圣款' },
+            ],
+            onChange: (v) => PC.Host.apply({ [K.cursor]: v }),
+        });
+        /* 本地图片：压到 1600px 宽、0.85 质量，存 base64 */
+        fileInput.addEventListener('change', () => {
+            const file = fileInput.files && fileInput.files[0];
+            if (!file)
+                return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                    const max = 1600;
+                    const scale = Math.min(1, max / (img.width || max));
+                    const w = Math.max(1, Math.round(img.width * scale));
+                    const h = Math.max(1, Math.round(img.height * scale));
+                    const cv = document.createElement('canvas');
+                    cv.width = w;
+                    cv.height = h;
+                    const g = cv.getContext('2d');
+                    if (!g)
+                        return;
+                    g.drawImage(img, 0, 0, w, h);
+                    const data = cv.toDataURL('image/jpeg', 0.85);
+                    bgInput.value = '';
+                    PC.Host.apply({ [K.bgBase64]: data, [K.bgUrl]: '' });
+                };
+                img.src = String(reader.result || '');
+            };
+            reader.readAsDataURL(file);
+        });
+        /* ---------- 页面元素 ---------- */
+        const hideCat = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.hideCat]: v }) });
+        const categoryList = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.categoryList]: v }) });
+        const creationGrid = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.creationGrid]: v }) });
+        const shortcuts = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.shortcuts]: v }) });
+        /* ---------- 整站配色 ---------- */
+        function colorRow(label, desc, get, set) {
+            const text = PC.Input({ value: get(), placeholder: '留空 = 跟随站点' });
+            const picker = PC.h('input', { class: 'pc-color', attrs: { type: 'color', title: '点这里挑颜色' } });
+            const sync = (v) => {
+                text.value = v;
+                picker.classList.toggle('pc-empty', !v);
+                if (/^#[0-9a-fA-F]{6}$/.test(v))
+                    picker.value = v.toLowerCase();
+            };
+            sync(get());
+            picker.addEventListener('input', () => {
+                set(picker.value);
+                sync(picker.value);
+                queueSave();
+            });
+            text.addEventListener('input', () => {
+                const v = text.value.trim();
+                set(v);
+                picker.classList.toggle('pc-empty', !v);
+                if (/^#[0-9a-fA-F]{6}$/.test(v))
+                    picker.value = v.toLowerCase();
+                queueSave();
+            });
+            return PC.SettingsRow({
+                title: label,
+                desc: desc,
+                control: PC.h('div', { class: 'pc-color-box' }, text, picker),
+            });
+        }
+        const radiusValue = PC.h('span', { class: 'pc-slider-value', text: '跟随站点' });
+        const radiusRange = PC.h('input', {
+            class: 'pc-range',
+            attrs: { type: 'range', min: 0, max: 32, step: 1, value: 8 },
+        });
+        const radiusFollow = PC.Button({
+            label: '跟随站点',
+            variant: 'ghost',
+            onClick: () => {
+                if (theme.colors)
+                    theme.colors.radius = '';
+                radiusValue.textContent = '跟随站点';
+                queueSave();
+            },
+        });
+        radiusRange.addEventListener('input', () => {
+            const v = Number(radiusRange.value);
+            if (theme.colors)
+                theme.colors.radius = v + 'px';
+            radiusValue.textContent = v + 'px';
+            queueSave();
+        });
+        /* ---------- 页眉 / 页脚 / 侧栏 ---------- */
+        function textRow(label, desc, placeholder, get, set) {
+            const input = PC.Input({ value: get(), placeholder: placeholder });
+            input.addEventListener('input', () => {
+                set(input.value.trim());
+                queueSave();
+            });
+            return PC.SettingsRow({ title: label, desc: desc, control: input });
+        }
+        const headerHide = PC.Switch({
+            checked: false,
+            onChange: (v) => {
+                theme.header = Object.assign({}, theme.header, { hide: v });
+                queueSave();
+            },
+        });
+        const footerHide = PC.Switch({
+            checked: false,
+            onChange: (v) => {
+                theme.footer = Object.assign({}, theme.footer, { hide: v });
+                queueSave();
+            },
+        });
+        const asideHide = PC.Switch({
+            checked: false,
+            onChange: (v) => {
+                theme.aside = Object.assign({}, theme.aside, { hide: v });
+                queueSave();
+            },
+        });
+        const shadowSelect = PC.Select({
+            value: '',
+            options: [
+                { value: '', label: '跟随站点' },
+                { value: 'none', label: '去掉阴影' },
+                { value: 'soft', label: '轻' },
+                { value: 'mid', label: '中' },
+                { value: 'strong', label: '重' },
+            ],
+            onChange: (v) => {
+                theme.card = Object.assign({}, theme.card, { shadow: v });
+                queueSave();
+            },
+        });
+        const cssArea = PC.h('textarea', {
+            class: 'pc-textarea',
+            attrs: { rows: 6, placeholder: '例如：\narticle { border-left: 3px solid var(--ui-primary) !important; }' },
+        });
+        cssArea.addEventListener('input', () => {
+            theme.css = cssArea.value;
+            queueSave();
+        });
+        const cssClear = PC.Button({
+            label: '清空自定义 CSS',
+            variant: 'ghost',
+            onClick: () => {
+                cssArea.value = '';
+                theme.css = '';
+                queueSave();
+            },
+        });
+        /* ---------- 创作入口列表 ---------- */
+        const editorListBox = PC.h('div', { class: 'pc-editors' });
+        let editors = null;
+        function editorLabel(key) {
+            if (!editors)
+                return key;
+            const prefs = (editors.prefs && editors.prefs[key]) || {};
+            if (prefs.title)
+                return prefs.title;
+            const meta = (editors.meta && editors.meta[key]) || {};
+            if (meta.title)
+                return meta.title;
+            if (key.indexOf('site:') === 0)
+                return key.slice(5);
+            if (key.indexOf('sc:') === 0)
+                return key.slice(3);
+            return '自定义入口';
+        }
+        function saveEditors() {
+            PC.Host.apply({ [K.editors]: editors });
+        }
+        function moveKey(from, to) {
+            if (!editors || from === to)
+                return;
+            const arr = editors.order;
+            const a = arr.indexOf(from);
+            const b = arr.indexOf(to);
+            if (a < 0 || b < 0)
+                return;
+            arr.splice(a, 1);
+            arr.splice(b, 0, from);
+            saveEditors();
+            paintEditors();
+        }
+        function editPanel(key) {
+            const prefs = (editors.prefs && editors.prefs[key]) || {};
+            const titleIn = PC.Input({ value: prefs.title || '', placeholder: '显示的名字（留空用原样）' });
+            const descIn = PC.Input({ value: typeof prefs.desc === 'string' ? prefs.desc : '', placeholder: '简介（留空用原样）' });
+            const iconIn = PC.Input({ value: prefs.icon || '', placeholder: '图标：emoji，或图床直链 / 图片 ID' });
+            const save = () => {
+                editors.prefs = editors.prefs || {};
+                const one = Object.assign({}, editors.prefs[key]);
+                const t = titleIn.value.trim();
+                if (t)
+                    one.title = t;
+                else
+                    delete one.title;
+                const d = descIn.value.trim();
+                if (d)
+                    one.desc = d;
+                else
+                    one.desc = '';
+                const ic = iconIn.value.trim();
+                if (ic)
+                    one.icon = ic;
+                else
+                    delete one.icon;
+                editors.prefs[key] = one;
+                saveEditors();
+                paintEditors();
+            };
+            return PC.h('div', { class: 'pc-editor-edit' }, PC.h('div', { class: 'pc-field' }, titleIn, descIn), PC.h('div', { class: 'pc-field' }, iconIn, PC.Button({ label: '保存', variant: 'primary', onClick: save }), PC.Button({
+                label: '恢复默认',
+                variant: 'ghost',
+                onClick: () => {
+                    if (editors.prefs)
+                        delete editors.prefs[key];
+                    saveEditors();
+                    paintEditors();
+                },
+            })));
+        }
+        function paintEditors() {
+            PC.clear(editorListBox);
+            const order = editors && Array.isArray(editors.order) ? editors.order : [];
+            if (!order.length) {
+                editorListBox.appendChild(PC.h('div', {
+                    class: 'pc-suffix-empty',
+                    text: '还没有记录。先打开一次首页的创作栏，站点自带的入口会登记进来。',
+                }));
+                return;
+            }
+            let dragging = '';
+            order.forEach((key) => {
+                const prefs = (editors.prefs && editors.prefs[key]) || {};
+                const hidden = prefs.hidden === true;
+                let openEdit = false;
+                const editBox = PC.h('div', {});
+                const editBtn = PC.Button({
+                    label: '改名 / 图标',
+                    variant: 'ghost',
+                    onClick: () => {
+                        openEdit = !openEdit;
+                        PC.clear(editBox);
+                        if (openEdit)
+                            editBox.appendChild(editPanel(key));
+                    },
+                });
+                const row = PC.h('div', {
+                    class: 'pc-editor-row',
+                    attrs: { draggable: 'true' },
+                    on: {
+                        dragstart: (e) => {
+                            dragging = key;
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', key);
+                            row.classList.add('pc-dragging');
+                        },
+                        dragend: () => {
+                            dragging = '';
+                            row.classList.remove('pc-dragging');
+                        },
+                        dragover: (e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            row.classList.add('pc-dropping');
+                        },
+                        dragleave: () => row.classList.remove('pc-dropping'),
+                        drop: (e) => {
+                            e.preventDefault();
+                            row.classList.remove('pc-dropping');
+                            const from = dragging || e.dataTransfer.getData('text/plain');
+                            moveKey(from, key);
+                        },
+                    },
+                }, PC.h('span', { class: 'pc-editor-drag', text: '⠿', attrs: { title: '拖动排序' } }), PC.h('span', { class: 'pc-editor-name', text: editorLabel(key) }), PC.h('span', { class: 'pc-editor-ops' }, editBtn, PC.Switch({
+                    checked: !hidden,
+                    onChange: (v) => {
+                        editors.prefs = editors.prefs || {};
+                        editors.prefs[key] = Object.assign({}, editors.prefs[key], { hidden: !v });
+                        saveEditors();
+                    },
+                }), key.indexOf('custom:') === 0
+                    ? PC.Button({
+                        label: '删除',
+                        variant: 'ghost',
+                        onClick: () => {
+                            const arr = editors.order;
+                            const at = arr.indexOf(key);
+                            if (at >= 0)
+                                arr.splice(at, 1);
+                            if (editors.prefs)
+                                delete editors.prefs[key];
+                            saveEditors();
+                            paintEditors();
+                        },
+                    })
+                    : PC.h('span')));
+                editorListBox.appendChild(row);
+                editorListBox.appendChild(editBox);
+            });
+        }
+        /* ---------- 新增自定义入口 ---------- */
+        const addBox = PC.h('div', {});
+        let addOpen = false;
+        function paintAdd() {
+            PC.clear(addBox);
+            if (!addOpen) {
+                addBox.appendChild(PC.Button({
+                    label: '新增自定义入口',
+                    variant: 'ghost',
+                    onClick: () => {
+                        addOpen = true;
+                        paintAdd();
+                    },
+                }));
+                return;
+            }
+            const nameIn = PC.Input({ placeholder: '名字，例如 Kitten 旧版' });
+            const urlIn = PC.Input({ placeholder: '链接，https:// 开头' });
+            const iconIn = PC.Input({ placeholder: '图标（可选）：emoji 或图床直链' });
+            const descIn = PC.Input({ placeholder: '一句话介绍（可选）' });
+            const err = PC.h('div', { class: 'pc-hint' });
+            addBox.appendChild(PC.h('div', { class: 'pc-editor-edit', style: 'padding-left:0' }, PC.h('div', { class: 'pc-field' }, nameIn, urlIn), PC.h('div', { class: 'pc-field' }, iconIn, descIn), PC.h('div', { class: 'pc-field' }, err, PC.Button({
+                label: '添加',
+                variant: 'primary',
+                onClick: () => {
+                    const title = nameIn.value.trim();
+                    const url = urlIn.value.trim();
+                    if (!title) {
+                        err.textContent = '名字不能为空。';
+                        return;
+                    }
+                    if (!/^https?:\/\//i.test(url)) {
+                        err.textContent = '链接要以 http:// 或 https:// 开头。';
+                        return;
+                    }
+                    PC.Store.get(['pickcatCustomLinks'], (res) => {
+                        const raw = res.pickcatCustomLinks;
+                        const list = Array.isArray(raw) ? raw.slice() : [];
+                        const id = 'c' + Date.now().toString(36);
+                        list.push({
+                            id: id,
+                            title: title.slice(0, 24),
+                            url: url.slice(0, 300),
+                            icon: iconIn.value.trim(),
+                            desc: descIn.value.trim().slice(0, 60),
+                        });
+                        PC.Host.apply({ pickcatCustomLinks: list });
+                        PC.Store.get(['pickcatEditors'], (r2) => {
+                            const eds = r2.pickcatEditors;
+                            if (eds && Array.isArray(eds.order)) {
+                                editors = eds;
+                                if (eds.order.indexOf('custom:' + id) < 0)
+                                    eds.order.push('custom:' + id);
+                                paintEditors();
+                            }
+                        });
+                        addOpen = false;
+                        paintAdd();
+                        err.textContent = '已添加，刷新页面后出现在创作栏里。';
+                    });
+                },
+            }), PC.Button({
+                label: '取消',
+                variant: 'ghost',
+                onClick: () => {
+                    addOpen = false;
+                    paintAdd();
+                },
+            }))));
+        }
+        PC.append(wrap, [
+            PC.SettingsGroup('站点 Logo', '换掉左上角那个 PICKCAT 标志。两个都不填就是站点原样。', [
+                PC.SettingsRow({
+                    title: '亮暗分开设置',
+                    desc: '打开后白天用亮色那张、夜间用暗色那张；关掉则一律用亮色那张。',
+                    control: logoSplit,
+                }),
+                PC.FullRow(PC.h('div', { class: 'pc-field' }, logoLightInput, logoLightBtn)),
+                PC.FullRow(PC.h('div', { class: 'pc-field' }, logoDarkInput, logoDarkBtn)),
+                PC.SettingsRow({ title: '恢复默认', desc: '清掉两张图，回到站点原版 logo。', control: logoClear }),
+            ]),
+            PC.SettingsGroup('背景与指针', '背景图会铺满整站，遮罩让文字更清楚。', [
+                PC.FullRow(PC.h('div', { class: 'pc-field' }, bgInput, bgSave, bgClear)),
+                PC.FullRow(PC.h('div', { class: 'pc-field' }, PC.h('span', { class: 'pc-hint', text: '也可以选一张本地图，会自动压到 1600px 宽再存：' }), fileInput)),
+                PC.SettingsRow({ title: '开启背景遮罩', desc: '在背景上加一层暗色玻璃，正文更好读。', control: maskSwitch }),
+                PC.SettingsRow({ title: '鼠标指针', desc: '选了立刻换，关掉面板也还在。', control: cursorSelect }),
+            ]),
+            PC.SettingsGroup('页面元素', '这些一改就即时生效，关掉等于没装。', [
+                PC.SettingsRow({
+                    title: '隐藏站点装饰图',
+                    desc: '干掉站点自带的装饰插画（发帖页顶部那条、首页角标等）。',
+                    control: hideCat,
+                }),
+                PC.SettingsRow({ title: '倒反天罡：分区改列表', desc: '把方块分区改成横条列表。', control: categoryList }),
+                PC.SettingsRow({ title: '倒反天罡：创作改网格', desc: '把长条编辑器改成两列方块。', control: creationGrid }),
+                PC.SettingsRow({
+                    title: '创作快捷入口',
+                    desc: '在创作栏追加编辑器入口（K3 / K4 / BoxPlay / VOXA / 自定义），官方 MOSS 卡的简介也跟着它走。',
+                    control: shortcuts,
+                }),
+            ]),
+            PC.SettingsGroup('整站配色', '留空就是跟随站点，只有填了才会覆盖。', [
+                colorRow('主色', '按钮、链接与选中态都跟着它。', () => (theme.colors && theme.colors.primary) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { primary: v }); }),
+                colorRow('页面背景', '站点最底层的颜色。', () => (theme.colors && theme.colors.bg) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { bg: v }); }),
+                colorRow('页眉 / 页脚背景', '顶栏与底栏共用。', () => (theme.colors && theme.colors.shell) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { shell: v }); }),
+                colorRow('卡片背景', '帖子卡片、侧栏卡片的底色。', () => (theme.colors && theme.colors.card) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { card: v }); }),
+                colorRow('正文颜色', '正文文字的颜色。', () => (theme.colors && theme.colors.text) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { text: v }); }),
+                colorRow('次要文字', '时间、计数这类浅一点的字。', () => (theme.colors && theme.colors.muted) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { muted: v }); }),
+                colorRow('边框', '分割线与描边。', () => (theme.colors && theme.colors.border) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { border: v }); }),
+                PC.FullRow(PC.h('div', { class: 'pc-field' }, PC.h('span', { class: 'pc-hint', text: '全局圆角' }), radiusRange, radiusValue, radiusFollow)),
+            ]),
+            PC.SettingsGroup('页眉 / 页脚 / 侧栏', '隐藏或自己改尺寸与底色。', [
+                PC.SettingsRow({ title: '隐藏页眉', desc: '藏掉顶部导航。', control: headerHide }),
+                textRow('页眉高度', '例如 64px，留空跟随站点。', '例如 64px', () => (theme.header && theme.header.height) || '', (v) => { theme.header = Object.assign({}, theme.header, { height: v }); }),
+                textRow('页眉背景', '留空跟随站点。', '留空跟随站点', () => (theme.header && theme.header.bg) || '', (v) => { theme.header = Object.assign({}, theme.header, { bg: v }); }),
+                textRow('页眉文字色', '留空跟随站点。', '留空跟随站点', () => (theme.header && theme.header.text) || '', (v) => { theme.header = Object.assign({}, theme.header, { text: v }); }),
+                PC.SettingsRow({ title: '隐藏页脚', desc: '藏掉底部版权与友链。', control: footerHide }),
+                textRow('页脚背景', '留空跟随站点。', '留空跟随站点', () => (theme.footer && theme.footer.bg) || '', (v) => { theme.footer = Object.assign({}, theme.footer, { bg: v }); }),
+                textRow('页脚文字色', '留空跟随站点。', '留空跟随站点', () => (theme.footer && theme.footer.text) || '', (v) => { theme.footer = Object.assign({}, theme.footer, { text: v }); }),
+                textRow('页脚内边距', '例如 16px 24px。', '例如 16px 24px', () => (theme.footer && theme.footer.padding) || '', (v) => { theme.footer = Object.assign({}, theme.footer, { padding: v }); }),
+                PC.SettingsRow({ title: '隐藏侧栏', desc: '藏掉右侧分区导航。', control: asideHide }),
+                textRow('侧栏宽度', '例如 288px。', '例如 288px', () => (theme.aside && theme.aside.width) || '', (v) => { theme.aside = Object.assign({}, theme.aside, { width: v }); }),
+                textRow('主内容最大宽度', '例如 1280px。', '例如 1280px', () => (theme.main && theme.main.width) || '', (v) => { theme.main = Object.assign({}, theme.main, { width: v }); }),
+                PC.SettingsRow({ title: '卡片阴影', desc: '影响卡片、下拉与窗口的层次感。', control: shadowSelect }),
+            ]),
+            PC.SettingsGroup('创作入口列表', '拖动行首的把手排序；开关控制显不显示；「改名 / 图标」能换标题、简介和图标。', [
+                PC.FullRow(editorListBox),
+                PC.FullRow(addBox),
+            ]),
+            PC.SettingsGroup('高级：自定义 CSS', '外链图片 url(http…) 与 @import 会被自动去掉。', [
+                PC.FullRow(cssArea),
+                PC.SettingsRow({ title: '清空', desc: '只清自定义 CSS，其他设置不动。', control: cssClear }),
+            ]),
+        ]);
+        /* ---------- 初始值 ---------- */
+        PC.Store.get(KEY_LIST, (res) => {
+            logoLightInput.value = res[K.logoLight] || '';
+            logoDarkInput.value = res[K.logoDark] || '';
+            logoSplit.querySelector('input').checked = res[K.logoSplit] === true;
+            bgInput.value = res[K.bgUrl] || '';
+            maskSwitch.querySelector('input').checked = res[K.mask] === true;
+            hideCat.querySelector('input').checked = res[K.hideCat] === true;
+            categoryList.querySelector('input').checked = res[K.categoryList] === true;
+            creationGrid.querySelector('input').checked = res[K.creationGrid] === true;
+            shortcuts.querySelector('input').checked = res[K.shortcuts] === true;
+            paintCursor(res[K.cursor] || 'default');
+            theme = normalizeTheme(res[K.siteTheme]);
+            headerHide.querySelector('input').checked = !!(theme.header && theme.header.hide);
+            footerHide.querySelector('input').checked = !!(theme.footer && theme.footer.hide);
+            asideHide.querySelector('input').checked = !!(theme.aside && theme.aside.hide);
+            cssArea.value = theme.css || '';
+            const rad = (theme.colors && theme.colors.radius) || '';
+            if (rad) {
+                const n = parseInt(rad, 10);
+                if (!isNaN(n)) {
+                    radiusRange.value = String(n);
+                    radiusValue.textContent = n + 'px';
+                }
+            }
+            paintShadow((theme.card && theme.card.shadow) || '');
+            editors = normalizeEditors(res[K.editors]);
+            paintEditors();
+            if (!PC.Host.available()) {
+                wrap.insertBefore(PC.h('div', { class: 'pc-notice', text: '主程序没就绪：这里的改动会存下来，但要刷新页面才生效。' }), wrap.firstChild);
+            }
+        });
+        function normalizeTheme(raw) {
+            const t = blankTheme();
+            if (!raw || typeof raw !== 'object')
+                return t;
+            t.colors = Object.assign({}, raw.colors || {});
+            t.header = Object.assign({}, raw.header || {});
+            t.footer = Object.assign({}, raw.footer || {});
+            t.aside = Object.assign({}, raw.aside || {});
+            t.main = Object.assign({}, raw.main || {});
+            t.card = Object.assign({}, raw.card || {});
+            t.css = typeof raw.css === 'string' ? raw.css : '';
+            return t;
+        }
+        function normalizeEditors(raw) {
+            const e = { order: [], prefs: {}, meta: {} };
+            if (!raw || typeof raw !== 'object')
+                return e;
+            if (Array.isArray(raw.order))
+                e.order = raw.order.filter((k) => typeof k === 'string');
+            if (raw.prefs && typeof raw.prefs === 'object')
+                e.prefs = raw.prefs;
+            if (raw.meta && typeof raw.meta === 'object')
+                e.meta = raw.meta;
+            return e;
+        }
+        function paintCursor(value) {
+            const label = cursorSelect.querySelector('.pc-select-label');
+            if (!label)
+                return;
+            const map = {
+                default: '默认指针',
+                style1: '款式 1',
+                style2: '款式 2',
+                style3: '款式 3',
+                style6: '万圣款',
+            };
+            label.textContent = map[value] || '默认指针';
+        }
+        function paintShadow(value) {
+            const label = shadowSelect.querySelector('.pc-select-label');
+            if (!label)
+                return;
+            const map = { '': '跟随站点', none: '去掉阴影', soft: '轻', mid: '中', strong: '重' };
+            label.textContent = map[value] || '跟随站点';
+        }
+        /* ---------- 外部改动同步（旧面板也在写同一批键） ---------- */
+        PC.Store.on(KEY_LIST, (ch) => {
+            const inside = wrap.contains(document.activeElement);
+            if (ch[K.logoSplit] !== undefined)
+                logoSplit.querySelector('input').checked = !!ch[K.logoSplit];
+            if (ch[K.mask] !== undefined)
+                maskSwitch.querySelector('input').checked = !!ch[K.mask];
+            if (ch[K.hideCat] !== undefined)
+                hideCat.querySelector('input').checked = !!ch[K.hideCat];
+            if (ch[K.categoryList] !== undefined)
+                categoryList.querySelector('input').checked = !!ch[K.categoryList];
+            if (ch[K.creationGrid] !== undefined)
+                creationGrid.querySelector('input').checked = !!ch[K.creationGrid];
+            if (ch[K.shortcuts] !== undefined)
+                shortcuts.querySelector('input').checked = !!ch[K.shortcuts];
+            if (ch[K.cursor] !== undefined)
+                paintCursor(ch[K.cursor]);
+            if (ch[K.editors] !== undefined && !inside) {
+                editors = normalizeEditors(ch[K.editors]);
+                paintEditors();
+            }
+            if (!inside) {
+                if (ch[K.logoLight] !== undefined)
+                    logoLightInput.value = ch[K.logoLight] || '';
+                if (ch[K.logoDark] !== undefined)
+                    logoDarkInput.value = ch[K.logoDark] || '';
+                if (ch[K.bgUrl] !== undefined)
+                    bgInput.value = ch[K.bgUrl] || '';
+            }
+        });
+        paintAdd();
+        return wrap;
+    }
+    PC.SiteThemePage = SiteThemePage;
+})(PC || (PC = {}));
+/** 关于页：顶部品牌区 + 链接 + 数据操作 + 面板切换 + 致谢。 */
+var PC;
+(function (PC) {
+    function assetUrl(p) {
+        try {
+            const c = window.chrome;
+            if (c && c.runtime && typeof c.runtime.getURL === 'function')
+                return c.runtime.getURL(p);
+        }
+        catch (e) {
+            /* 预览页没有 chrome */
+        }
+        return p;
+    }
+    function AboutPage(ctx) {
+        const wrap = PC.h('div');
+        const ver = ctx.version + (ctx.channel ? ' ' + ctx.channel : '');
+        const v2Hint = PC.h('div', { class: 'pc-hint' });
+        const updNote = PC.h('div', { class: 'pc-hint' });
+        const resetNote = PC.h('div', { class: 'pc-hint' });
+        let resetArmed = false;
+        const linkCard = (iconName, label, href) => PC.h('a', { class: 'pc-link-card', attrs: { href: href, target: '_blank', rel: 'noopener' } }, PC.icon(iconName, 18), PC.h('span', { text: label }));
+        const v2Switch = PC.Switch({
+            checked: true,
+            onChange: (on) => {
+                PC.Store.set({ pickcat_ui_v2: on });
+                paintV2(on);
+            },
+        });
+        function paintV2(on) {
+            v2Hint.textContent = on ? '齿轮点开就是这个新面板。' : '齿轮点开会回到旧版设置；想回来把开关打开即可。';
+        }
+        PC.Store.get(['pickcat_ui_v2'], (res) => {
+            const raw = res.pickcat_ui_v2;
+            const on = raw !== false;
+            const input = v2Switch.querySelector('input');
+            if (input)
+                input.checked = on;
+            paintV2(on);
+        });
+        const resetBtn = PC.Button({
+            label: '重置所有设置',
+            variant: 'ghost',
+            onClick: () => {
+                if (!resetArmed) {
+                    resetArmed = true;
+                    resetBtn.textContent = '确定清空？';
+                    resetNote.textContent = '再点一次就清空全部配置（不含站点账号数据）。';
+                    setTimeout(() => {
+                        if (!resetArmed)
+                            return;
+                        resetArmed = false;
+                        resetBtn.textContent = '重置所有设置';
+                        resetNote.textContent = '';
+                    }, 4000);
+                    return;
+                }
+                resetArmed = false;
+                resetBtn.textContent = '重置所有设置';
+                resetNote.textContent = '正在重置…';
+                PC.Host.wsResetAll(() => {
+                    resetNote.textContent = '已重置，刷新页面后生效。';
+                });
+            },
+        });
+        const devSwitch = PC.Switch({
+            checked: false,
+            onChange: (on) => PC.Store.set({ pickcat_dev_mode: on }),
+        });
+        PC.Store.get(['pickcat_dev_mode'], (res) => {
+            const raw = res.pickcat_dev_mode;
+            const input = devSwitch.querySelector('input');
+            if (input)
+                input.checked = !!raw;
+        });
+        const hero = PC.h('div', { class: 'pc-about-hero' }, PC.h('div', { class: 'pc-about-logo' }, PC.h('img', { class: 'lg-light', attrs: { src: assetUrl('icons/black_logo_about.png'), alt: 'PICKCAT Plus' } }), PC.h('img', { class: 'lg-dark', attrs: { src: assetUrl('icons/white_logo_about.png'), alt: 'PICKCAT Plus' } })), PC.h('div', { class: 'pc-about-ver', text: 'v' + ver }), PC.h('div', {
+            class: 'pc-about-sub',
+            text: '社区开发者维护的非官方增强，不是点猫官方出品。',
+        }), PC.h('div', { class: 'pc-btn-row pc-about-actions' }, PC.Button({
+            label: '检查更新',
+            onClick: () => {
+                updNote.textContent = '正在检查…';
+                PC.Host.wsCheckUpdate((r) => {
+                    if (!r) {
+                        updNote.textContent = '主程序还没就绪，稍后再试。';
+                        return;
+                    }
+                    const latest = String(r.latest || '');
+                    const cur = String(r.current || '');
+                    updNote.textContent =
+                        latest && latest !== cur ? '有新版本 v' + latest + '（当前 v' + cur + '）' : '已是最新 v' + (cur || ver);
+                });
+            },
+        }), PC.Button({
+            label: 'GitHub 仓库',
+            variant: 'ghost',
+            onClick: () => window.open('https://github.com/lszh2012/Pickcat-Plus', '_blank', 'noopener'),
+        })), updNote);
+        PC.append(wrap, [
+            hero,
+            PC.SettingsGroup('链接', '遇到问题先看文档，再提 Issue。', [
+                PC.FullRow(PC.h('div', { class: 'pc-link-row' }, linkCard('site', 'GitHub 仓库', 'https://github.com/lszh2012/Pickcat-Plus'), linkCard('link', '开发者文档', 'https://github.com/lszh2012/Pickcat-Plus/blob/main/DEVELOPER.md'), linkCard('typing', '投稿说明', 'https://github.com/lszh2012/Pickcat-Plus/blob/main/DEVELOPER.md'))),
+            ]),
+            PC.SettingsGroup('数据与调试', '只动本扩展自己的配置。', [
+                PC.SettingsRow({
+                    title: '重置所有设置',
+                    desc: '清空本扩展的全部配置，不会动站点账号数据。',
+                    control: resetBtn,
+                    bottom: resetNote,
+                }),
+                PC.SettingsRow({
+                    title: '开发者模式',
+                    desc: '在控制台输出详细信息，排查问题时再开。',
+                    control: devSwitch,
+                }),
+            ]),
+            PC.SettingsGroup('设置面板', '新版覆盖了旧版的全部功能，旧版只剩「按 tab 布局」这一种形态。', [
+                PC.SettingsRow({
+                    title: '使用新版设置面板',
+                    desc: '关掉之后，点右边那颗齿轮 / 悬浮球会打开旧版面板。',
+                    control: v2Switch,
+                    bottom: v2Hint,
+                }),
+            ]),
+            PC.SettingsGroup('致谢', '没有这些项目和作者，这个扩展会少一大半东西。', [
+                PC.FullRow(PC.h('div', { class: 'pc-credit' }, PC.h('p', { text: 'Grant（@GrantPome）· PickScribe 可视化编辑器与开放接口' }), PC.h('p', { text: 'Helen.S（@Helencpu）· 万圣夜惊魂主题' }), PC.h('p', { text: 'BewlyBewly · 设置面板的视觉参考' }), PC.h('p', { text: 'MingCute · 面板图标' }))),
+            ]),
+        ]);
+        return wrap;
+    }
+    PC.AboutPage = AboutPage;
+})(PC || (PC = {}));
+var PC;
+(function (PC) {
+    /* ---------------- 创意工坊 ---------------- */
+    function WorkshopPage(ctx) {
+        const box = PC.h('div', {});
+        const listBox = PC.h('div', { class: 'pc-list' });
+        const listNote = PC.h('div', { class: 'pc-hint' });
+        let safeOn = false;
+        function safeSwitch() {
+            return PC.Switch({
+                checked: safeOn,
+                onChange: (v) => {
+                    safeOn = v;
+                    PC.Host.wsSafeMode(v);
+                    listNote.textContent = v ? '已暂停全部插件与主题，页面回到原生样子。' : '已恢复。';
+                    setTimeout(load, 400);
+                },
+            });
+        }
+        function itemRow(it) {
+            const label = it.emoji ? it.emoji + ' ' + it.name : it.name;
+            const meta = [
+                it.type === 'theme' ? '主题' : '插件',
+                it.version ? 'v' + it.version : '',
+                it.community ? '社区' : '内置',
+            ]
+                .filter(Boolean)
+                .join(' · ');
+            const ops = [
+                PC.Switch({
+                    checked: it.enabled !== false,
+                    onChange: () => {
+                        PC.Host.wsToggle(it.id);
+                        setTimeout(load, 400);
+                    },
+                }),
+            ];
+            if (it.hasSettings) {
+                ops.push(PC.Button({
+                    label: '设置',
+                    variant: 'ghost',
+                    onClick: () => PC.Host.wsOpenItemSettings(it.id),
+                }));
+            }
+            ops.push(PC.Button({
+                label: '卸载',
+                variant: 'ghost',
+                onClick: () => {
+                    PC.Host.wsUninstall(it.id);
+                    listNote.textContent = '已卸载 ' + it.name + '。';
+                    setTimeout(load, 500);
+                },
+            }));
+            return PC.h('div', { class: 'pc-list-row' }, PC.h('div', { class: 'pc-list-main' }, PC.h('div', { class: 'pc-list-title', text: label }), PC.h('div', { class: 'pc-list-meta', text: meta + (it.desc ? ' — ' + it.desc : '') })), PC.h('div', { class: 'pc-list-ops' }, ...ops));
+        }
+        function load() {
+            safeOn = PC.Host.wsSafeModeOn();
+            const list = PC.Host.wsList();
+            PC.clear(listBox);
+            if (!list.length) {
+                listBox.appendChild(PC.h('div', { class: 'pc-empty', text: '还没装任何东西。去工坊逛逛？' }));
+            }
+            else {
+                for (const it of list)
+                    listBox.appendChild(itemRow(it));
+            }
+            const cnt = ['全部', '主题', '插件'];
+            const total = list.length;
+            const themes = list.filter((x) => x.type === 'theme').length;
+            const plugins = total - themes;
+            listNote.textContent =
+                total === 0
+                    ? ''
+                    : cnt[0] + ' ' + total + ' 个（主题 ' + themes + ' / 插件 ' + plugins + '）';
+        }
+        const head = PC.h('div', { class: 'pc-list-head' });
+        head.appendChild(PC.h('span', { class: 'pc-list-head-label', text: '应急逃生' }));
+        head.appendChild(safeSwitch());
+        head.appendChild(PC.Button({
+            label: '刷新',
+            variant: 'ghost',
+            onClick: () => {
+                PC.Host.wsSync();
+                setTimeout(load, 900);
+            },
+        }));
+        head.appendChild(PC.Button({
+            label: '打开整页工坊',
+            variant: 'primary',
+            onClick: () => PC.Host.openWorkshop(),
+        }));
+        box.appendChild(PC.SettingsGroup('已装的', '开关是「启用 / 停用」，卸载会一并删掉它的设置。', [
+            PC.FullRow(head),
+            PC.FullRow(listBox),
+            PC.FullRow(listNote),
+        ]));
+        box.appendChild(PC.SettingsGroup('找新的', '逛、安装、更新都在整页工坊里做。', [
+            PC.SettingsRow({
+                title: '为什么安装不在面板里',
+                desc: '整页有预览图和分类，侧滑面板放不下。点「打开整页工坊」会开一个新标签页。',
+            }),
+        ]));
+        load();
+        PC.Store.on(['pickcat_ws_state'], () => load());
+        return box;
+    }
+    PC.WorkshopPage = WorkshopPage;
+    const AI_MODELS = [
+        { value: 'deepseek-chat', label: 'deepseek-chat（便宜，日常够用）' },
+        { value: 'deepseek-reasoner', label: 'deepseek-reasoner（会先想，慢）' },
+        { value: 'moonshot-v1-8k', label: 'moonshot-v1-8k' },
+        { value: 'gpt-4o-mini', label: 'gpt-4o-mini' },
+    ];
+    const PET_CHOICES = ['icons/bcm1.png', 'icons/bcm2.png', 'icons/bcm_small1.png', 'icons/bcm_small2.png'];
+    /** 扩展内资源要转成 chrome-extension:// 绝对地址，否则会被解析到站点 origin 上 404 */
+    function assetUrl(p) {
+        try {
+            const c = window.chrome;
+            if (c && c.runtime && typeof c.runtime.getURL === 'function')
+                return c.runtime.getURL(p);
+        }
+        catch (e) {
+            /* 预览页没有 chrome */
+        }
+        return p;
+    }
+    function AiPage(ctx) {
+        const box = PC.h('div', {});
+        let cfg = {};
+        let keyEditing = false;
+        const keyNote = PC.h('div', { class: 'pc-hint' });
+        const tail = PC.h('div', {});
+        function patch(p) {
+            cfg = Object.assign({}, cfg, p);
+            if (PC.Host.available())
+                PC.Host.setAiCfg(p);
+            else
+                PC.Store.set({ pickcat_ai_cfg: cfg });
+        }
+        function paintKey() {
+            PC.clear(tail);
+            const hasKey = !!(cfg.key && String(cfg.key).trim());
+            if (hasKey && !keyEditing) {
+                keyNote.textContent = 'Key 已保存（存在本地浏览器里，不上传）。';
+                tail.appendChild(PC.Button({
+                    label: '换一个 Key',
+                    variant: 'ghost',
+                    onClick: () => {
+                        keyEditing = true;
+                        paintKey();
+                    },
+                }));
+                return;
+            }
+            keyNote.textContent = hasKey ? '粘贴新的 Key 覆盖旧的。' : '没填 Key：角色能点开，但发消息会提示先配置。';
+            const input = PC.Input({ value: '', placeholder: 'sk-...' });
+            input.setAttribute('type', 'password');
+            tail.appendChild(PC.h('div', { class: 'pc-field' }, input, PC.Button({
+                label: '保存',
+                variant: 'primary',
+                onClick: () => {
+                    const v = input.value.trim();
+                    if (!v) {
+                        keyNote.textContent = '空的，没保存。';
+                        return;
+                    }
+                    keyEditing = false;
+                    patch({ key: v });
+                    paintKey();
+                    keyNote.textContent = 'Key 已保存。';
+                },
+            }), PC.Button({
+                label: '取消',
+                variant: 'ghost',
+                onClick: () => {
+                    keyEditing = false;
+                    paintKey();
+                },
+            })));
+        }
+        function paintPets() {
+            const grid = PC.h('div', { class: 'pc-pets' });
+            const cur = cfg.petImg || cfg.petPick || PET_CHOICES[0];
+            for (const src of PET_CHOICES) {
+                const on = cur === src && !cfg.petImg;
+                grid.appendChild(PC.h('button', {
+                    class: 'pc-pet' + (on ? ' pc-on' : ''),
+                    attrs: { type: 'button' },
+                    on: {
+                        click: () => {
+                            patch({ petPick: src, petImg: '' });
+                            paint();
+                        },
+                    },
+                }, PC.h('img', { attrs: { src: assetUrl(src), alt: '' } })));
+            }
+            if (cfg.petImg) {
+                grid.appendChild(PC.h('button', { class: 'pc-pet pc-on', attrs: { type: 'button' } }, PC.h('img', { attrs: { src: cfg.petImg, alt: '' } })));
+            }
+            const file = PC.h('input', { class: 'pc-file', attrs: { type: 'file', accept: 'image/*' } });
+            file.addEventListener('change', () => {
+                const f = file.files && file.files[0];
+                if (!f)
+                    return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const max = 512;
+                        const scale = Math.min(1, max / Math.max(img.width, img.height));
+                        const cv = document.createElement('canvas');
+                        cv.width = Math.round(img.width * scale);
+                        cv.height = Math.round(img.height * scale);
+                        const g = cv.getContext('2d');
+                        if (g) {
+                            g.drawImage(img, 0, 0, cv.width, cv.height);
+                            patch({ petImg: cv.toDataURL('image/png') });
+                            paint();
+                        }
+                    };
+                    img.src = String(reader.result || '');
+                };
+                reader.readAsDataURL(f);
+            });
+            return PC.h('div', {}, grid, PC.h('div', { class: 'pc-field' }, PC.Button({ label: '上传自定义图片', variant: 'ghost', onClick: () => file.click() }), PC.Button({
+                label: '用回内置形象',
+                variant: 'ghost',
+                disabled: !cfg.petImg,
+                onClick: () => {
+                    patch({ petImg: '' });
+                    paint();
+                },
+            }), file));
+        }
+        function paint() {
+            PC.clear(box);
+            const enabled = PC.Switch({ checked: !!cfg.enabled, onChange: (v) => patch({ enabled: v }) });
+            const petOn = PC.Switch({ checked: cfg.petOn !== false, onChange: (v) => patch({ petOn: v }) });
+            const editor = PC.Switch({ checked: !!cfg.editor, onChange: (v) => patch({ editor: v }) });
+            const autosum = PC.Switch({ checked: !!cfg.autosum, onChange: (v) => patch({ autosum: v }) });
+            const sumcache = PC.Switch({ checked: cfg.sumcache !== false, onChange: (v) => patch({ sumcache: v }) });
+            const seg = PC.h('div', { class: 'seg', attrs: { id: 'aiSrcSeg' } });
+            const cur = cfg.preferPeer === false ? 'self' : 'peer';
+            const srcOpts = [
+                { v: 'peer', t: '优先 PickScribe' },
+                { v: 'self', t: '只用本扩展' },
+            ];
+            for (const o of srcOpts) {
+                seg.appendChild(PC.h('button', {
+                    class: 'seg-btn' + (o.v === cur ? ' on' : ''),
+                    attrs: { type: 'button', 'data-src': o.v },
+                    text: o.t,
+                    on: {
+                        click: () => {
+                            patch({ preferPeer: o.v === 'peer' });
+                            Array.prototype.forEach.call(seg.querySelectorAll('.seg-btn'), (x) => {
+                                x.classList.toggle('on', x.getAttribute('data-src') === o.v);
+                            });
+                        },
+                    },
+                }));
+            }
+            tail.innerHTML = '';
+            paintKey();
+            const sideSel = PC.Select({
+                options: [
+                    { value: 'auto', label: '跟随拖动的位置' },
+                    { value: 'left', label: '永远左边' },
+                    { value: 'right', label: '永远右边' },
+                ],
+                value: cfg.petSide || 'auto',
+                onChange: (v) => patch({ petSide: v }),
+            });
+            const mirrorSel = PC.Select({
+                options: [
+                    { value: 'auto', label: '自动（贴左边就翻）' },
+                    { value: 'on', label: '总是翻转' },
+                    { value: 'off', label: '从不翻转' },
+                ],
+                value: cfg.petMirror || 'auto',
+                onChange: (v) => patch({ petMirror: v }),
+            });
+            PC.append(box, [
+                PC.SettingsGroup('基本', '角色和编辑器辅助都靠这里的总开关。', [
+                    PC.SettingsRow({ title: '启用 AI 助手', desc: '关掉后角色消失，聊天与总结都停用。', control: enabled }),
+                    PC.SettingsRow({ title: '显示角色', desc: '页面右下角那只猫。', control: petOn }),
+                    PC.SettingsRow({
+                        title: '编辑器选区辅助',
+                        desc: '在帖子编辑器里选中文字，弹出润色/纠错的浮条。',
+                        control: editor,
+                    }),
+                ]),
+                PC.SettingsGroup('角色外观', '选一个形象，或者自己传一张带透明背景的 PNG。', [
+                    PC.SettingsRow({ title: '形象', desc: '四个内置形象，点一下即换。', control: [] }),
+                    PC.FullRow(paintPets()),
+                    PC.SettingsRow({
+                        title: '大小',
+                        desc: '高度，60–260 像素。',
+                        control: PC.Slider({
+                            min: 60,
+                            max: 260,
+                            value: Number(cfg.petSize) || 138,
+                            suffix: 'px',
+                            onInput: (v) => patch({ petSize: v }),
+                        }),
+                    }),
+                    PC.SettingsRow({
+                        title: '不透明度',
+                        desc: '拖太低会看不清，建议 60% 以上。',
+                        control: PC.Slider({
+                            min: 20,
+                            max: 100,
+                            value: Math.round((Number(cfg.petOpacity) || 1) * 100),
+                            suffix: '%',
+                            onInput: (v) => patch({ petOpacity: v / 100 }),
+                        }),
+                    }),
+                    PC.SettingsRow({ title: '方向', desc: '贴哪一边。', control: sideSel }),
+                    PC.SettingsRow({ title: '镜像', desc: '贴左边时是否水平翻转。', control: mirrorSel }),
+                ]),
+                PC.SettingsGroup('连接', 'Key 只存在本地，请求直连你填的接口，不经过任何中转。', [
+                    PC.SettingsRow({ title: 'API Key', desc: '填了才会联网；不填就是纯离线面板。', bottom: keyNote, control: [] }),
+                    PC.FullRow(tail),
+                    PC.SettingsRow({
+                        title: '模型',
+                        desc: '从列表里选，或者直接在下面手填模型名。',
+                        control: PC.Select({
+                            options: AI_MODELS,
+                            value: AI_MODELS.filter((m) => m.value === (cfg.model || 'deepseek-chat'))[0]
+                                ? cfg.model || 'deepseek-chat'
+                                : 'deepseek-chat',
+                            onChange: (v) => patch({ model: v }),
+                        }),
+                    }),
+                    PC.SettingsRow({
+                        title: '自定义模型名',
+                        desc: '例如 qwen-plus、glm-4；填了会盖掉上面的选择。',
+                        control: PC.Input({
+                            value: cfg.modelCustom || '',
+                            placeholder: '留空就用上面的',
+                            onInput: (v) => patch({ modelCustom: v }),
+                        }),
+                    }),
+                    PC.SettingsRow({
+                        title: '接口地址',
+                        desc: 'OpenAI 兼容的 /chat/completions 完整地址。',
+                        control: PC.Input({
+                            value: cfg.base || '',
+                            placeholder: 'https://api.deepseek.com/chat/completions',
+                            onInput: (v) => patch({ base: v }),
+                        }),
+                    }),
+                ]),
+                PC.SettingsGroup('总结', '进帖子时自动读正文并总结。', [
+                    PC.SettingsRow({ title: '进帖自动总结', desc: '打开帖子时角色会跳一下并开始总结。', control: autosum }),
+                    PC.SettingsRow({
+                        title: '保存总结',
+                        desc: '开着：同一帖只总结一次；关掉：每次点开都重新总结。',
+                        control: sumcache,
+                    }),
+                    PC.SettingsRow({
+                        title: '正文从哪来',
+                        desc: '装 PickScribe 时优先用它的接口读（解析后的 Markdown 更准），读不到再回落读页面。',
+                        control: seg,
+                    }),
+                ]),
+                PC.SettingsGroup('提示词', '留空就用内置的；改动即时生效。', [
+                    PC.SettingsRow({ title: '系统提示词', desc: '决定聊天的语气和边界。', control: [] }),
+                    PC.FullRow(PC.h('textarea', {
+                        class: 'pc-textarea',
+                        attrs: { rows: '4', placeholder: '留空 = 内置' },
+                        on: { input: (e) => patch({ systemPrompt: e.target.value }) },
+                    })),
+                    PC.SettingsRow({ title: '总结提示词', desc: '可以用 {content} 占位正文。', control: [] }),
+                    PC.FullRow(PC.h('textarea', {
+                        class: 'pc-textarea',
+                        attrs: { rows: '3', placeholder: '留空 = 内置' },
+                        on: { input: (e) => patch({ sumPrompt: e.target.value }) },
+                    })),
+                    PC.FullRow(PC.h('div', { class: 'pc-btn-row' }, PC.Button({
+                        label: '恢复默认提示词',
+                        variant: 'ghost',
+                        onClick: () => {
+                            patch({ systemPrompt: '', sumPrompt: '' });
+                            paint();
+                        },
+                    }), PC.Button({
+                        label: '去旧版看完整设置',
+                        variant: 'ghost',
+                        onClick: () => PC.Host.openOldPanel('tab-ai'),
+                    }))),
+                ]),
+            ]);
+            const areas = box.querySelectorAll('.pc-textarea');
+            if (areas[0])
+                areas[0].value = cfg.systemPrompt || '';
+            if (areas[1])
+                areas[1].value = cfg.sumPrompt || '';
+        }
+        function load() {
+            PC.Store.get(['pickcat_ai_cfg'], (res) => {
+                const raw = res.pickcat_ai_cfg;
+                cfg = (raw && typeof raw === 'object' ? raw : {});
+                paint();
+            });
+        }
+        load();
+        PC.Store.on(['pickcat_ai_cfg'], (ch) => {
+            if (!ch.pickcat_ai_cfg)
+                return;
+            if (keyEditing)
+                return;
+            load();
+        });
+        return box;
+    }
+    PC.AiPage = AiPage;
+    function LinkPage(ctx) {
+        const box = PC.h('div', {});
+        const kv = PC.h('div', { class: 'pc-kv' });
+        const note = PC.h('div', { class: 'pc-hint' });
+        let st = null;
+        function row(k, v) {
+            return PC.h('div', { class: 'pc-kv-row' }, PC.h('span', { class: 'pc-kv-k' }, k), PC.h('span', { class: 'pc-kv-v' }, v));
+        }
+        function render() {
+            PC.clear(kv);
+            const ready = !!(st && st.ready);
+            kv.appendChild(row('PickScribe', ready ? '已连上 v' + ((st && st.version) || '?') : '没检测到'));
+            if (ready && st) {
+                const perms = st.permissions || {};
+                kv.appendChild(row('读正文', perms.readPost ? '允许' : '未授权'));
+                kv.appendChild(row('读编辑器', perms.readEditor ? '允许' : '未授权'));
+                kv.appendChild(row('写编辑器', perms.writeEditor ? '允许' : '默认关闭'));
+                kv.appendChild(row('用它的 AI 额度', perms.aiQuota ? '允许' : '默认关闭'));
+                kv.appendChild(row('当前页面', st.page || '未知'));
+                note.textContent = '读正文优先走它的接口（解析后的 Markdown 更准），读不到再回落读页面。';
+            }
+            else {
+                note.textContent = '装 PickScribe 后刷新页面，它会广播 hello，这边就自动连上。';
+            }
+        }
+        const btnPost = PC.Button({
+            label: '读当前帖子',
+            variant: 'ghost',
+            onClick: () => PC.Host.linkAction('post.context'),
+        });
+        const btnRead = PC.Button({
+            label: '读编辑器',
+            variant: 'ghost',
+            onClick: () => PC.Host.linkAction('editor.read'),
+        });
+        const btnWrite = PC.Button({
+            label: '写进编辑器',
+            variant: 'ghost',
+            onClick: () => PC.Host.linkAction('editor.write'),
+        });
+        const btnSum = PC.Button({
+            label: '让它总结',
+            variant: 'ghost',
+            onClick: () => PC.Host.linkAction('post.summarize'),
+        });
+        function load() {
+            st = PC.Host.available() ? (PC.Host.linkStatus() || null) : null;
+            render();
+        }
+        box.appendChild(PC.SettingsGroup('PickScribe 开放接口', '两个扩展各自独立运行，只通过页面消息通信，不共享账号与输入内容。', [
+            PC.FullRow(kv),
+            PC.FullRow(note),
+            PC.FullRow(PC.h('div', { class: 'pc-btn-row' }, btnPost, btnRead, btnWrite, btnSum, PC.Button({ label: '重新检测', variant: 'primary', onClick: () => load() }))),
+        ]));
+        load();
+        return box;
+    }
+    PC.LinkPage = LinkPage;
+})(PC || (PC = {}));
+/** 面板入口：挂载 Shadow DOM、注入样式、装配 Shell 与各页。 */
+var PC;
+(function (PC) {
+    const HOST_ID = 'pickcat-panel-host';
+    const CFG_KEY = 'pickcat_ui_cfg';
+    const hasChrome = () => typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
+    PC.readCfg = (done) => {
+        if (!hasChrome())
+            return done(PC.UI_DEFAULT);
+        try {
+            chrome.storage.local.get([CFG_KEY], (res) => done(PC.normalizeUiCfg(res && res[CFG_KEY])));
+        }
+        catch (e) {
+            done(PC.UI_DEFAULT);
+        }
+    };
+    const saveCfg = (cfg) => {
+        if (!hasChrome())
+            return;
+        try {
+            chrome.storage.local.set({ [CFG_KEY]: cfg });
+        }
+        catch (e) {
+            /* 存不下就算了，至少本次会话生效 */
+        }
+    };
+    const siteIsDark = () => {
+        const root = document.documentElement;
+        const body = document.body;
+        /* 站点是显式给了 light/dark 类，就必须以它为准；
+           只判 dark 不看 light 的话，系统深色 + 站点亮色会误判成深色。 */
+        if (root && root.classList.contains('dark'))
+            return true;
+        if (root && root.classList.contains('light'))
+            return false;
+        if (body && body.classList.contains('dark'))
+            return true;
+        if (body && body.classList.contains('light'))
+            return false;
+        const attr = (root && root.getAttribute('data-theme')) || '';
+        if (attr === 'dark')
+            return true;
+        if (attr === 'light')
+            return false;
+        return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    };
+    const versionInfo = () => {
+        try {
+            const m = chrome.runtime.getManifest();
+            return { version: m.version, channel: m.version_name || '' };
+        }
+        catch (e) {
+            return { version: '0.0.0', channel: '' };
+        }
+    };
+    function mount(opts) {
+        const o = opts || {};
+        let cfg = PC.normalizeUiCfg(o.cfg);
+        const old = document.getElementById(HOST_ID);
+        if (old && old.parentNode)
+            old.parentNode.removeChild(old);
+        const host = PC.h('div', { attrs: { id: HOST_ID } });
+        const root = host.attachShadow
+            ? host.attachShadow({ mode: 'open' })
+            : host;
+        const style = PC.h('style');
+        style.textContent = typeof __PC_CSS === 'string' ? __PC_CSS : '';
+        root.appendChild(style);
+        const shellHost = PC.h('div', { class: 'pc-root' });
+        root.appendChild(shellHost);
+        const ctx = {
+            get cfg() {
+                return cfg;
+            },
+            set: (patch) => {
+                cfg = PC.normalizeUiCfg(Object.assign({}, cfg, patch));
+                PC.applyTheme(host, cfg, !!o.dark);
+                saveCfg(cfg);
+            },
+        };
+        const shell = PC.Shell({
+            title: 'PICKCAT Plus 设置',
+            tabs: [
+                { id: 'appearance', label: '外观设置', icon: 'appearance' },
+                { id: 'typing', label: '输入增强', icon: 'typing' },
+                { id: 'sitetheme', label: '整站', icon: 'site' },
+                { id: 'workshop', label: '创意工坊', icon: 'workshop' },
+                { id: 'ai', label: 'AI 助手', icon: 'ai' },
+                { id: 'link', label: '联动', icon: 'link' },
+                { id: 'about', label: '关于', icon: 'about' },
+            ],
+            pages: {
+                appearance: () => PC.AppearancePage(ctx),
+                typing: () => PC.TypingPage(ctx),
+                sitetheme: () => PC.SiteThemePage(ctx),
+                workshop: () => PC.WorkshopPage(ctx),
+                ai: () => PC.AiPage(ctx),
+                link: () => PC.LinkPage(ctx),
+                about: () => PC.AboutPage(Object.assign({}, ctx, {
+                    version: o.version || '0.0.0',
+                    channel: o.channel || '',
+                })),
+            },
+            onClose: () => {
+                if (o.onClose)
+                    o.onClose();
+            },
+            actions: [
+                { id: 'theme', label: '明暗', icon: 'moon' },
+                { id: 'top', label: '回到顶部', icon: 'up' },
+                { id: 'close', label: '关闭', icon: 'close' },
+            ],
+            onAction: (id) => {
+                if (id === 'theme')
+                    PC.Host.toggleSiteTheme();
+                else if (id === 'top')
+                    shell.body.scrollTop = 0;
+                else if (id === 'close')
+                    shell.close();
+            },
+        });
+        shellHost.appendChild(shell.el);
+        (document.body || document.documentElement).appendChild(host);
+        PC.applyTheme(host, cfg, !!o.dark);
+        /* 站点自己切了明暗（或者我们的月亮球切了）时，面板要跟着变，不能停在打开时那一套 */
+        try {
+            const mo = new MutationObserver(() => PC.applyTheme(host, cfg, siteIsDark()));
+            mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+        }
+        catch (e) { /* 无所谓 */ }
+        return {
+            open: shell.open,
+            close: shell.close,
+            isOpen: shell.isOpen,
+            go: shell.go,
+            host: host,
+            get cfg() {
+                return cfg;
+            },
+        };
+    }
+    PC.mount = mount;
+    /** 本地预览入口。 */
+    function mountPreview() {
+        const panel = mount({ version: '3.0.0', channel: 'preview' });
+        panel.open();
+        return panel;
+    }
+    PC.mountPreview = mountPreview;
+    let livePanel = null;
+    /** 扩展内打开：读存储里的外观配置，明暗跟随站点。 */
+    function openPanel(tabId) {
+        PC.readCfg((cfg) => {
+            const info = versionInfo();
+            const panel = mount({
+                dark: siteIsDark(),
+                version: info.version,
+                channel: info.channel,
+                cfg: cfg,
+            });
+            livePanel = panel;
+            if (tabId)
+                panel.go(tabId);
+            panel.open();
+        });
+    }
+    PC.openPanel = openPanel;
+    function closePanel() {
+        if (livePanel)
+            livePanel.close();
+    }
+    PC.closePanel = closePanel;
+    function getPanel() {
+        return livePanel;
+    }
+    PC.getPanel = getPanel;
+})(PC || (PC = {}));

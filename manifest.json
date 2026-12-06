@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PICKCAT Plus",
-  "version": "2.99.0",
-  "version_name": "2.99.0 beta 1",
+  "version": "2.99.1",
+  "version_name": "2.99.1 beta",
   "description": "更好的 PICKCAT 社区体验！",
   "permissions": [
     "storage"
@@ -20,6 +20,16 @@
     "service_worker": "background.js"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://pickcat.dao3.fun/*"
+      ],
+      "js": [
+        "page/theme-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "https://pickcat.dao3.fun/*"
@@ -44,6 +54,15 @@
       ],
       "js": [
         "onboarding.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://pickcat.dao3.fun/*"
+      ],
+      "js": [
+        "ui/panel.js"
       ],
       "run_at": "document_idle"
     },
