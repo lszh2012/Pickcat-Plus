@@ -34,8 +34,7 @@
 
 补充规则：
 
-- 语义色目前只有主红。**错误色统一用 `--danger`**（工坊页已定义 `#d92d20` / `#ff6b6b`），不要再出现 `#e5484d` 这类第三种红。
-- 工坊独立页（`workshop.html`）有一套自己的命名（`--bg / --bg-muted / --bg-elevated / --text / --border / --radius-card`）。它和面板是**同一套视觉**，只是变量名不同；新写工坊样式用它的命名，不要跨文件抄面板的 `--bg-card`。
+- 语义色目前只有主红。**错误色统一用 `--danger`**（`#d92d20` / `#ff6b6b`），不要再出现 `#e5484d` 这类第三种红。
 - 角色面板（`#pickcat-pet-host`）是独立 Shadow Root，**必须自带一份同样的令牌**（见 §9），不允许散写 `#1f1f1f`、`#262626`、`#3a3a3a` 这种值。
 
 ---
@@ -44,9 +43,9 @@
 
 | 层级 | 字号 | 字重 | 行高 | 用在哪 |
 | --- | --- | --- | --- | --- |
-| 面板标题 | 18px | 700 | 1.4 | `.panel-title` / 工坊顶栏 |
+| 面板标题 | 18px | 700 | 1.4 | `.panel-title` |
 | 区块标题 | 14px | 700 | 1.5 | `.section-title` |
-| 卡片标题 | 13.5px | 600 | 1.5 | `row-card` 里的主行、工坊卡片标题 15px |
+| 卡片标题 | 13.5px | 600 | 1.5 | `row-card` 里的主行 |
 | 正文 | 13px | 400 | 1.6 | 描述、说明 |
 | 辅助 | 12px | 400 | 1.6 | 提示、footnote |
 | 元信息 | 11.5px | 400 | 1.5 | 时间、计数、tokens |
@@ -93,7 +92,8 @@
 
 - **`row-card`**：`background: var(--bg-card)` + `1px var(--border)` + `12px` 圆角 + `16px` 内边距；左标题右控件。
 - **`.section-title`**：14px / 700 / `margin-bottom: 4px`，上面留 `20px`。
-- **开关**：轨道 `36×20`，开 `--primary`，关 `--switch-bg`，滑块白色，`transition .18s`。
+- **开关**：旧面板轨道 `36×20`、过渡 `.18s`；新版设置面板（`src/ui/`，照 Bewly）轨道 `50×25`、`--pc-ease` 0.3s、开启时有内发光。两套都算合规，同一界面里不要混用。
+- **开关（颜色）**：开 `--primary` / `--pc-accent`，关 `--switch-bg`，滑块白色。
 - **分段选择 `.seg`**（二选一/三选一）：容器 `padding:3px`、`border-radius:10px`、`background: var(--bg-sunken)`；选中项 `--primary` 底 + 白字；不选中的文字 `--text-muted`。**新做「二选一」一律用它，不要用复选框或原生 radio。**
 - **下拉 `.dd`**：自绘，`select` 必须 `display:none`；菜单挂到 Shadow Root 且 `position:fixed`，`z-index` 高于面板内容；菜单项 34px 高、选中项 `--primary` 文字。
 - **chip**：26px 高、`padding: 0 9px`、`border-radius: 13px`、`1px var(--border)`、`--bg-card` 底、11.5px 字。
@@ -151,14 +151,12 @@
 
 ## 11. 允许不同的「独立视觉域」
 
-以下四处的视觉**故意**与主面板不同，改它们时不需要对齐 §1，但必须在文件头写明来源：
+以下三处的视觉**故意**与主面板不同，改它们时不需要对齐 §1，但必须在文件头写明来源：
 
 | 位置 | 风格 | 原因 |
 | --- | --- | --- |
 | `onboarding.js` | Fluent / Edge 引导（蓝 `#3b6cf0` / `#0f6cbd`） | 用户点名照 Microsoft Edge 的更新页做 |
-| `editor.js` | 内嵌富文本编辑器（含 PickScribe 自带配色） | 裁剪自 PickScribe，保持与它本体一致 |
 | `suite/` | WinUI 复刻 | 概念稿复刻，且当前 `HIDDEN = true` 不对外 |
-| `workshop/packs/*.css` | 站点主题皮肤 | 主题本来就是要改站点外观 |
 
 ---
 
@@ -167,7 +165,7 @@
 1. 组件里写死颜色（除了 §11 的独立域）。
 2. 新增字体、引入外部 CSS/JS/图标库。
 3. 用 `999px` 做非 chip / 非开关的圆角（按钮不要做成药丸）。
-4. 用 `!important` 覆盖站点样式（主题包除外，且只在 `html.<theme>` 作用域内）。
+4. 用 `!important` 覆盖站点样式。
 5. 用 `innerHTML = ''` 清空站点节点（见 `AGENTS.md` §6）。
 6. 给同一视图放两个红底按钮。
 7. 用渐变/发光/多重阴影来表达层级。
@@ -196,11 +194,9 @@
 | 高 | `content.js:2538` `--radius: 8px` vs `.row-card` 的 `12px` | 令牌与实际不一致，读代码的人会以为卡片是 8 | 令牌改成分层：`--radius-card: 12px`、`--radius-ctl: 8px`，组件引用新令牌 |
 | 中 | `content.js:2791` `.link-card .link-status.link-err { color: #e5484d }` | 第三套红，暗色下对比也不对 | 换成 `--danger` 并补暗色值 |
 | 中 | `onboarding.js:173` `--accent: #3b6cf0` | 引导按钮是蓝的，与品牌红不一致（虽然是照 Edge 做的） | 保留蓝作为「插图区」点缀，但主按钮改 `--primary` 红，或明确标注为故意例外 |
-| 中 | `content.js:2980` `.ws-author` 与 `:3013` `.ws-hint` 10.5px、`content.js:8570` `.pp-use` 10.5px | 字号不在六档内 | 统一到 11.5 / 12 |
-| 低 | `workshop.html` 与面板变量名不同（`--bg` vs `--bg-card`） | 同一语义两套名字，跨文件抄样式容易错 | 在工坊文件头加注释映射表（已有一半） |
-| 低 | 工坊列表卡片 48px 缩略图 + 15px 标题，与面板内嵌工坊样式 | 两处列表观感不同 | 面板内嵌版向工坊整页靠 |
+| 中 | `.pp-use` 10.5px | 字号不在六档内 | 统一到 11.5 / 12 |
 | 低 | 阴影值三套以上（`0 24px 64px` / `0 18px 44px` / `0 10px 22px` / `0 0 0 3px`） | 层级表达不统一 | 归到 §4 的三档 + focus 环 |
 
 > 这张表只记「已经确认的偏差」，不含主观审美意见。新发现的偏差请追加，并在修复后注明日期。
 >
-> 盘点口径（2026-11-28，`#[0-9a-fA-F]{3,8}` 正则计数 / 去重）：`content.js` 173 / 55（其中角色面板 `.pet-panel` 到 `.pp-msg` 之间 33 / 16）、`workshop.html` 42 / 23、`onboarding.js` 19 / 16、`editor.js` 49 / 31；`suite/winui.js`、`workshop.js`、`background.js` 为 0（只引用变量）。硬编码越多，说明该处越没有走令牌，改主题色时越容易漏。
+> 盘点口径（2026-11-28，`#[0-9a-fA-F]{3,8}` 正则计数 / 去重）：`content.js` 173 / 55（其中角色面板 `.pet-panel` 到 `.pp-msg` 之间 33 / 16）、`onboarding.js` 19 / 16；`suite/winui.js`、`background.js` 为 0（只引用变量）。硬编码越多，说明该处越没有走令牌，改主题色时越容易漏。
