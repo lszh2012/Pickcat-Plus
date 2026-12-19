@@ -365,7 +365,7 @@ function applyBackground(bgUrl, bgBase64, maskEnabled) {
 //   关掉「明暗分别设置」-> 两张都用通用图（旧行为）；
 //   打开 -> 亮色优先 pickcatLogoLight、暗色优先 pickcatLogoDark；
 //   只上传了其中一张 -> 另一张也用它（不会出现一半没换）。
-const SITE_ORIGIN = 'https://pickcat.dao3.fun';
+const SITE_ORIGIN = 'https://shequ.pickcat.com';
 
 // 把用户贴进来的东西变成能直接用的图片地址。
 // 支持：完整直链 / 站内图床链接（/api/v1/files/<id>）/ 只贴图片 ID / data URI / 裸域名。
@@ -404,10 +404,10 @@ function logoValueText(v) {
 }
 
 function logoPair() {
-    const single = config.logo || '';
+    const single = config.logo || config.logoLight || config.logoDark || '';
     if (!config.logoSplit) return { light: single, dark: single };
-    const L = config.logoLight || config.logoDark || single;
-    const D = config.logoDark || config.logoLight || single;
+    const L = config.logoLight || config.logoDark || config.logo || '';
+    const D = config.logoDark || config.logoLight || config.logo || '';
     return { light: L, dark: D };
 }
 
@@ -852,7 +852,7 @@ function buildSiteThemeTab(root) {
             config.siteTheme = null;
             applySiteTheme();
             fill(null);
-            Workshop.toast('整站自定义已清空，页面回到原样', 3000, { tone: 'ok' });
+            pageToast('整站自定义已清空，页面回到原样', { ms: 3000, tone: 'ok' });
         });
     });
 
@@ -891,6 +891,23 @@ function applyLogo() {
     const SEL = 'a[href="/"] img[src*="pickcat-logo"], img[src*="pickcat-logo"]';
     // 换过之后 src 里就没有 pickcat-logo 了，靠这个标记才找得回来（Pro 原版这里还原会失效）
     const OWN = 'img[data-pickcat-logo]';
+    // 2026-12 站点改版：Logo 从 <img src="...pickcat-logo..."> 换成内联 <svg><use href="...pickcat-wordmark...#wordmark"></use></svg>
+    const SVG_OWN = 'img[data-pickcat-logo-svg]';
+    function wordmarkSvgs() {
+        const out = [];
+        document.querySelectorAll('svg use').forEach((u) => {
+            const href = String(u.getAttribute('href') || u.getAttribute('xlink:href') || '');
+            if (!/wordmark/i.test(href)) return;
+            const svg = u.closest('svg');
+            if (svg && out.indexOf(svg) < 0) out.push(svg);
+        });
+        return out;
+    }
+    const svgs = wordmarkSvgs();
+    const clearSvgLogos = () => {
+        document.querySelectorAll(SVG_OWN).forEach((img) => img.remove());
+        svgs.forEach((svg) => { svg.style.display = ''; });
+    };
     const pair = logoPair();
     const L = (pair.light && String(pair.light).trim()) || '';
     const D = (pair.dark && String(pair.dark).trim()) || '';
@@ -898,6 +915,7 @@ function applyLogo() {
 
     if (!L && !D) {
         if (styleEl) styleEl.remove();
+        clearSvgLogos();
         document.querySelectorAll(SEL + ', ' + OWN).forEach((img) => {
             const orig = img.getAttribute('data-pickcat-orig-src');
             if (orig === null) return;
@@ -930,6 +948,31 @@ function applyLogo() {
             img.setAttribute('src', v);
         }
         img.style.objectFit = 'contain';
+    });
+
+    // 内联 SVG 版 Logo：别动它（Vue 管着），在旁边插一张 <img>，把 SVG 藏起来
+    let svgDark = false;
+    try { svgDark = isDarkMode(); } catch (e) { svgDark = false; }
+    const vSvg = svgDark ? (D || L) : (L || D);
+    svgs.forEach((svg) => {
+        if (!svg.parentNode) return;
+        let img = svg.nextElementSibling;
+        if (!img || img.getAttribute('data-pickcat-logo-svg') !== '1') {
+            img = document.createElement('img');
+            img.setAttribute('data-pickcat-logo-svg', '1');
+            img.setAttribute('alt', '');
+            img.style.height = '1.6875rem';
+            img.style.width = 'auto';
+            img.style.maxWidth = '100%';
+            img.style.objectFit = 'contain';
+            svg.parentNode.insertBefore(img, svg.nextSibling);
+        }
+        if (vSvg && img.getAttribute('src') !== vSvg) {
+            img.removeAttribute('srcset');
+            img.removeAttribute('sizes');
+            img.setAttribute('src', vSvg);
+        }
+        svg.style.display = 'none';
     });
 }
 
@@ -2327,87 +2370,6 @@ function initSuffixModule() {
 let shadowRootInstance = null; 
 let panelRefreshHook = null;   // 设置面板的刷新函数（工坊安装/卸载插件后要重绘锁定状态）
 
-// ==========================================
-// 模块 5.5：插件设置租约（claims）
-// ------------------------------------------------------------
-// 设计原则：**永不改写用户自己的 storage 值**。
-// 插件要接管某几项设置时，只往 pickcat_ws_claims 里登记一条租约，
-// 读取配置时在内存里按「后装的优先」覆盖。卸载 = 撕掉租约，用户原值天然还在。
-// 这样即使浏览器崩溃、扩展被重装，用户的设置也不会丢。
-// ==========================================
-const CLAIMS_KEY = 'pickcat_ws_claims';
-const CLAIM_MAX = 5;          // 单个插件最多接管几项
-const CLAIM_MAX_PER_KEY = 3;  // 同一个设置项最多被几个插件争抢
-// 允许被接管的键 + 值类型（类型不对直接拒绝，防止往 storage 里塞奇怪的东西）
-const CLAIM_KEY_TYPES = {
-    pickcatBgUrl: 'text',
-    pickcatBgBase64: 'text',
-    pickcatMaskEnabled: 'bool',
-    pickcatCursor: 'cursor',
-    pickcatCustomCursor: 'text',
-    pickcatHideCat: 'bool',
-    pickcatKitten4: 'bool',
-    pickcatCategoryList: 'bool',
-    pickcatCreationGrid: 'bool'
-};
-const CURSOR_ENUM = ['default', 'style1', 'style2', 'style3', 'style6', 'custom'];
-
-// 官方放在社区清单里的示例条目：这几个 id 允许保留「官方」标识（写死在这里，社区无法冒充）
-const TRUSTED_COMMUNITY_IDS = ['theme-neon'];
-
-// 当前主题皮肤声称适配的配色（用于「用户切到不匹配的模式时提示一次」）
-let activeThemeMode = 'any';
-let activeThemeName = '';
-let themeModeWarned = false;
-
-function checkThemeModeHint() {
-    if (activeThemeMode === 'any' || themeModeWarned) return;
-    const cur = isDarkMode() ? 'dark' : 'light';
-    if (cur === activeThemeMode) return;
-    themeModeWarned = true;
-    try {
-        Workshop.toast((activeThemeMode === 'dark' ? '🌙' : '☀️') + '「' + activeThemeName + '」在' +
-            (activeThemeMode === 'dark' ? '深色' : '浅色') + '模式下效果更好', 4200);
-    } catch (e) { /* 工坊还没挂载，忽略 */ }
-    setTimeout(() => { themeModeWarned = false; }, 30000);   // 30 秒内不重复打扰
-}
-
-// 校验一条 claim 的值是否符合类型；不合规返回 undefined
-function claimValueOk(key, value) {
-    const t = CLAIM_KEY_TYPES[key];
-    if (!t) return undefined;
-    if (t === 'bool') return (value === true || value === false) ? value : undefined;
-    if (t === 'cursor') return (typeof value === 'string' && CURSOR_ENUM.indexOf(value) >= 0) ? value : undefined;
-    if (t === 'text') {
-        if (typeof value !== 'string' || value.length > 200000) return undefined;
-        return value;
-    }
-    return undefined;
-}
-
-// 从 storage 里的 claims 对象取某项的生效值（后装的优先）
-function claimedValue(claims, key, fallback) {
-    const arr = claims && claims[key];
-    if (!Array.isArray(arr) || !arr.length) return fallback;
-    const v = arr[arr.length - 1];
-    return (v && typeof v === 'object' && 'value' in v) ? v.value : fallback;
-}
-
-// 撕掉一条租约（删掉某个插件对某个键的接管），然后立刻重新应用配置
-function releaseClaim(key, id, done) {
-    chrome.storage.local.get([CLAIMS_KEY], (res) => {
-        const claims = (res[CLAIMS_KEY] && typeof res[CLAIMS_KEY] === 'object') ? res[CLAIMS_KEY] : {};
-        if (Array.isArray(claims[key])) {
-            claims[key] = claims[key].filter((x) => !(x && x.id === id));
-            if (!claims[key].length) delete claims[key];
-        }
-        chrome.storage.local.set({ [CLAIMS_KEY]: claims }, () => {
-            loadAllConfigs();
-            if (panelRefreshHook) { try { panelRefreshHook(); } catch (e) { /* ignore */ } }
-            if (done) done();
-        });
-    });
-}
 
 // 把原生 select 换成站点风格的下拉（系统那个蓝底高亮太出戏）。
 // 用「隐藏原生 select + 自绘按钮/菜单」的方式，事件仍然派发到 select 上，原有逻辑一行不用改。
@@ -2525,7 +2487,7 @@ function createSettingsPanel() {
         <style>
             :host {
                 all: initial;
-                /* 和站点同一套 token：中性灰阶 + brand-500 红，见 pickcat.dao3.fun 的 --ui-* */
+                /* 和站点同一套 token：中性灰阶 + brand-500 红，见 shequ.pickcat.com 的 --ui-* */
                 --primary: #fa322d;
                 --primary-weak: rgba(250, 50, 45, 0.12);
                 --bg-glass: rgba(255, 255, 255, 0.96);
@@ -2605,10 +2567,51 @@ function createSettingsPanel() {
                 cursor: pointer;
                 transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s;
             }
-            #theme-ball svg { width: 26px; height: 26px; fill: var(--text-main); pointer-events: none; }
-            #theme-ball .ico-sun { display: none; }
-            :host(.pickcat-dark) #theme-ball .ico-moon { display: none; }
-            :host(.pickcat-dark) #theme-ball .ico-sun { display: block; }
+            #theme-ball svg { width: 26px; height: 26px; color: var(--text-main); pointer-events: none; }
+            #theme-ball .ico-sun { display: block; }
+            #theme-ball .ico-moon { display: none; }
+            :host(.pickcat-dark) #theme-ball .ico-sun { display: none; }
+            :host(.pickcat-dark) #theme-ball .ico-moon { display: block; }
+            #theme-ball:hover svg { animation: pc-sun-spin 1.4s ease-in-out; }
+            @keyframes pc-sun-spin { from { transform: rotate(0deg) scale(1); } 50% { transform: rotate(18deg) scale(1.08); } to { transform: rotate(0deg) scale(1); } }
+            /* 悬浮标签：仿 BewlyBewly Tooltip（深色白底黑字、浅色黑底白字） */
+            #theme-ball { position: relative; }
+            #theme-ball::after {
+                content: attr(data-tip);
+                position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%);
+                padding: 0 8px; line-height: 2em; border-radius: 8px;
+                font-size: 14px; white-space: nowrap; pointer-events: none;
+                background: #111; color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.24);
+                opacity: 0; transition: opacity .3s;
+            }
+            #theme-ball:hover::after { opacity: 1; }
+            #hover-zone[data-side="left"] #theme-ball::after { right: auto; left: calc(100% + 8px); }
+            :host(.pickcat-dark) #theme-ball::after { background: #f4f4f4; color: #111; }
+            /* 深色悬停：像 BewlyBewly 那样月亮背后透出一圈冷光 */
+            :host(.pickcat-dark) #theme-ball::before {
+                content: ""; position: absolute; inset: 2px; border-radius: 50%;
+                background: transparent; opacity: 0; z-index: -1; pointer-events: none;
+                transition: opacity .6s;
+                box-shadow: -8px 4px 40px 6px hsla(226, 85%, 77%, .7), -4px 2px 8px 0 hsla(226, 85%, 77%, .8);
+            }
+            :host(.pickcat-dark) #theme-ball:hover::before { opacity: .9; }
+
+            /* 设置球同一个气泡：跟 BewlyBewly 的 Tooltip 一致 */
+            #floating-ball { position: relative; }
+            #floating-ball::after {
+                content: attr(data-tip);
+                position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%);
+                padding: 0 8px; line-height: 2em; border-radius: 8px;
+                font-size: 14px; white-space: nowrap; pointer-events: none;
+                background: #111; color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.24);
+                opacity: 0; transition: opacity .3s;
+            }
+            #floating-ball:hover::after { opacity: 1; }
+            #hover-zone[data-side="left"] #floating-ball::after { right: auto; left: calc(100% + 8px); }
+            :host(.pickcat-dark) #floating-ball::after { background: #f4f4f4; color: #111; }
+            /* 悬停转 180°，学 BewlyBewly 的 group-hover:rotate-180 transition="all 2000 ease-out" */
+            #floating-ball svg { transition: transform 2s ease-out; }
+            #hover-zone[data-state="open"] #floating-ball svg { transform: rotate(180deg); }
             #hover-zone[data-state="tucked"] #theme-ball { opacity: 0.45; }
             #hover-zone[data-state="peek"] #theme-ball { opacity: 0.8; }
             #hover-zone[data-state="open"] #theme-ball { opacity: 1; }
@@ -2616,7 +2619,6 @@ function createSettingsPanel() {
 
             /* 悬停：浮起来一点，明确"能抓" */
             #hover-zone[data-state="open"] #floating-ball { transform: scale(1.06); }
-            #hover-zone[data-state="open"] #floating-ball svg { transform: rotate(15deg) scale(1.1); }
             /* 拖动中：关掉过渡才能跟手 */
             #hover-zone.dragging { cursor: grabbing; }
             #hover-zone.dragging #floating-ball {
@@ -2731,48 +2733,29 @@ function createSettingsPanel() {
             /* ★ 面板滚动条：细、圆角、不抢视线，hover 时才变亮（替代系统原生滚动条）
                注意：Chrome 里一旦写了 scrollbar-width / scrollbar-color（标准属性），
                ::-webkit-scrollbar 的定制就会被忽略，所以这里只能用 webkit 伪元素。 */
-            .content-area, .ws-modal-card {
+            .content-area {
                 scrollbar-gutter: stable;
                 overscroll-behavior: contain;
             }
-            .content-area::-webkit-scrollbar,
-            .ws-modal-card::-webkit-scrollbar { width: 10px; height: 10px; }
-            .content-area::-webkit-scrollbar-track,
-            .ws-modal-card::-webkit-scrollbar-track { background: transparent; }
-            .content-area::-webkit-scrollbar-thumb,
-            .ws-modal-card::-webkit-scrollbar-thumb {
+            .content-area::-webkit-scrollbar { width: 10px; height: 10px; }
+            .content-area::-webkit-scrollbar-track { background: transparent; }
+            .content-area::-webkit-scrollbar-thumb {
                 background-color: var(--scroll-thumb);
                 border-radius: 999px;
                 border: 3px solid transparent;
                 background-clip: content-box;
                 transition: background-color 0.18s ease;
             }
-            .content-area:hover::-webkit-scrollbar-thumb,
-            .ws-modal-card:hover::-webkit-scrollbar-thumb {
+            .content-area:hover::-webkit-scrollbar-thumb {
                 background-color: var(--scroll-thumb-hover);
                 background-clip: content-box;
             }
-            .content-area::-webkit-scrollbar-thumb:active,
-            .ws-modal-card::-webkit-scrollbar-thumb:active {
+            .content-area::-webkit-scrollbar-thumb:active {
                 background-color: var(--primary);
                 background-clip: content-box;
             }
-            .content-area::-webkit-scrollbar-corner,
-            .ws-modal-card::-webkit-scrollbar-corner { background: transparent; }
+            .content-area::-webkit-scrollbar-corner { background: transparent; }
 
-            /* ★ 被插件接管的设置项标签 */
-            .ws-lock-tag {
-                display: inline-flex; align-items: center; gap: 4px;
-                margin-top: 6px; padding: 3px 8px; border-radius: 999px;
-                font-size: 11px; line-height: 1.4; cursor: pointer; user-select: none;
-                color: #92400e; background: rgba(251, 191, 36, 0.18);
-                border: 1px solid rgba(251, 191, 36, 0.45); white-space: nowrap;
-            }
-            .ws-lock-tag:hover { background: rgba(251, 191, 36, 0.3); }
-            :host(.pickcat-dark) .ws-lock-tag {
-                color: #fcd34d; background: rgba(251, 191, 36, 0.14);
-                border-color: rgba(251, 191, 36, 0.35);
-            }
             .section-title { font-size: 14px; font-weight: bold; color: var(--text-main); margin-bottom: 4px; }
 
             .row-card {
@@ -2977,93 +2960,7 @@ function createSettingsPanel() {
             .disabled-area { opacity: 0.4; pointer-events: none; filter: grayscale(1); transition: all 0.3s ease; }
             input[type="file"] { display: none; }
 
-            /* ---------- 创意工坊 ---------- */
-            .ws-top { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-            .ws-search { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; outline: none; }
-            .ws-search:focus { border-color: var(--primary); }
-            .ws-status { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted); margin-bottom: 10px; gap: 8px; }
-            .ws-tools { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-            .ws-tools .ws-btn { flex: 0 0 auto; padding: 5px 9px; font-size: 11.5px; white-space: nowrap; }
-            .ws-btn.on { background: var(--danger); border-color: var(--danger); color: #fff; }
-            .ws-btn.on:hover { opacity: .9; color: #fff; }
-            .ws-btn.active { border-color: var(--primary); color: var(--primary); background: var(--primary-weak); }
-            .ws-btn.active:hover { opacity: .9; color: var(--primary); }
-            .ws-dev-bar { display: none; gap: 8px; align-items: center; margin-bottom: 10px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--bg-sunken); }
-            .ws-dev-bar.show { display: flex; }
-            #wsDevFile { display: none; }
-            .ws-dev-bar .ws-btn { flex: 0 0 auto; padding: 6px 10px; font-size: 12px; }
-            .ws-dev-tip { flex: 1; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
-            .ws-dev-tip code { font-size: 11.5px; padding: 1px 4px; border-radius: 4px; background: var(--bg-card); }
-            .ws-badge.dev { background: var(--primary-weak); color: var(--primary); }
-            .ws-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-            .ws-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-muted); font-size: 12px; cursor: pointer; }
-            .ws-chip.active { border-color: var(--primary); color: var(--primary); background: rgba(79,70,229,0.12); font-weight: 600; }
-            .ws-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-            .ws-card { border: 1px solid var(--border); background: var(--bg-card); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-            .ws-card-revoked { opacity: .6; border-style: dashed; }
-            .ws-card-revoked .ws-name { text-decoration: line-through; }
-            .ws-card-head { display: flex; align-items: center; gap: 6px; }
-            .ws-emoji { font-size: 16px; line-height: 1; }
-        .ws-ico { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
-        .ws-ico img { width: 20px; height: 20px; border-radius: 4px; object-fit: cover; display: block; }
-            .ws-name { font-size: 13px; font-weight: 600; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-            .ws-badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(34,197,94,0.15); color: #16a34a; white-space: nowrap; }
-            .ws-badge.warn { background: rgba(245,158,11,0.15); color: #d97706; }
-            .ws-preview { height: 32px; border-radius: 7px; border: 1px solid var(--border); }
-            .ws-desc { font-size: 11.5px; line-height: 1.5; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-            .ws-author { font-size: 10.5px; color: var(--text-muted); opacity: .85; margin: -3px 0 7px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .ws-tags { display: flex; gap: 4px; flex-wrap: wrap; }
-            .ws-tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(99,102,241,0.12); color: var(--primary); }
-            .ws-tag.danger { background: rgba(239,68,68,0.12); color: #ef4444; }
-            .ws-tag.claim { background: rgba(245,158,11,0.16); color: #b45309; }
-            .ws-tag.warn { background: rgba(239,68,68,0.12); color: #ef4444; }
-            :host(.pickcat-dark) .ws-tag.claim { background: rgba(245,158,11,0.16); color: #fbbf24; }
-            :host(.pickcat-dark) .ws-tag.warn { background: rgba(239,68,68,0.18); color: #fca5a5; }
-            .ws-actions { display: flex; gap: 6px; margin-top: 2px; }
-            .ws-btn { flex: 1; padding: 6px 8px; font-size: 12px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--text-main); cursor: pointer; transition: 0.2s; }
-            .ws-btn:hover { border-color: var(--primary); color: var(--primary); }
-            .ws-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-            .ws-btn.primary:hover { opacity: 0.88; color: #fff; }
-            .ws-btn.danger { background: #ef4444; border-color: #ef4444; color: #fff; }
-            .ws-installed-head { margin-bottom: 12px; }
-            #wsOpenFull {
-                display: flex; align-items: center; justify-content: center;
-                height: 42px; padding: 0 14px !important;
-                line-height: 1; font-size: 14px; font-weight: 600;
-                border-radius: var(--radius-ctl);
-            }
-            .ws-installed-tip {
-                margin-top: 8px; font-size: 12px; line-height: 1.6; color: var(--text-muted);
-            }
-
-            .ws-empty { grid-column: 1 / -1; text-align: center; color: var(--text-muted); font-size: 12.5px; padding: 26px 8px; line-height: 1.8; }
-            .ws-settings { display: none; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border); margin-top: 2px; }
-            .ws-settings.open { display: flex; }
-            .ws-settings label { font-size: 11px; color: var(--text-muted); }
-            .ws-settings input { padding: 6px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-glass); color: var(--text-main); outline: none; }
-            .ws-settings select { padding: 6px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-glass); color: var(--text-main); outline: none; cursor: pointer; }
-            .ws-settings .ws-switch-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-main); cursor: pointer; padding: 2px 0; }
-            .ws-settings .ws-switch-row input[type="checkbox"] { width: 15px; height: 15px; margin: 0; padding: 0; cursor: pointer; accent-color: var(--primary); }
-            .ws-settings .ws-hint { font-size: 10.5px; color: var(--text-muted); line-height: 1.5; }
-            .ws-modal { position: fixed; inset: 0; z-index: 2147483003; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.45); }
-            .ws-modal.open { display: flex; }
-            .ws-modal-card { width: min(400px, 86vw); max-height: 78vh; overflow: auto; background: var(--bg-glass); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,0.35); }
-            .ws-modal-title { font-size: 15px; font-weight: 700; color: var(--text-main); margin: 0 0 6px; }
-            .ws-modal-sub { font-size: 12px; color: var(--text-muted); margin: 0 0 12px; line-height: 1.6; }
-            .ws-perm { display: flex; gap: 8px; font-size: 12px; padding: 7px 8px; border-radius: 8px; background: rgba(0,0,0,0.04); margin-bottom: 6px; color: var(--text-main); align-items: flex-start; }
-            .ws-perm.high { background: rgba(239,68,68,0.1); }
-            .ws-perm.claim { background: rgba(245,158,11,0.14); }
-            .ws-perm-txt { flex: 1; line-height: 1.5; }
-            .ws-modal-foot { display: flex; gap: 8px; margin-top: 14px; }
-            .ws-consent-check { display: flex; gap: 9px; align-items: flex-start; margin-top: 14px; padding: 11px 12px; border-radius: 10px; background: var(--switch-bg); cursor: pointer; font-size: 12.5px; line-height: 1.55; color: var(--text-main); }
-            .ws-consent-check input { margin: 2px 0 0; width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; accent-color: var(--primary); }
-            .ws-note { margin: 4px 0 0; }
-            .ws-note p { margin: 0 0 9px; font-size: 12.5px; line-height: 1.65; color: var(--text-main); }
-            .ws-note p:last-child { margin-bottom: 0; }
-            .ws-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
-            .ws-btn[disabled]:hover { background: var(--primary); }
-        
-            /* ================= P2：向原站（pickcat.dao3.fun）靠拢 =================
+            /* ================= P2：向原站（shequ.pickcat.com）靠拢 =================
                原站的语言：左侧「图标 + 文字」导航、选中是半透明红底、
                卡片 1px 边框 + 14px 圆角、控件 40px 高、正文 14px。
                这里全部用覆盖的方式写在最后，不改上面的旧规则，方便回滚。 */
@@ -3141,9 +3038,6 @@ function createSettingsPanel() {
             /* 开关：40×22，选中主色实心 */
             .toggle-switch { width: 40px; height: 22px; }
             .toggle-slider { border-radius: 22px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
-
-            /* 工坊卡片按钮也跟上 40px 的节奏 */
-            .ws-btn { height: 34px; border-radius: var(--radius-ctl); font-size: var(--fs-sm); }
 
             .input-group input::placeholder { font-size: 13px; color: var(--text-muted); }
 
@@ -3283,12 +3177,12 @@ function createSettingsPanel() {
 
         <div id="hover-zone">
             <div id="ball-stack">
-                <div id="theme-ball" title="切换站点明暗（从点击处扩散）">
-                    <svg class="ico-moon" viewBox="0 0 24 24"><path d="M20.7 14.6A8.7 8.7 0 0 1 9.4 3.3 9 9 0 1 0 20.7 14.6z"/></svg>
-                    <svg class="ico-sun" viewBox="0 0 24 24"><path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-13.2a1 1 0 0 1 1 1V6a1 1 0 0 1-2 0V4.8a1 1 0 0 1 1-1zm0 16.4a1 1 0 0 1 1 1V20a1 1 0 0 1-2 0v-1.8a1 1 0 0 1 1-1zM4.8 11a1 1 0 0 1 1 1 1 1 0 0 1-1 1H3.8a1 1 0 0 1 0-2h1zm15.4 0a1 1 0 0 1 1 1 1 1 0 0 1-1 1h-1a1 1 0 0 1 0-2h1zM6.4 5a1 1 0 0 1 1.4 0 1 1 0 0 1 0 1.4l-.8.8A1 1 0 0 1 5.6 5.8l.8-.8zm10.4 10.4a1 1 0 0 1 1.4 0 1 1 0 0 1 0 1.4l-.8.8a1 1 0 0 1-1.4-1.4l.8-.8zM17.6 5a1 1 0 0 1 1.4 1.4l-.8.8a1 1 0 0 1-1.4-1.4l.8-.8zM7.2 15.4a1 1 0 0 1 1.4 1.4l-.8.8a1 1 0 0 1-1.4-1.4l.8-.8z"/></svg>
+                <div id="theme-ball" data-tip="亮色模式">
+                    <svg class="ico-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path stroke-dasharray="34" d="M12 7c2.76 0 5 2.24 5 5c0 2.76 -2.24 5 -5 5c-2.76 0 -5 -2.24 -5 -5c0 -2.76 2.24 -5 5 -5Z"><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.4s" values="34;0"/></path><path d="M12 21v1M21 12h1M12 3v-1M3 12h-1" opacity="0"><set fill="freeze" attributeName="opacity" begin="0.5s" to="1"/><animate fill="freeze" attributeName="d" begin="0.5s" dur="0.2s" values="M12 19v1M19 12h1M12 5v-1M5 12h-1;M12 21v1M21 12h1M12 3v-1M3 12h-1"/></path><path d="M18.5 18.5l0.5 0.5M18.5 5.5l0.5 -0.5M5.5 5.5l-0.5 -0.5M5.5 18.5l-0.5 0.5" opacity="0"><set fill="freeze" attributeName="opacity" begin="0.7s" to="1"/><animate fill="freeze" attributeName="d" begin="0.7s" dur="0.2s" values="M17 17l0.5 0.5M17 7l0.5 -0.5M7 7l-0.5 -0.5M7 17l-0.5 0.5;M18.5 18.5l0.5 0.5M18.5 5.5l0.5 -0.5M5.5 5.5l-0.5 -0.5M5.5 18.5l-0.5 0.5"/></path></g></svg>
+                    <svg class="ico-moon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-dasharray="56" stroke-width="2" d="M7 6c0 6.08 4.92 11 11 11c0.53 0 1.05 -0.04 1.56 -0.11c-1.61 2.47 -4.39 4.11 -7.56 4.11c-4.97 0 -9 -4.03 -9 -9c0 -3.17 1.64 -5.95 4.11 -7.56c-0.07 0.51 -0.11 1.03 -0.11 1.56Z"><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.6s" values="56;0"/></path><g stroke-dasharray="4" stroke-dashoffset="4"><path d="M12 5h1.5M12 5h-1.5M12 5v1.5M12 5v-1.5"><animate fill="freeze" attributeName="stroke-dashoffset" begin="0.7s" dur="0.2s" to="0"/></path><path d="M17 11h1.5M17 11h-1.5M17 11v1.5M17 11v-1.5"><animate fill="freeze" attributeName="stroke-dashoffset" begin="1s" dur="0.2s" to="0"/></path><path d="M20 5h1.5M20 5h-1.5M20 5v1.5M20 5v-1.5"><animate fill="freeze" attributeName="stroke-dashoffset" begin="1.3s" dur="0.2s" to="0"/></path></g></g></svg>
                 </div>
-                <div id="floating-ball">
-                    <svg viewBox="0 0 24 24"><path d="M12 21c-4.5 0-8.5-3-8.5-7.5 0-2.5 1.5-4.5 3-5.5-.5-1-1-2.5-1-4 0-.5.5-1 1-1 1.5 0 3 1.5 3.5 2.5 1-.3 2-.5 3-.5s2 .2 3 .5c.5-1 2-2.5 3.5-2.5.5 0 1 .5 1 1 0 1.5-.5 3-1 4 1.5 1 3 3 3 5.5 0 4.5-4 7.5-8.5 7.5zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/><path d="M19 2l.5 1.5h1.5l-1.2 1 .4 1.5-1.2-1-1.2 1 .4-1.5-1.2-1h1.5z"/></svg>
+                <div id="floating-ball" data-tip="设置">
+                    <svg viewBox="0 0 24 24"><path d="M12.474 8.03a3.9 3.9 0 0 1 2.02.845c3.12 2.54 1.029 7.522-2.968 7.096a3.9 3.9 0 0 1-2.02-.845c-3.12-2.54-1.029-7.522 2.968-7.096m-.747 1.991c-.43.058-.833.26-1.14.567c-1.345 1.345-.195 3.646 1.686 3.392c.43-.058.833-.26 1.14-.567c1.345-1.345.195-3.646-1.686-3.392m3.375-7.488c.414.054.809.251 1.178.429c.526.254.938.493 1.42.823c.36.246.813.538 1.046.937c.245.421.18.833.177 1.296a3.4 3.4 0 0 0 .44 1.732c.241.418.576.773.97 1.051c.605.427 1.234.519 1.474 1.309c.258.851.281 3.12-.057 3.938c-.083.2-.217.387-.379.532c-.213.189-.484.286-.728.425a3.4 3.4 0 0 0-1.28 1.247a3.4 3.4 0 0 0-.44 1.732c.002.28.053.563-.005.842a1.5 1.5 0 0 1-.269.592c-.542.707-2.515 1.821-3.384 2.023c-.803.187-1.198-.313-1.87-.623A3.3 3.3 0 0 0 12 20.503c-.482 0-.958.113-1.395.315c-.792.366-1.134.895-2.082.561c-.789-.279-1.535-.69-2.223-1.161c-.484-.331-.987-.668-1.176-1.244c-.108-.331-.049-.648-.047-.99a3.4 3.4 0 0 0-.44-1.732a3.3 3.3 0 0 0-.97-1.05c-.605-.427-1.234-.52-1.474-1.309c-.263-.868-.263-2.916 0-3.784c.067-.219.176-.404.329-.574c.232-.261.537-.368.834-.537c.42-.239.795-.556 1.083-.945a3.3 3.3 0 0 0 .623-1.667c.058-.637-.132-1.252.289-1.802c.252-.328.614-.57.949-.799c.482-.33.894-.569 1.42-.823c.396-.191.88-.442 1.347-.444c.487-.002.812.261 1.212.495A3.4 3.4 0 0 0 12 3.5c.482 0 .958-.114 1.395-.316c.581-.268 1.019-.741 1.707-.651M7.064 5.715c.119 2.215-.998 4.151-2.977 5.155a8.7 8.7 0 0 0 0 2.263c1.979 1.003 3.096 2.939 2.977 5.154c.61.468 1.248.838 1.958 1.133c1.86-1.212 4.096-1.212 5.956 0a8.6 8.6 0 0 0 1.958-1.133c-.119-2.215.998-4.15 2.977-5.154a8.7 8.7 0 0 0 0-2.263c-1.979-1.004-3.096-2.94-2.977-5.155a8.6 8.6 0 0 0-1.959-1.133c-1.859 1.212-4.095 1.212-5.954 0a8.6 8.6 0 0 0-1.959 1.133"/></svg>
                 </div>
             </div>
         </div>
@@ -3315,10 +3209,6 @@ function createSettingsPanel() {
                     <div class="nav-item" data-tab="tab-sitetheme">
                         <svg viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 3.58-9 8 0 4.42 4.03 8 9 8 1.1 0 2-.9 2-2 0-.5-.2-.95-.5-1.3-.3-.35-.5-.8-.5-1.3 0-1.1.9-2 2-2h1.5c2.49 0 4.5-2.01 4.5-4.5C21 5.02 17.03 3 12 3zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
                         <span class="nav-text">整站</span>
-                    </div>
-                    <div class="nav-item" data-tab="tab-workshop">
-                        <svg viewBox="0 0 24 24"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-2 .9-2 2v3.8h1.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7s2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>
-                        <span class="nav-text">创意工坊</span>
                     </div>
                     <div class="nav-item" data-tab="tab-ai">
                         <svg viewBox="0 0 24 24"><path d="M12 2l1.9 5.1L19 9l-5.1 1.9L12 16l-1.9-5.1L5 9l5.1-1.9L12 2zm6.5 11l.95 2.55L22 16.5l-2.55.95L18.5 20l-.95-2.55L15 16.5l2.55-.95L18.5 13zM5.5 14l.8 2.2L8.5 17l-2.2.8L5.5 20l-.8-2.2L2.5 17l2.2-.8L5.5 14z"/></svg>
@@ -3509,17 +3399,6 @@ function createSettingsPanel() {
                     <div class="tab-content" id="tab-typing">
                         <div class="row-card">
                             <div class="row-info">
-                                <div class="row-title">可视化编辑器（富文本）</div>
-                                <div class="row-desc">帖子编辑页把 Markdown 输入框换成类 Word 的富文本编辑器</div>
-                                <div class="row-credit">⚡ 由 <a href="https://github.com/GrantPome/PickScribe" target="_blank" rel="noopener">PickScribe</a> 提供支持 · 原作者 <b>Grant</b>（@GrantPome）</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="editorToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        <div class="row-card">
-                            <div class="row-info">
                                 <div class="row-title">启用自动加后缀</div>
                             </div>
                             <label class="toggle-switch">
@@ -3571,45 +3450,6 @@ function createSettingsPanel() {
                         </div>
                     </div>
 
-                    <div class="tab-content" id="tab-workshop">
-                        <div class="ws-installed-head">
-                            <button class="ws-btn primary" id="wsOpenFull" style="width:100%; padding:11px 14px;">🧩 打开创意工坊（整页）</button>
-                            <div class="ws-installed-tip">这里只管你已经装过的东西：改设置、停用、卸载。想装新的，去工坊逛。</div>
-                            <button class="ws-btn primary" id="wsUpdateAll" type="button" style="display:none; width:100%; margin-top:10px;">更新全部</button>
-                        </div>
-                        <div class="ws-top" style="display:none">
-                            <input type="text" class="ws-search" id="wsSearch" placeholder="搜索主题 / 插件 / 作者…">
-                            <button class="ws-btn" id="wsRefresh" title="从 jsDelivr 重新拉取社区清单"
-                                style="flex:0 0 auto; white-space:nowrap; padding:8px 10px; font-size:12px;">🌐 同步</button>
-                        </div>
-                        <div class="ws-status">
-                            <span id="wsStatusText">已安装 0 个 · 运行中 0 个</span>
-                            <div class="ws-tools">
-                                <button class="ws-btn" id="wsDevMode" type="button"
-                                    title="开发者模式：从本机选一个 .js 插件载入测试。代码只存在本机，不会上传到任何地方">开发者模式</button>
-                                <button class="ws-btn" id="wsSafeMode" type="button"
-                                    title="应急逃生：一键停用所有插件、摘掉主题皮肤，页面回到原生样子。安装状态不变，再点一次就恢复">应急逃生</button>
-                            </div>
-                        </div>
-                        <div class="ws-dev-bar" id="wsDevBar">
-                            <button class="ws-btn primary" id="wsDevPick" type="button">选择 .js 文件…</button>
-                            <input type="file" id="wsDevFile" accept=".js,.mjs,text/javascript,application/javascript">
-                            <div class="ws-dev-tip">
-                                只在本机沙盒里跑，不会上传。文件开头可写注释声明能力：<br>
-                                <code>/* @pickcat name: 我的插件 permissions: dom-read, ui-interaction hosts: api.example.com version: 0.0.1 */</code>
-                            </div>
-                        </div>
-                        <div class="ws-chips" id="wsChips" style="display:none">
-                            <div class="ws-chip active" data-filter="all">全部</div>
-                            <div class="ws-chip" data-filter="theme">个性主题</div>
-                            <div class="ws-chip" data-filter="plugin">功能增强</div>
-                            <div class="ws-chip" data-filter="ai">AI·第三方</div>
-                        </div>
-                        <div class="ws-grid" id="wsGrid">
-                            <div class="ws-empty">正在加载工坊清单…</div>
-                        </div>
-                    </div>
-
                     <div class="tab-content" id="tab-sitetheme"></div>
 
                     <div class="tab-content" id="tab-ai"></div>
@@ -3634,7 +3474,7 @@ function createSettingsPanel() {
                             <img class="logo-dark" src="${safeGetURL('icons/white_logo_about.png')}" alt="PICKCAT Plus">
                         </div>
                         <div class="row-card" style="flex-direction: column; align-items: flex-start; gap: 12px;">
-                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.99.1 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
+                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.99.2 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
                             <div class="update-row">
                                 <span id="updateStatus" class="update-status">检查中…</span>
                                 <button id="updateBtn" class="update-btn" type="button">检查更新</button>
@@ -3655,7 +3495,7 @@ function createSettingsPanel() {
                             </p>
                             <div style="display:flex; flex-direction:column; gap:6px;">
                                 <a href="https://github.com/lszh2012/Pickcat-Plus" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">👉 访问 GitHub 仓库</a>
-                                <a href="https://pickcat.dao3.fun/profile/01a0d3af-d524-7801-a9df-dea9be93072a" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">🐾 我的 PICKCAT 主页</a>
+                                <a href="https://shequ.pickcat.com/profile/01a0d3af-d524-7801-a9df-dea9be93072a" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">🐾 我的 PICKCAT 主页</a>
                                 <button id="onboardReplay" type="button" style="align-self:flex-start; background:none; border:none; padding:0; color:var(--primary); font-size:13px; cursor:pointer;">🎓 再看一次新手引导</button>
                                 <button id="openUi2" type="button" style="align-self:flex-start; background:none; border:none; padding:0; color:var(--primary); font-size:13px; cursor:pointer;">🎛 打开新版设置面板（实验）</button>
                             </div>
@@ -3671,7 +3511,7 @@ function createSettingsPanel() {
                             <ul class="about-contrib-list">
                                 <li>
                                     <b>Grant</b>（石榴 · <a class="about-link" href="https://github.com/GrantPome" target="_blank" rel="noopener">@GrantPome</a>）
-                                    <span>PickScribe 的作者。本扩展的「可视化编辑器」源自他的项目，裁剪后内置。</span>
+                                    <span>PickScribe 的作者。本扩展与 PickScribe 的联动接口来自他的项目。</span>
                                 </li>
                                 <li>
                                     <b>Helen.S</b>（<a class="about-link" href="https://github.com/Helencpu" target="_blank" rel="noopener">@Helencpu</a>）
@@ -3844,7 +3684,9 @@ function createSettingsPanel() {
 
     function syncThemeBallIcon() {
         if (!themeBall) return;
-        themeBall.setAttribute('title', siteDarkNow() ? '切换到亮色' : '切换到深色');
+        /* 跟 BewlyBewly 一样：标签显示的是「当前是什么模式」 */
+        themeBall.setAttribute('data-tip', siteDarkNow() ? '暗色模式' : '亮色模式');
+        themeBall.removeAttribute('title');
     }
 
     /* 切换期间必须把过渡关掉：否则页面上所有 `transition: background .3s` 会跟着慢慢变色，
@@ -4129,12 +3971,6 @@ function createSettingsPanel() {
             refresh: function (done) {
                 try { loadAllConfigs(done); } catch (e) { if (done) done(); }
             },
-            /* 打开整页工坊：只能让 background 开标签页，内容脚本直接开会被拦 */
-            openWorkshop: function () {
-                try {
-                    chrome.runtime.sendMessage({ type: 'pickcat-open', payload: { page: 'workshop' } });
-                } catch (e) {}
-            },
             /* 回退通道：打开旧版面板并切到指定 tab */
             openOldPanel: function (tabId) {
                 try {
@@ -4147,49 +3983,7 @@ function createSettingsPanel() {
                     aiApplyCfg(Object.assign({}, aiCfg, patch || {}));
                 } catch (e) {}
             },
-            /* ---- 创意工坊：已装列表与操作，供新版面板直接管理 ---- */
-            wsList: function () {
-                try {
-                    return catalog.filter(function (i) {
-                        return !i.hidden && isInstalled(i.id);
-                    }).map(function (i) {
-                        const rec = state.installed[i.id] || {};
-                        return {
-                            id: i.id,
-                            name: i.name || i.id,
-                            type: i.type || 'plugin',
-                            emoji: i.emoji || '',
-                            icon: i.icon || '',
-                            version: rec.version || i.version || '',
-                            enabled: rec.enabled !== false,
-                            hasSettings: !!(i.settings && i.settings.length),
-                            community: i.source === 'community',
-                            desc: i.desc || ''
-                        };
-                    });
-                } catch (e) {
-                    return [];
-                }
-            },
-            wsToggle: function (id) {
-                try { togglePlugin(id); } catch (e) {}
-            },
-            wsUninstall: function (id) {
-                try { uninstall(id); } catch (e) {}
-            },
-            wsOpenItemSettings: function (id) {
-                try { openPluginPage(id); } catch (e) {}
-            },
-            wsSafeMode: function (on) {
-                try { setSafeMode(!!on); } catch (e) {}
-            },
-            wsSafeModeOn: function () {
-                try { return !!state.safeMode; } catch (e) { return false; }
-            },
-            wsSync: function () {
-                try { refreshCommunity(); } catch (e) {}
-            },
-            wsCheckUpdate: function () {
+            checkUpdate: function () {
                 return checkUpdate(true).then(function () {
                     try {
                         return { latest: latestVersion || '', current: localVersion() };
@@ -4198,7 +3992,7 @@ function createSettingsPanel() {
                     }
                 });
             },
-            wsResetAll: function (done) {
+            resetAll: function (done) {
                 try {
                     chrome.storage.local.get(null, function (items) {
                         const keys = Object.keys(items || {}).filter(function (k) { return k.indexOf('pickcat') === 0; });
@@ -4267,11 +4061,6 @@ function createSettingsPanel() {
             shadow.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
             item.classList.add('active');
             pane.classList.add('active');
-            if (item.dataset.tab === 'tab-workshop') {
-                try { Workshop.onTabOpen(); } catch (e) { /* 工坊尚未挂载时忽略 */ }
-            } else if (item.dataset.tab.indexOf('tab-plug-') === 0) {
-                try { Workshop.onPluginTab(item.dataset.tab.slice('tab-plug-'.length)); } catch (e) { /* ignore */ }
-            }
         });
     }
 
@@ -4340,7 +4129,6 @@ function createSettingsPanel() {
     const customCursorFile = shadow.getElementById('customCursorFile');
 
     const suffixEnableToggle = shadow.getElementById('suffixEnableToggle');
-    const editorToggle = shadow.getElementById('editorToggle');
     const suffixSettingsArea = shadow.getElementById('suffix-settings-area');
     const suffixListEl = shadow.getElementById('suffixList');
     const newSuffixInput = shadow.getElementById('newSuffixInput');
@@ -4349,70 +4137,6 @@ function createSettingsPanel() {
     const randomToggle = shadow.getElementById('randomToggle');
     const toastToggle = shadow.getElementById('toastToggle');
     const resetAllBtn = shadow.getElementById('resetAllBtn');
-
-    // ★ 插件接管设置：置灰 + 「🔒 由 X 接管」标签，点标签当场释放
-    function lockTargets() {
-        return [
-            { key: 'pickcatBgUrl', els: [bgInput, saveBgBtn, uploadBgBtn] },
-            { key: 'pickcatBgBase64', els: [bgInput, saveBgBtn, uploadBgBtn], quiet: true },
-            { key: 'pickcatMaskEnabled', els: [maskToggle] },
-            { key: 'pickcatHideCat', els: [hideCatToggle] },
-            { key: 'pickcatKitten4', els: [kitten4Toggle] },
-            { key: 'pickcatCategoryList', els: [categoryListToggle] },
-            { key: 'pickcatCreationGrid', els: [creationGridToggle] },
-            { key: 'pickcatCursor', els: Array.prototype.slice.call(cursorItems) },
-            { key: 'pickcatCustomCursor', els: [customCursorFile], quiet: true }
-        ];
-    }
-
-    // 只还原「被接管置灰」的控件，别把 refreshPanelUI 自己加上的禁用状态一起放开
-    const claimDisabled = new Set();
-
-    function applyClaimLocks(claims) {
-        const defs = lockTargets();
-        defs.forEach((d) => {
-            d.els.forEach((el) => {
-                if (el && claimDisabled.has(el)) {
-                    el.disabled = false;
-                    el.removeAttribute('title');
-                    claimDisabled.delete(el);
-                }
-            });
-            const row = d.els[0] && d.els[0].closest ? d.els[0].closest('.row-card') : null;
-            if (row) { row.style.opacity = ''; row.classList.remove('locked-row'); }
-        });
-        shadow.querySelectorAll('.ws-lock-tag').forEach((n) => n.remove());
-
-        Object.keys(claims || {}).forEach((key) => {
-            const arr = claims[key];
-            if (!Array.isArray(arr) || !arr.length) return;
-            const rec = arr[arr.length - 1] || {};
-            const who = rec.name || rec.id || '插件';
-            defs.filter((d) => d.key === key).forEach((d) => {
-                d.els.forEach((el) => {
-                    if (!el) return;
-                    el.disabled = true;
-                    el.title = '该项正被「' + who + '」接管，卸载该插件后自动恢复';
-                    claimDisabled.add(el);
-                });
-                const row = d.els[0] && d.els[0].closest ? d.els[0].closest('.row-card') : null;
-                if (row) { row.style.opacity = '0.6'; row.classList.add('locked-row'); }
-                if (d.quiet) return;
-                const anchor = row || (d.els[0] && d.els[0].parentElement);
-                if (!anchor || anchor.querySelector('.ws-lock-tag')) return;
-                const tag = document.createElement('span');
-                tag.className = 'ws-lock-tag';
-                tag.textContent = '🔒 由「' + who + '」接管 · 点此释放';
-                tag.title = '点击立即释放该设置；插件可能显示异常，可在创意工坊重新安装';
-                tag.addEventListener('click', (ev) => {
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                    releaseClaim(key, rec.id);
-                });
-                anchor.appendChild(tag);
-            });
-        });
-    }
 
     function refreshPanelUI() {
         chrome.storage.local.get(null, (res) => {
@@ -4462,7 +4186,6 @@ function createSettingsPanel() {
             shortcutSettingsArea.classList.toggle('disabled-area', res.pickcatKitten4 !== true);
             renderEditorList();
 
-            applyClaimLocks(res[CLAIMS_KEY] || {});
             let currentCursor = res.pickcatCursor || 'default';
             cursorItems.forEach(item => {
                 if (item.dataset.val === currentCursor) item.classList.add('active');
@@ -4471,8 +4194,6 @@ function createSettingsPanel() {
 
             const isSuffixOn = res.pickcat_enabled === true;
             suffixEnableToggle.checked = isSuffixOn;
-            // 富文本编辑器默认开（键不存在视为 true）；它自己在 editor.js 里监听 storage 变化
-            editorToggle.checked = res.pickcat_editor_enabled !== false;
             if (isSuffixOn) {
                 suffixSettingsArea.classList.remove('disabled-area');
             } else {
@@ -4527,7 +4248,6 @@ function createSettingsPanel() {
                 suffixListEl.appendChild(div);
             });
 
-            applyClaimLocks(res[CLAIMS_KEY] || {});
         if (aiTab && aiTab.fill) { try { aiTab.fill(); } catch (e) {} }
             try { enhanceSelectBoxes(shadow); } catch (e) {}
         });
@@ -4566,14 +4286,14 @@ function createSettingsPanel() {
     addLinkBtn.addEventListener('click', () => {
         const title = String(newLinkTitle.value || '').trim().slice(0, 24);
         let url = String(newLinkUrl.value || '').trim();
-        if (!title) { newLinkTitle.focus(); Workshop.toast('先给这个入口起个名字喵', 2600, { tone: 'warn' }); return; }
-        if (!url) { newLinkUrl.focus(); Workshop.toast('还要填个链接喵', 2600, { tone: 'warn' }); return; }
+        if (!title) { newLinkTitle.focus(); pageToast('先给这个入口起个名字喵', { ms: 2600, tone: 'warn' }); return; }
+        if (!url) { newLinkUrl.focus(); pageToast('还要填个链接喵', { ms: 2600, tone: 'warn' }); return; }
         if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
         let ok = false;
         try { const u = new URL(url); ok = /^https?:$/.test(u.protocol); } catch (err) { ok = false; }
-        if (!ok) { Workshop.toast('链接格式不对，要 http(s) 地址喵', 2800, { tone: 'warn' }); return; }
+        if (!ok) { pageToast('链接格式不对，要 http(s) 地址喵', { ms: 2800, tone: 'warn' }); return; }
         const list = (config.customLinks || []).slice();
-        if (list.length >= 24) { Workshop.toast('最多只能加 24 个自定义入口', 2600, { tone: 'warn' }); return; }
+        if (list.length >= 24) { pageToast('最多只能加 24 个自定义入口', { ms: 2600, tone: 'warn' }); return; }
         list.push({
             id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
             title: title,
@@ -4877,9 +4597,6 @@ function createSettingsPanel() {
         pendingEditorIconKey = '';
         e.target.value = '';
     });
-    // 可视化编辑器：editor.js 自己监听 storage，这里只负责写值
-    editorToggle.addEventListener('change', (e) => saveState('pickcat_editor_enabled', e.target.checked));
-    
     suffixEnableToggle.addEventListener('change', (e) => {
         const isChecked = e.target.checked;
         if (isChecked) {
@@ -4925,7 +4642,7 @@ function createSettingsPanel() {
     saveLogoBtn.addEventListener('click', () => {
         if (logoInput.disabled) return alert('当前为本地图片，如需更换请先恢复默认');
         const v = normalizeImgInput(logoInput.value);
-        if (!v) { Workshop.toast('先贴一个图片链接或 ID 喵', 2600, { tone: 'warn' }); return; }
+        if (!v) { pageToast('先贴一个图片链接或 ID 喵', { ms: 2600, tone: 'warn' }); return; }
         chrome.storage.local.set({ pickcatLogo: v }, () => loadAllConfigs());
     });
     uploadLogoBtn.addEventListener('click', () => logoFileUpload.click());
@@ -4981,12 +4698,12 @@ function createSettingsPanel() {
     });
     saveLogoLightBtn.addEventListener('click', () => {
         const v = normalizeImgInput(logoLightInput.value);
-        if (!v) { Workshop.toast('先贴一个图片链接或 ID 喵', 2600, { tone: 'warn' }); return; }
+        if (!v) { pageToast('先贴一个图片链接或 ID 喵', { ms: 2600, tone: 'warn' }); return; }
         chrome.storage.local.set({ pickcatLogoLight: v }, () => loadAllConfigs());
     });
     saveLogoDarkBtn.addEventListener('click', () => {
         const v = normalizeImgInput(logoDarkInput.value);
-        if (!v) { Workshop.toast('先贴一个图片链接或 ID 喵', 2600, { tone: 'warn' }); return; }
+        if (!v) { pageToast('先贴一个图片链接或 ID 喵', { ms: 2600, tone: 'warn' }); return; }
         chrome.storage.local.set({ pickcatLogoDark: v }, () => loadAllConfigs());
     });
     uploadLogoLightBtn.addEventListener('click', () => logoLightFile.click());
@@ -5236,7 +4953,7 @@ function createSettingsPanel() {
             }
 
             if (d.type === 'pickscribe:link-ping') {
-                linksend({ source: 'pickcat-plus', type: 'pickcat:hello', version: pickcatVersion(), features: ['editor', 'workshop', 'dom-bridge'] });
+                linksend({ source: 'pickcat-plus', type: 'pickcat:hello', version: pickcatVersion(), features: [] });
             }
         });
 
@@ -5312,14 +5029,6 @@ function createSettingsPanel() {
 
     refreshPanelUI();
 
-    // 创意工坊：挂到侧栏第 4 个标签（延后一帧，等模块常量初始化完）
-    setTimeout(() => {
-        try {
-            Workshop.mount(shadow);
-        } catch (e) {
-            console.warn('[pickcat] 工坊初始化失败：', e);
-        }
-    }, 0);
 }
 
 // ==========================================
@@ -5844,7 +5553,7 @@ function loadAllConfigs(callback) {
     chrome.storage.local.get([
         'pickcatBgUrl', 'pickcatBgBase64', 'pickcatMaskEnabled', 'pickcatCursor', 'pickcatCustomCursor', 'pickcatLogo',
         'pickcatLogoLight', 'pickcatLogoDark', 'pickcatLogoSplit', 'pickcatSiteTheme',
-        'pickcatHideCat', 'pickcatKitten4', 'pickcatCategoryList', 'pickcatCreationGrid', CLAIMS_KEY,
+        'pickcatHideCat', 'pickcatKitten4', 'pickcatCategoryList', 'pickcatCreationGrid',
         'pickcatShortcutOn', 'pickcatCustomLinks', 'pickcatEditors',
         'pickcat_dev_mode'
     ], (res) => {
@@ -5858,34 +5567,33 @@ function loadAllConfigs(callback) {
             console.info('[PICKCAT Plus] v' + pickcatVersion() + (PICKCAT_DEV ? ' · 开发者模式已开启，详细信息会打印在这里' : ' · 开发者模式已关闭'));
         }
         pickcatBanner();
-        // 插件租约覆盖：只在内存里生效，不碰用户存的原始值
-        const claims = (res[CLAIMS_KEY] && typeof res[CLAIMS_KEY] === 'object') ? res[CLAIMS_KEY] : {};
-        const pick = (key, fallback) => claimedValue(claims, key, fallback);
 
-        config.hideCat = pick('pickcatHideCat', res.pickcatHideCat === true) === true;
-        config.kitten4 = pick('pickcatKitten4', res.pickcatKitten4 === true) === true;
-        config.categoryList = pick('pickcatCategoryList', res.pickcatCategoryList === true) === true;
-        config.creationGrid = pick('pickcatCreationGrid', res.pickcatCreationGrid === true) === true;
+        config.hideCat = res.pickcatHideCat === true;
+        config.kitten4 = res.pickcatKitten4 === true;
+        config.categoryList = res.pickcatCategoryList === true;
+        config.creationGrid = res.pickcatCreationGrid === true;
 
-        // 创作入口的细项：不参与主题接管，直接读
+        // 创作入口的细项：直接读
         config.shortcutOn = (res.pickcatShortcutOn && typeof res.pickcatShortcutOn === 'object') ? res.pickcatShortcutOn : {};
         config.customLinks = Array.isArray(res.pickcatCustomLinks) ? res.pickcatCustomLinks : [];
         config.editors = sanitizeEditors(res.pickcatEditors);
 
-        config.bgUrl = pick('pickcatBgUrl', res.pickcatBgUrl || '');
-        config.bgBase64 = pick('pickcatBgBase64', res.pickcatBgBase64 || '');
-        config.maskEnabled = pick('pickcatMaskEnabled', res.pickcatMaskEnabled === true) === true;
+    /* 新面板把输入框里的原文直接存进来：站内图床 ID 和应用时一样要先归一化，
+       否则只贴一串 ID 时会被当成相对地址，图就出不来 */
+    config.bgUrl = normalizeImgInput(res.pickcatBgUrl || '');
+    config.bgBase64 = res.pickcatBgBase64 || '';
+        config.maskEnabled = res.pickcatMaskEnabled === true;
 
         applyBackground(config.bgUrl, config.bgBase64, config.maskEnabled);
         
-        let cursorStyle = pick('pickcatCursor', res.pickcatCursor || 'default'); 
+        let cursorStyle = res.pickcatCursor || 'default'; 
         if (['style4', 'style5'].includes(cursorStyle)) cursorStyle = 'default';
-        injectCursorStyle(cursorStyle, pick('pickcatCustomCursor', res.pickcatCustomCursor || '')); 
+        injectCursorStyle(cursorStyle, res.pickcatCustomCursor || ''); 
 
         applyHideCat(config.hideCat);
-    config.logo = res.pickcatLogo || '';
-    config.logoLight = res.pickcatLogoLight || '';
-    config.logoDark = res.pickcatLogoDark || '';
+    config.logo = normalizeImgInput(res.pickcatLogo || '');
+    config.logoLight = normalizeImgInput(res.pickcatLogoLight || '');
+    config.logoDark = normalizeImgInput(res.pickcatLogoDark || '');
     config.logoSplit = res.pickcatLogoSplit === true;
     config.siteTheme = res.pickcatSiteTheme || null;
     applyLogo();
@@ -5904,7 +5612,6 @@ function loadAllConfigs(callback) {
     });
 }
 
-let lastSiteTheme = null;   // 记录上一次同步给工坊页的明暗，避免来回写 storage
 function syncShadowTheme() {
     const host = document.getElementById('pickcat-settings-host');
     if (!host) return;
@@ -5913,13 +5620,6 @@ function syncShadowTheme() {
     } else {
         host.classList.remove('pickcat-dark');
     }
-    // 工坊整页是独立的扩展页，拿不到站点 DOM，只能靠这个键知道现在该亮还是该暗
-    const nowTheme = isDarkMode() ? 'dark' : 'light';
-    if (nowTheme !== lastSiteTheme) {
-        lastSiteTheme = nowTheme;
-        try { chrome.storage.local.set({ pickcat_site_theme: nowTheme }); } catch (e) {}
-    }
-    checkThemeModeHint();
 }
 
 // ★ 核心修复：判空保护，确保 body 存在才监听
@@ -5992,2869 +5692,6 @@ chrome.storage.onChanged.addListener((changes) => {
     }
 });
 
-// ==========================================
-// 模块 6：创意工坊（主题 = 纯数据，插件 = 沙盒 code）
-// ==========================================
-const WS_STATE_KEY = 'pickcat_ws_state';
-const WS_DATA_PREFIX = 'pickcat_ws_data_';
-// 免责协议的版本号：内容有实质变化时 +1，所有用户会重新签一次
-const CONSENT_KEY = 'pickcat_ws_consent';
-const CONSENT_VERSION = 1;
-
-const WS_PERM_DEFS = {
-    'dom-read': { level: 'low', icon: '👀', label: '读取页面文字', desc: '只读当前页面的可见文字（用来取帖子正文）' },
-    'ui-interaction': { level: 'low', icon: '🧩', label: '添加界面元素', desc: '在你页面上加按钮和结果卡片，不会改动站点原有元素' },
-    'notify': { level: 'low', icon: '🔔', label: '弹出提示', desc: '右下角小提示，点一下就没' },
-    'clipboard-write': { level: 'mid', icon: '📋', label: '写入剪贴板', desc: '只能写，不能读你剪贴板里的其他内容' },
-    'storage': { level: 'mid', icon: '💾', label: '保存自己的配置', desc: '只写在插件自己的命名空间，读不到 PICKCAT 的其他设置' },
-    'network': { level: 'high', icon: '🌐', label: '联网', desc: '仅限清单里声明的域名，白名单之外的请求会被硬拦' },
-    // DOM 桥（锚点 + 子树代理）已经实装：声明 dom-write 必须给 anchor，
-    // 申请 dom-global 才能动锚点之外的整页结构。
-    'dom-write': { level: 'high', icon: '✏️', label: '改动页面（锚点内）', desc: '只能改它自己声明的那个区域，比如发帖编辑区' },
-    'dom-global': { level: 'high', icon: '💥', label: '改动整个页面', desc: '不限于锚点，可以重写整页结构，风险最高' }
-};
-
-const Workshop = (function () {
-    let shadow = null;
-    let els = {};
-    let catalog = [];
-    let state = { installed: {}, safeMode: false, pausedSkin: null };
-    let pluginData = {};
-    let filterCat = 'all';
-    let keyword = '';
-    let pendingConfirm = null;
-
-    let frame = null;
-    let frameReady = false;
-    let readyResolvers = [];
-    let cardSeq = 0;
-    let pageStyleInjected = false;
-
-    /* ---------------- 小工具 ---------------- */
-
-    function esc(s) {
-        return String(s == null ? '' : s)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-
-    function get(keys) {
-        return new Promise((resolve) => chrome.storage.local.get(keys, resolve));
-    }
-
-    function set(obj) {
-        return new Promise((resolve) => chrome.storage.local.set(obj, resolve));
-    }
-
-    function remove(keys) {
-        return new Promise((resolve) => chrome.storage.local.remove(keys, resolve));
-    }
-
-    function saveState() {
-        return set({ [WS_STATE_KEY]: state });
-    }
-
-    function savePluginData(id) {
-        return set({ [WS_DATA_PREFIX + id]: pluginData[id] || {} });
-    }
-
-    // 统一走页面级提示框（站点同款：右下角升起、卡片式）
-    function toast(text, ms, opts) {
-        const raw = String(text == null ? '' : text);
-        // 行首的 emoji 交给图标去表达，正文里删掉，免得「图标 + emoji」重复
-        const clean = raw.replace(/^(?:[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{1F1E6}-\u{1F1FF}\uFE0F])+\s*/u, '');
-        const tone = (opts && opts.tone) || (/失败|错误|不能|不可|无响应|被拦截|已停用|应急逃生|下架|未就绪/.test(clean) ? 'warn' :
-            (/成功|已保存|已安装|已添加|已复制|已更新|已启用|已卸载/.test(clean) ? 'ok' : 'info'));
-        pageToast(clean || raw, Object.assign({}, opts, { ms: ms || 3200, tone: tone }));
-    }
-    /* ---------------- 清单（内置 + 社区远程，零服务器：GitHub raw + jsDelivr 兜底） ---------------- */
-
-    // 源顺序很重要：raw.githubusercontent 的缓存只有 5 分钟，推完等一会儿就能拿到新的；
-    // jsDelivr 边缘缓存 12 小时（s-maxage=43200）且换 query 串也不刷新，只能靠 purge 工具，
-    // 所以它退到最后当兜底 —— raw 被墙的用户照样能用。
-    const CDN_BASES = [
-        'https://raw.githubusercontent.com/lszh2012/Pickcat-Plus/main/',
-        'https://raw.githubusercontent.com/lszh2012/Pickcat-Plus/master/',
-        'https://cdn.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/',
-        'https://fastly.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/',
-        'https://gcore.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/',
-        'https://testingcf.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/'
-    ];
-    // 手动「同步」时再加两个冷门镜像，尽量把最新内容捞回来
-    function cdnBases() {
-        return CDN_BASES.slice();
-    }
-    const CATALOG_CACHE_KEY = 'pickcat_ws_catalog_cache';
-    const REVOKED_CACHE_KEY = 'pickcat_ws_revoked';
-    const CATALOG_TTL = 24 * 60 * 60 * 1000;
-    const CATALOG_SOFT_TTL = 10 * 60 * 1000;
-    const CATALOG_LOCAL_TTL = 30 * 60 * 1000;
-    const REPO_URL = 'https://github.com/lszh2012/Pickcat-Plus';
-    const APPLY_KEYS = ['pickcatBgUrl', 'pickcatBgBase64', 'pickcatMaskEnabled', 'pickcatCursor', 'pickcatCustomCursor'];
-    const ID_RE = /^[a-z0-9][a-z0-9._-]{1,48}$/;
-    const PATH_RE = /^[A-Za-z0-9._\/-]+$/;
-    const HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
-    let remoteMerged = 0;
-    let remoteSyncedAt = 0;
-    let remoteUpdated = '';
-    // 撤回表：id -> { reason, at }。命中即「不再运行 / 不再允许安装」。
-    // 这是「维护者只有周末能上电脑」这个约束下唯一的保险：撤一条只要改一行 JSON。
-    let revoked = {};
-    let revokedAt = 0;
-
-    function str(v, max) {
-        return String(v == null ? '' : v).slice(0, max);
-    }
-
-    // 解析插件要「接管」的设置项（claims）
-    function parseClaims(list) {
-        if (!Array.isArray(list)) return undefined;
-        const out = [];
-        const seen = {};
-        for (let i = 0; i < list.length && out.length < CLAIM_MAX; i++) {
-            const c = list[i];
-            if (!c || typeof c !== 'object') continue;
-            const key = str(c.key, 40);
-            if (!CLAIM_KEY_TYPES[key] || seen[key]) continue;
-            const v = claimValueOk(key, c.value);
-            if (v === undefined) continue;
-            seen[key] = 1;
-            out.push({ key: key, value: v, label: str(c.label, 60) || key, reason: str(c.reason, 80) });
-        }
-        return out.length ? out : undefined;
-    }
-
-    // 装饰件：只能从能力目录里挑零件、只能调有限的几个参数。
-    // 清单里写一个不存在的类型，直接丢掉（不报错，免得整份主题装不上）。
-    const DECOR_TYPES = ['corner-web'];
-
-    function parseDecor(list) {
-        if (!Array.isArray(list)) return undefined;
-        const out = [];
-        const seen = {};
-        for (let i = 0; i < list.length && out.length < 4; i++) {
-            const raw = list[i];
-            const opt = (typeof raw === 'string') ? { type: raw } : (raw && typeof raw === 'object' ? raw : null);
-            if (!opt) continue;
-            const type = str(opt.type, 30);
-            if (DECOR_TYPES.indexOf(type) === -1 || seen[type]) continue;
-            seen[type] = 1;
-            const item = { type: type };
-            if (typeof opt.opacity === 'number' && isFinite(opt.opacity)) {
-                item.opacity = Math.max(0, Math.min(1, opt.opacity));
-            }
-            if (typeof opt.color === 'string' && opt.color.length <= 40 &&
-                /^[#a-zA-Z0-9(),.%\s]{3,40}$/.test(opt.color)) {
-                item.color = opt.color;
-            }
-            if (opt.emoji === false) item.emoji = false;
-            out.push(item);
-        }
-        return out.length ? out : undefined;
-    }
-
-    // 远程来的东西一律当不可信输入：字段白名单 + 长度上限 + 路径校验
-    function sanitizeItem(raw, base) {
-        if (!raw || typeof raw !== 'object') return null;
-        const id = str(raw.id, 50);
-        if (!ID_RE.test(id)) return null;
-        const type = raw.type === 'theme' ? 'theme' : (raw.type === 'plugin' ? 'plugin' : '');
-        if (!type) return null;
-
-        const trusted = TRUSTED_COMMUNITY_IDS.indexOf(id) >= 0;
-        const anchors = Array.isArray(raw.anchor)
-            ? raw.anchor.filter((a, i, arr) => DOM_ANCHOR_KINDS.indexOf(a) >= 0 && arr.indexOf(a) === i).slice(0, 4)
-            : [];
-        const item = {
-            id: id,
-            type: type,
-            name: str(raw.name, 40) || id,
-            emoji: str(raw.emoji, 8) || '📦',
-            category: str(raw.category, 20) || 'other',
-            author: str(raw.author, 40) || '匿名',
-            version: str(raw.version, 20) || '1.0.0',
-            desc: str(raw.desc, 240),
-            // hidden：不在工坊列表里展示，只留给开发自测（已装的仍然会跑，
-            // 卸载后不会再出现在「已下架」区，因为它本来就没上架）
-            hidden: raw.hidden === true,
-            mode: (raw.mode === 'dark' || raw.mode === 'light') ? raw.mode : 'any',
-            // 社区条目永远不能自称「官方 / 已审核」；白名单里的官方示例除外
-            verified: trusted ? 'official' : 'unverified',
-            source: 'community',
-            trusted: trusted,
-            __base: base
-        };
-        // 图标：emoji / 官方图床直链 / 小 data URI，其余丢弃
-        const rawIcon = typeof raw.icon === 'string' ? raw.icon.trim() : '';
-        if (rawIcon && rawIcon.length <= 26000 && (rawIcon.length <= 4 || DATA_IMG_RE.test(rawIcon) || imgUrlOk(rawIcon))) {
-            item.icon = rawIcon;
-        }
-        if (raw.preview && typeof raw.preview === 'object' && imgUrlOk(raw.preview.image)) {
-            item.preview = Object.assign({}, item.preview, { image: String(raw.preview.image).trim() });
-        }
-        const claims = parseClaims(raw.claims);
-        if (claims) item.claims = claims;
-
-        if (type === 'theme') {
-            const src = (raw.apply && typeof raw.apply === 'object') ? raw.apply : {};
-            const apply = {};
-            APPLY_KEYS.forEach((k) => {
-                if (src[k] === undefined || src[k] === null) return;
-                if (k === 'pickcatMaskEnabled') { apply[k] = src[k] === true; return; }
-                const v = str(src[k], k === 'pickcatBgBase64' ? 200000 : 20000);
-                if (v) apply[k] = v;
-            });
-            item.apply = apply;
-            if (typeof raw.cssFile === 'string' && raw.cssFile.length <= 200 &&
-                PATH_RE.test(raw.cssFile) && /\.css$/i.test(raw.cssFile) && raw.cssFile.indexOf('..') === -1) {
-                item.cssFile = raw.cssFile;
-            }
-            if (typeof raw.css === 'string' && raw.css.length <= 65536) item.css = raw.css;
-            // 主题至少要有一样「能看出效果」的东西：样式表、装饰件，或 apply 里的设置项
-            // （官方示例 theme-neon 就是只有 apply、没有 CSS 的最简形态）
-            const decor = parseDecor(raw.decor);
-            if (decor) item.decor = decor;
-            // 主题自己用 CSS 画整页背景时声明它，扩展会把站点那层不透明外壳让开
-            if (raw.pageBackground === true) item.pageBackground = true;
-            if (!item.cssFile && !item.css && !decor && !Object.keys(item.apply).length) return null;
-            item.htmlClass = (typeof raw.htmlClass === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(raw.htmlClass))
-                ? raw.htmlClass : ('pickcat-theme-' + String(id).replace(/^theme[-_]/i, ''));
-            return item;
-        }
-
-        // 插件
-        const perms = Array.isArray(raw.permissions) ? raw.permissions.filter((p) => WS_PERM_DEFS[p]) : [];
-        const hosts = Array.isArray(raw.hosts)
-            ? raw.hosts.filter((h) => typeof h === 'string' && HOST_RE.test(h)).slice(0, 12) : [];
-        if (perms.indexOf('network') !== -1 && !hosts.length) return null;   // 要联网必须给白名单
-        // 想改页面，就得说清楚改哪儿：要么给锚点，要么申请 dom-global（整页）
-        const wantsWrite = perms.indexOf('dom-write') !== -1 || perms.indexOf('dom-global') !== -1;
-        if (wantsWrite && !anchors.length && perms.indexOf('dom-global') === -1) return null;
-        item.permissions = perms;
-        item.hosts = hosts;
-        item.anchor = anchors;
-
-        const codePath = (typeof raw.entry === 'string' && PATH_RE.test(raw.entry) && /\.js$/i.test(raw.entry)) ? raw.entry
-            : (typeof raw.url === 'string' && PATH_RE.test(raw.url) && /\.js$/i.test(raw.url) ? raw.url : '');
-        if (!codePath || codePath.indexOf('..') !== -1) return null;
-        item.entry = codePath;
-        if (typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(raw.sha256)) item.sha256 = raw.sha256.toLowerCase();
-
-        if (Array.isArray(raw.settings)) {
-            const TYPES = ['text', 'password', 'select', 'number', 'switch'];
-            const fields = raw.settings.filter((f) => f && ID_RE.test(str(f.key, 50))).slice(0, 12).map((f) => {
-                const type = TYPES.indexOf(f.type) >= 0 ? f.type : 'text';
-                const out = {
-                    key: str(f.key, 50),
-                    label: str(f.label, 40) || str(f.key, 50),
-                    type: type,
-                    placeholder: str(f.placeholder, 60),
-                    hint: str(f.hint, 80)
-                };
-                if (type === 'switch') {
-                    out.default = !!f.default;
-                } else if (type === 'number') {
-                    out.default = typeof f.default === 'number' ? f.default : 0;
-                    if (typeof f.min === 'number') out.min = f.min;
-                    if (typeof f.max === 'number') out.max = f.max;
-                } else if (type === 'select') {
-                    const opts = (Array.isArray(f.options) ? f.options : []).slice(0, 20).map((o) => {
-                        if (o && typeof o === 'object') {
-                            const value = str(o.value, 60);
-                            if (!value) return null;
-                            return { value: value, label: str(o.label, 40) || value };
-                        }
-                        const v = str(o, 60);
-                        return v ? v : null;
-                    }).filter(Boolean);
-                    if (!opts.length) return null;          // 没有可选项的 select 直接丢掉
-                    out.options = opts;
-                    out.default = str(f.default, 60) || (typeof opts[0] === 'object' ? opts[0].value : opts[0]);
-                } else {
-                    out.default = str(f.default, 300);
-                }
-                return out;
-            }).filter(Boolean);
-            if (fields.length) item.settings = fields;
-        }
-        return item;
-    }
-
-    // 绝对路径拼到条目自己的源上（内置用 chrome-extension://，社区用 jsDelivr）
-    function assetUrl(item, rel) {
-        if (!rel) return '';
-        if (item.__base) return item.__base + String(rel).replace(/^\.?\//, '');
-        return chrome.runtime.getURL(rel);
-    }
-
-    // 样式表的红线检查：CSS 也能干坏事（外链追踪、老 IE 的 expression 之类）
-    function cssProblem(css) {
-        if (!css) return '样式为空';
-        if (css.length > 65536) return '样式超过 64KB';
-        // 先去注释再查，否则注释里提一句 @import 就被误杀了
-        const body = css.replace(/\/\*[\s\S]*?\*\//g, '');
-        const banned = [/@import/i, /behavior\s*:/i, /expression\s*\(/i, /-moz-binding/i, /javascript\s*:/i, /<\/?script/i];
-        for (let i = 0; i < banned.length; i++) {
-            if (banned[i].test(body)) return '样式里含有被禁止的写法';
-        }
-        const urls = body.match(/url\(\s*['"]?[^)'"]*/gi) || [];
-        for (let i = 0; i < urls.length; i++) {
-            const v = urls[i].replace(/url\(\s*['"]?/i, '').trim();
-            if (!/^data:/i.test(v)) return '样式引用了外部资源';
-        }
-        return '';
-    }
-
-    async function fetchJson(url, ms) {
-        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        const timer = setTimeout(() => { if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } } }, ms || 5000);
-        // raw.githubusercontent.com 的 max-age 是 300 秒，而且 GB 级代理/运营商可能缓存更久。
-        // 光靠 cache:'no-store' 不能 100% 保证拿到新内容，所以再拼一个时间戳把 URL 本身变掉。
-        const bust = /^https?:/i.test(url) ? (url + (url.indexOf('?') >= 0 ? '&' : '?') + '_pcb=' + Date.now()) : url;
-        try {
-            const res = await fetch(bust, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            return await res.json();
-        } finally {
-            clearTimeout(timer);
-        }
-    }
-
-    async function fetchCommunity() {
-        let lastErr = null;
-        const bases = cdnBases();
-        for (let i = 0; i < bases.length; i++) {
-            const base = bases[i];
-            try {
-                const json = await fetchJson(base + 'workshop/community.json', 8000);
-                const raw = Array.isArray(json && json.items) ? json.items : [];
-                return { items: raw.slice(0, 200), base: base, updated: str(json && json.updated, 40), local: 0 };
-            } catch (e) {
-                lastErr = e;
-                // 用 console.info 而不是 warn：源站偶尔抽风/超时属于正常降级，
-                // 用 warn 会被 Chrome 记进 chrome://extensions 的「错误」页，吓到用户。
-                const why = (e && e.name === 'AbortError') ? '请求超时' : ((e && e.message) || String(e));
-                dbg('[pickcat-workshop] 该源暂不可用，换下一个：' + base + '（' + why + '）');
-            }
-        }
-        // 六个源都挂了（或者仓库还没推上去）：退回扩展自带的 community.json，
-        // 这样刚装上的用户也能立刻看到社区主题，等 CDN 通了再自动换成最新的
-        try {
-            const res = await fetch(chrome.runtime.getURL('workshop/community.json'));
-            const json = await res.json();
-            const raw = Array.isArray(json && json.items) ? json.items : [];
-            dbg('[pickcat-workshop] 已回退到本地 community.json（' + raw.length + ' 条）');
-            return { items: raw.slice(0, 200), base: '', updated: str(json && json.updated, 40), local: 1 };
-        } catch (e) {
-            throw lastErr || e;
-        }
-    }
-
-    /* ---------------- 撤回表（revoked） ---------------- */
-
-    // 维护者把条目 id 写进 workshop/revoked.json，客户端最多 10 分钟就能停用它。
-    // 这是「事前审核」的替代品：宁可事后秒撤，也不让作者等一个周末。
-    function sanitizeRevoked(json) {
-        const out = {};
-        const src = (json && json.items && typeof json.items === 'object') ? json.items : {};
-        Object.keys(src).slice(0, 500).forEach((id) => {
-            if (!ID_RE.test(id)) return;
-            const v = src[id] || {};
-            out[id] = { reason: str(v.reason, 120) || '维护者已下架该条目', at: str(v.at, 40) };
-        });
-        return out;
-    }
-
-    async function fetchRevoked() {
-        const bases = cdnBases();
-        for (let i = 0; i < bases.length; i++) {
-            try {
-                const json = await fetchJson(bases[i] + 'workshop/revoked.json', 6000);
-                return { items: sanitizeRevoked(json), base: bases[i] };
-            } catch (e) { /* 没这个文件、或者这个源挂了，试下一个 */ }
-        }
-        try {
-            const res = await fetch(chrome.runtime.getURL('workshop/revoked.json'), { cache: 'no-store' });
-            if (!res.ok) return null;
-            return { items: sanitizeRevoked(await res.json()), base: 'local' };
-        } catch (e) {
-            return null;
-        }
-    }
-
-    async function loadRevoked(force) {
-        if (!force) {
-            try {
-                const cached = (await get([REVOKED_CACHE_KEY]))[REVOKED_CACHE_KEY];
-                if (cached && cached.items) {
-                    revoked = cached.items;
-                    revokedAt = cached.at || 0;
-                }
-                if (cached && Date.now() - (cached.at || 0) < CATALOG_SOFT_TTL) return;
-            } catch (e) { /* 缓存坏了就当没有 */ }
-        }
-        const got = await fetchRevoked();
-        if (!got) return;   // 拉不到就沿用已有的，绝不因为网络问题把「下架」当成「恢复」
-        revoked = got.items;
-        revokedAt = Date.now();
-        try {
-            await set({ [REVOKED_CACHE_KEY]: { items: revoked, at: revokedAt } });
-        } catch (e) { /* ignore */ }
-        await enforceRevoked();
-    }
-
-    function isRevoked(id) {
-        return !!(revoked && revoked[id]);
-    }
-
-    // 已装的东西被撤回了：插件停用 + 清 UI，主题还原
-    async function enforceRevoked() {
-        if (!state.installed) return;
-        const hits = Object.keys(revoked || {}).filter((id) => state.installed[id]);
-        if (!hits.length) return;
-        let changed = false;
-        for (let i = 0; i < hits.length; i++) {
-            const id = hits[i];
-            const rec = state.installed[id] || {};
-            const info = revoked[id] || {};
-            if (rec.revoked) continue;
-            rec.revoked = true;
-            rec.revokeReason = info.reason || '维护者已下架该条目';
-            delete rec.enabled;
-            changed = true;
-            if (rec.type === 'plugin') {
-                removePluginUi(id);
-            }
-            toast('⛔「' + (rec.name || id) + '」已被下架：' + rec.revokeReason, 9000);
-        }
-        if (changed) {
-            await saveState();
-            render();
-        }
-    }
-
-    function applyCommunity(payload, builtinIds) {
-        const kept = catalog.filter((i) => i.source !== 'community');
-        const items = (payload.items || []).filter((i) => i && i.id && !builtinIds[i.id]);
-        catalog = kept.concat(items);
-        remoteMerged = items.length;
-        remoteSyncedAt = payload.at || 0;
-        remoteUpdated = payload.updated || '';
-    }
-
-    async function refreshCommunity(builtinIds) {
-        try {
-            const got = await fetchCommunity();
-            const builtin = builtinIds || {};
-            if (!builtinIds) {
-                catalog.forEach((i) => { if (i.source !== 'community') builtin[i.id] = 1; });
-            }
-            const items = [];
-            const seen = {};
-            got.items.forEach((raw) => {
-                const it = sanitizeItem(raw, got.base);
-                if (!it) {
-                    // 方便投稿者自查：坏条目会被静默丢掉，但控制台留个线索（info 不进错误页）
-                    dbg('[pickcat-workshop] 丢弃不合格的社区条目：', raw && raw.id, raw && (raw.cssFile || raw.entry));
-                    return;
-                }
-                if (seen[it.id] || builtin[it.id]) return;
-                seen[it.id] = 1;
-                items.push(it);
-            });
-            const payload = { at: Date.now(), base: got.base, updated: got.updated, local: got.local ? 1 : 0, items: items };
-            applyCommunity(payload, builtin);
-            await set({ [CATALOG_CACHE_KEY]: payload });
-            await loadRevoked(true);
-            render();
-            dbg('[pickcat-workshop] 社区清单：源=' + got.base + ' updated=' + (got.updated || '-') + ' 条目=' + items.length +
-                ' 已下架=' + Object.keys(revoked).length);
-            return 'ok';
-        } catch (e) {
-            dbg('[pickcat-workshop] 社区清单拉取失败：', e && e.message || e);
-            return 'fail';
-        }
-    }
-
-    async function loadCatalog() {
-        // 1) 内置清单：永远可用，社区挂了也不影响
-        try {
-            const res = await fetch(chrome.runtime.getURL('workshop/builtin.json'));
-            const json = await res.json();
-            catalog = (Array.isArray(json.items) ? json.items : []).map((i) => Object.assign({ source: 'builtin', __base: '' }, i));
-        } catch (e) {
-            catalog = [];
-            toast('工坊清单加载失败：' + (e && e.message || e));
-        }
-        const builtinIds = {};
-        catalog.forEach((i) => { builtinIds[i.id] = 1; });
-
-        // 2) 社区清单：先用缓存，过期再拉（拉失败就静默只有内置）
-        try {
-            const cached = (await get([CATALOG_CACHE_KEY]))[CATALOG_CACHE_KEY];
-            // 本地回退的缓存只信 30 分钟，之后就重试 CDN（万一只是网络抖动）
-            const ttl = cached && cached.local ? CATALOG_LOCAL_TTL : CATALOG_TTL;
-            if (cached && Array.isArray(cached.items) && Date.now() - (cached.at || 0) < ttl) {
-                const stamped = cached.items.map((i) => Object.assign({ at: cached.at }, i));
-                applyCommunity({ items: stamped, at: cached.at }, builtinIds);
-                loadRevoked(false);   // 撤回表先读缓存，过期了它自己会去拉
-                if (Date.now() - (cached.at || 0) > CATALOG_SOFT_TTL) refreshCommunity(builtinIds);
-                return;
-            }
-        } catch (e) { /* 缓存坏了就当没有 */ }
-
-        await refreshCommunity(builtinIds);
-    }
-
-    function itemById(id) {
-        return catalog.find((i) => i.id === id) || null;
-    }
-
-    function isInstalled(id) {
-        return !!(state.installed && state.installed[id]);
-    }
-
-    function runningCount() {
-        if (state.safeMode) return 0;
-        return Object.keys(state.installed).filter((id) => {
-            const rec = state.installed[id];
-            return rec.type === 'plugin' && rec.enabled !== false;
-        }).length;
-    }
-
-    /* ---------------- 渲染 ---------------- */
-
-    function matchFilter(item) {
-        if (filterCat === 'all') return true;
-        if (filterCat === 'theme') return item.type === 'theme';
-        if (filterCat === 'plugin') return item.type === 'plugin' && item.category !== 'ai';
-        if (filterCat === 'ai') return item.category === 'ai';
-        return true;
-    }
-
-    function matchKeyword(item) {
-        if (!keyword) return true;
-        const hay = [item.name, item.desc, item.author, item.category, (item.permissions || []).join(' ')].join(' ').toLowerCase();
-        return hay.indexOf(keyword.toLowerCase()) !== -1;
-    }
-
-    // 逐段比版本号：1.2.10 > 1.2.9（字符串比会错）
-    function cmpVersion(a, b) {
-        const pa = String(a || '0').split('.');
-        const pb = String(b || '0').split('.');
-        for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-            const na = parseInt(pa[i], 10) || 0;
-            const nb = parseInt(pb[i], 10) || 0;
-            if (na !== nb) return na > nb ? 1 : -1;
-        }
-        return 0;
-    }
-
-    // 装着的版本 < 清单里的版本 → 返回 { from, to }，否则 null
-    function updateOf(item) {
-        const rec = item && state.installed[item.id];
-        if (!rec || !item.version || !rec.version) return null;
-        if (cmpVersion(rec.version, item.version) >= 0) return null;
-        return { from: rec.version, to: item.version };
-    }
-
-    function updateCount() {
-        return catalog.filter((i) => !i.hidden && updateOf(i)).length;
-    }
-
-    /* ---------------- 条目图标 ----------------
-     *
-     * 图标三种写法：
-     *   1. emoji（"🎃"）—— 零成本，兼容一切
-     *   2. 官方图床直链 https://pickcat.dao3.fun/api/v1/files/<id>
-     *      （只存引用不存图：仓库里不会有图片文件，也就不必为人家的图负责）
-     *   3. data:image/...;base64 —— 小图内联，上限 26KB
-     * 其它一律丢弃，回落到 emoji 或 📦。
-     */
-    const IMG_HOST_RE = /^https:\/\/pickcat\.dao3\.fun\/api\/v1\/files\/[A-Za-z0-9_-]{8,64}$/;
-    const DATA_IMG_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
-
-    function imgUrlOk(u) {
-        return typeof u === 'string' && u.length <= 320 && IMG_HOST_RE.test(String(u).trim());
-    }
-
-    function iconSrcOf(item) {
-        const ic = item && item.icon;
-        if (typeof ic !== 'string' || !ic) return '';
-        if (DATA_IMG_RE.test(ic) && ic.length <= 26000) return ic;
-        if (imgUrlOk(ic)) return String(ic).trim();
-        return '';
-    }
-
-    function iconHtml(item) {
-        const src = iconSrcOf(item);
-        if (src) {
-            return '<span class="ws-emoji ws-ico"><img src="' + esc(src) +
-                '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
-        }
-        const ic = item && item.icon;
-        const emo = (typeof ic === 'string' && ic && ic.length <= 4) ? ic : '';
-        return '<span class="ws-emoji">' + esc(emo || (item && item.emoji) || '📦') + '</span>';
-    }
-
-    function badgeOf(item) {
-        // 注意：这里刻意不出现「官方」二字。PICKCAT Plus 是第三方扩展，
-        // 在 PICKCAT 站内把「官方」等同于点猫官方，容易被读成冒充。
-        if (item.dev) return '<span class="ws-badge dev">本机</span>';
-        if (item.verified === 'official') return '<span class="ws-badge">✅ 内置</span>';
-        if (item.verified === 'reviewed') return '<span class="ws-badge">✅ 已审核</span>';
-        if (item.source === 'community') return '<span class="ws-badge warn">🌐 社区 · 未经审核</span>';
-        return '<span class="ws-badge warn">⚠️ 未审核</span>';
-    }
-
-    /* ---------------- 能力标签 ---------------- */
-    function permsTags(item) {
-        if (!item.permissions || !item.permissions.length) {
-            return item.dev ? '<span class="ws-tag">未声明任何能力</span>' : '';
-        }
-        return item.permissions.map((p) => {
-            const d = WS_PERM_DEFS[p];
-            const high = d && d.level === 'high' ? ' danger' : '';
-            return `<span class="ws-tag${high}">${esc((d && d.icon) || '·')} ${esc(p)}</span>`;
-        }).join('');
-    }
-
-    function modeTag(item) {
-        const m = item.mode || 'any';
-        if (m === 'any') return '';
-        const cur = isDarkMode() ? 'dark' : 'light';
-        const mismatch = cur !== m;
-        const label = m === 'dark' ? '🌙 深色专用' : '☀️ 浅色专用';
-        const tip = mismatch ? '当前页面是' + (cur === 'dark' ? '深色' : '浅色') + '模式，与该条目推荐的模式不一致'
-            : '与当前页面配色匹配';
-        return `<span class="ws-tag${mismatch ? ' warn' : ''}" title="${esc(tip)}">${label}${mismatch ? ' · 不匹配' : ''}</span>`;
-    }
-
-    function claimTags(item) {
-        const n = (item.claims || []).length;
-        if (!n) return '';
-        return `<span class="ws-tag claim" title="安装后会接管你的 ${n} 项设置；卸载或点面板里的「释放」即恢复原值">🔒 接管 ${n} 项设置</span>`;
-    }
-
-    function cardHtml(item) {
-        const inst = isInstalled(item.id);
-        const rec = state.installed[item.id] || {};
-        const rv = revoked[item.id] || null;
-        const up = updateOf(item);
-        // 没有 preview.bg 时，用主题自带的渐变直接画缩略图（零额外请求）
-        const gradBg = /gradient\(/i.test(String((item.apply || {}).pickcatBgUrl || '')) ? item.apply.pickcatBgUrl : '';
-        const previewBg = (item.preview && item.preview.bg) || gradBg;
-        const preview = previewBg ? `<div class="ws-preview" style="background:${esc(previewBg)}"></div>` : '';
-        const reportBtn = (item.source === 'community' && !rv)
-            ? `<button class="ws-btn" data-act="report" data-id="${esc(item.id)}" title="内容有问题？先看原帖评论区（作者回得更快），再点这里去仓库举报">⚑</button>`
-            : '';
-
-        const upBtn = up
-            ? `<button class="ws-btn primary" data-act="update" data-id="${esc(item.id)}" title="作者发布了 v${esc(up.to)}（你装的是 v${esc(up.from)}）。更新会保留你的设置，权限若有变化会让你再确认一次。">更新到 v${esc(up.to)}</button>`
-            : '';
-        let actions = '';
-        if (rv) {
-            actions = `<button class="ws-btn" disabled title="维护者已下架该条目：${esc(rv.reason)}">⛔ 已下架</button>` +
-                (inst ? `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>` : '');
-        } else if (item.__broken) {
-            actions = `<button class="ws-btn" disabled title="这个条目的文件已经被作者删除或改名，装不了；可以等作者修复或让作者重新投稿">⚠️ 资源缺失</button>`;
-        } else if (!inst) {
-            actions = `<button class="ws-btn primary" data-act="install" data-id="${esc(item.id)}">安装</button>` + reportBtn;
-        } else if (item.type === 'theme') {
-            actions = upBtn + `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>`;
-        } else {
-            const on = rec.enabled !== false;
-            if (rec.crashed) {
-                actions = upBtn + `<button class="ws-btn primary" data-act="revive" data-id="${esc(item.id)}" title="它上次因为死循环或无响应被强制停用了；确认没问题的话点这里重启">⚡ 已停用 · 重试</button>` +
-                    `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>`;
-            } else if (rec.needsConfirm) {
-                actions = upBtn + `<button class="ws-btn primary" data-act="reconfirm" data-id="${esc(item.id)}" title="作者更新了代码，需要你重新确认它申请的权限">🔐 代码已更新 · 重新确认</button>` +
-                    `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>`;
-            } else {
-                actions = upBtn +
-                    `<button class="ws-btn" data-act="toggle" data-id="${esc(item.id)}">${on ? '停用' : '启用'}</button>` +
-                    (item.settings ? `<button class="ws-btn" data-act="openPlugPage" data-id="${esc(item.id)}">设置</button>` : '') +
-                    reportBtn +
-                    `<button class="ws-btn danger" data-act="uninstall" data-id="${esc(item.id)}">卸载</button>`;
-            }
-        }
-
-        const settings = ''; // 设置都在插件专属页里，卡片只留管理动作
-        return `<div class="ws-card${rv ? ' ws-card-revoked' : ''}" data-card="${esc(item.id)}">
-            <div class="ws-card-head">
-                ${iconHtml(item)}
-                <span class="ws-name">${esc(item.name)}</span>
-                ${rv ? '<span class="ws-badge warn">⛔ 已下架</span>' : badgeOf(item)}
-                ${up ? `<span class="ws-badge warn">可更新 ${esc(up.to)}</span>` : ''}
-            </div>
-            <div class="ws-author">by ${esc(item.author || '匿名')}</div>
-            ${preview}
-            <div class="ws-desc">${esc(item.desc || '')}${rv ? '<br><strong>下架原因：' + esc(rv.reason) + '</strong>' : ''}</div>
-            <div class="ws-tags">${permsTags(item)}${modeTag(item)}${claimTags(item)}</div>
-            <div class="ws-actions">${actions}</div>
-            ${settings}
-        </div>`;
-    }
-
-    /* ---------------- 插件专属设置页 ----------------
-     * 装了带 settings 的插件，左侧导航会多一个属于它自己的 Tab。
-     * 工坊 Tab 只留管理（启用/停用/卸载），细节都挪到插件自己的页面里。
-     */
-
-    function settingsFieldsHtml(item) {
-        const saved = ((pluginData[item.id] || {}).settings) || {};
-        return item.settings.map((f) => {
-            const raw = saved[f.key];
-            const v = raw !== undefined ? raw : (f.default !== undefined ? f.default : '');
-            const label = '<label>' + esc(f.label || f.key) + '</label>';
-            const hint = f.hint ? '<div class="plug-hint">' + esc(f.hint) + '</div>' : '';
-            if (f.type === 'switch') {
-                return '<label class="plug-switch"><input type="checkbox" data-field="' + esc(f.key) +
-                    '" data-kind="bool" ' + (v ? 'checked' : '') + '><span>' + esc(f.label || f.key) + '</span></label>' + hint;
-            }
-            if (f.type === 'select') {
-                const opts = (f.options || []).map((o) => {
-                    const ov = typeof o === 'object' ? o.value : o;
-                    const ol = typeof o === 'object' ? (o.label || o.value) : o;
-                    return '<option value="' + esc(ov) + '" ' + (String(v) === String(ov) ? 'selected' : '') + '>' + esc(ol) + '</option>';
-                }).join('');
-                return label + '<select data-field="' + esc(f.key) + '">' + opts + '</select>' + hint;
-            }
-            if (f.type === 'number') {
-                return label + '<input type="number" data-field="' + esc(f.key) + '" value="' + esc(v) + '" ' +
-                    'min="' + (f.min !== undefined ? esc(f.min) : '') + '" max="' + (f.max !== undefined ? esc(f.max) : '') + '" ' +
-                    'placeholder="' + esc(f.placeholder || '') + '">' + hint;
-            }
-            return label + '<input type="' + (f.type === 'password' ? 'password' : 'text') + '" data-field="' + esc(f.key) + '" ' +
-                'value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '">' + hint;
-        }).join('');
-    }
-
-    // 哪些插件该有专属页：已安装 + 是插件 + 清单里声明了 settings
-    function pluginPageItems() {
-        return Object.keys(state.installed).map(itemById).filter((it) => {
-            return it && it.type === 'plugin' && it.settings && it.settings.length;
-        });
-    }
-
-    function pluginPageHtml(item) {
-        const rec = state.installed[item.id] || {};
-        const on = rec.enabled !== false;
-        const stateText = rec.crashed ? '已因无响应停用' : (on ? '运行中' : '已停用');
-        return '<div class="row-card" data-card="' + esc(item.id) + '" style="flex-direction: column; align-items: stretch;">' +
-            '<div class="plug-head">' + iconHtml(item) +
-            '<div><div class="plug-name">' + esc(item.name) + '</div>' +
-            '<div class="plug-meta">v' + esc(item.version || '?') + ' · ' + esc(item.author || '匿名') + ' · ' + esc(stateText) + '</div></div></div>' +
-            '<p class="plug-note" style="margin-top:10px;">' + esc(item.desc || '') + '</p>' +
-            '<div class="plug-form" style="margin-top:12px;">' + settingsFieldsHtml(item) +
-            '<div class="plug-hint">改完自动保存，插件会立刻收到新值。Key 之类的东西只存在本机 chrome.storage。</div></div>' +
-            '<div class="plug-actions">' +
-            '<button class="ws-btn" data-act="toggle" data-id="' + esc(item.id) + '">' + (on ? '停用' : '启用') + '</button>' +
-            '<button class="ws-btn danger" data-act="uninstall" data-id="' + esc(item.id) + '">卸载</button>' +
-            '</div></div>';
-    }
-
-    // 把「已装插件」和左侧导航 / Tab 面对齐：多的删掉，少的补上
-    function syncPluginTabs() {
-        if (!wsRoot) return;
-        const navBox = wsRoot.querySelector('.nav-inner') || wsRoot.querySelector('.nav-sidebar');
-        const navAbout = navBox ? navBox.querySelector('.nav-item[data-tab="tab-about"]') : null;
-        const area = wsRoot.querySelector('.content-area');
-        if (!navBox || !area) return;
-
-        const want = {};
-        pluginPageItems().forEach((it) => { want[it.id] = it; });
-
-        // 删掉不该存在的
-        navBox.querySelectorAll('.nav-item[data-tab^="tab-plug-"]').forEach((n) => {
-            const id = n.dataset.tab.slice('tab-plug-'.length);
-            if (want[id]) return;
-            n.remove();
-        });
-        area.querySelectorAll('.tab-content[id^="tab-plug-"]').forEach((p) => {
-            const id = p.id.slice('tab-plug-'.length);
-            if (want[id]) return;
-            const wasActive = p.classList.contains('active');
-            p.remove();
-            if (wasActive) {
-                const wk = wsRoot.querySelector('.nav-item[data-tab="tab-workshop"]');
-                if (wk) {
-                    wsRoot.querySelectorAll('.nav-item').forEach((i) => i.classList.remove('active'));
-                    wsRoot.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
-                    wk.classList.add('active');
-                    const pane = wsRoot.getElementById('tab-workshop');
-                    if (pane) pane.classList.add('active');
-                }
-            }
-        });
-
-        // 补上该有的（插在「关于」之前）
-        Object.keys(want).forEach((id) => {
-            const item = want[id];
-            if (!navBox.querySelector('.nav-item[data-tab="tab-plug-' + id + '"]')) {
-                const nav = document.createElement('div');
-                nav.className = 'nav-item';
-                nav.dataset.tab = 'tab-plug-' + id;
-                const src = iconSrcOf(item);
-                nav.innerHTML = src
-                    ? '<span class="nav-fig"><img src="' + esc(src) + '" referrerpolicy="no-referrer" alt=""></span>'
-                    : '<span class="nav-fig">' + esc(item.emoji || '🧩') + '</span>';
-                const txt = document.createElement('span');
-                txt.className = 'nav-text';
-                txt.textContent = item.name;
-                nav.appendChild(txt);
-                if (navAbout) navBox.insertBefore(nav, navAbout);
-                else navBox.appendChild(nav);
-            }
-            if (!area.querySelector('.tab-content[id="tab-plug-' + id + '"]')) {
-                const pane = document.createElement('div');
-                pane.className = 'tab-content';
-                pane.id = 'tab-plug-' + id;
-                pane.innerHTML = pluginPageHtml(item);
-                area.appendChild(pane);
-            } else {
-                // 值可能在别处改过（工坊卡片里也能改），进页面时刷一次
-                const pane = area.querySelector('.tab-content[id="tab-plug-' + id + '"]');
-                pane.innerHTML = pluginPageHtml(item);
-            }
-        });
-    }
-
-    // 从工坊卡片点「设置」→ 直接切到该插件的专属页
-    function openPluginPage(id) {
-        try { syncPluginTabs(); } catch (e) { /* ignore */ }
-        if (!wsRoot) return;
-        const nav = wsRoot.querySelector('.nav-item[data-tab="tab-plug-' + id + '"]');
-        if (!nav) { toast('这个插件的设置页还没准备好，重新打开面板试试喵', 4000); return; }
-        nav.click();
-    }
-
-    function onPluginTab(id) {
-        syncPluginTabs();
-        const item = itemById(id);
-        if (!item) return;
-        const pane = wsRoot && wsRoot.querySelector('.tab-content[id="tab-plug-' + id + '"]');
-        if (pane) { pane.innerHTML = pluginPageHtml(item); try { enhanceSelectBoxes(pane); } catch (e) {} }
-    }
-
-    // 已安装但清单里已经没有的条目（作者下架 / 目录被删），留一张卡片让它能被卸载    // 已安装但清单里已经没有的条目（作者下架 / 目录被删），留一张卡片让它能被卸载
-    function ghostHtml(id) {
-        const rec = state.installed[id] || {};
-        const kind = rec.type === 'plugin' ? '插件' : '主题';
-        return `<div class="ws-card" data-card="${esc(id)}">
-            <div class="ws-card-head">
-                <span class="ws-emoji">🗂</span>
-                <span class="ws-name">${esc(rec.name || id)}</span>
-                <span class="ws-badge warn">已下架</span>
-            </div>
-            <div class="ws-author">${esc(id)}</div>
-            <div class="ws-desc">这个${kind}已经不在清单里了，但本机还留着它写过的设置。卸载会把它们还原。</div>
-            <div class="ws-actions"><button class="ws-btn danger" data-act="uninstall" data-id="${esc(id)}">卸载</button></div>
-        </div>`;
-    }
-
-    function render() {
-        if (!els.grid) return;
-        syncDevItems();
-        const kw = keyword;
-        // hidden 的条目不在列表里露出（留作开发自测；已装的照常运行，卸载后也不会变成「已下架」）
-        // 这个 tab 现在是「已安装」管理页：只列装过的东西，逛新东西去 workshop.html
-        const list = catalog.filter((i) => !i.hidden && isInstalled(i.id) && matchFilter(i) && matchKeyword(i));
-        const ghosts = [];
-        if (!kw) {
-            const known = {};
-            catalog.forEach((i) => { known[i.id] = true; });
-            Object.keys(state.installed).forEach((id) => { if (!known[id]) ghosts.push(id); });
-        }
-        els.grid.innerHTML = (list.length || ghosts.length)
-            ? list.map(cardHtml).join('') + ghosts.map(ghostHtml).join('')
-            : '<div class="ws-empty">还没有装任何东西喵<br>点上面的「打开创意工坊」去逛逛</div>';
-        // 侧栏「插件专属页」跟着安装状态走
-        try { syncPluginTabs(); } catch (e) { /* ignore */ }
-
-        const upsAll = updateCount();
-        if (els.updateAll) {
-            els.updateAll.style.display = upsAll ? 'block' : 'none';
-            els.updateAll.textContent = `更新全部（${upsAll} 个）`;
-        }
-
-        const total = Object.keys(state.installed).length;
-        let line = `已安装 ${total} 个 · 运行中 ${runningCount()} 个`;
-        if (remoteMerged) {
-            const mins = remoteSyncedAt ? Math.max(0, Math.round((Date.now() - remoteSyncedAt) / 60000)) : -1;
-            line += ` · 🌐 社区 ${remoteMerged} 个` + (mins >= 0 ? `（${mins} 分钟前同步）` : '');
-            if (remoteUpdated) line += ` · 清单 ${String(remoteUpdated).slice(0, 16).replace('T', ' ')}`;
-        }
-        const ups = upsAll;
-        if (ups) line += ` · 可更新 ${ups} 个`;
-        els.status.textContent = line;
-        if (els.safeMode) {
-            els.safeMode.classList.toggle('on', !!state.safeMode);
-            els.safeMode.textContent = state.safeMode ? '逃生中 · 点此恢复' : '应急逃生';
-        }
-        if (els.devMode) {
-            els.devMode.classList.toggle('active', !!devMode);
-            els.devMode.textContent = devMode ? '开发者模式 · 开' : '开发者模式';
-        }
-        if (els.devBar) els.devBar.classList.toggle('show', !!devMode);
-        const claimIds = catalog.filter((i) => i.claims && i.claims.length).map((i) => i.id).join(',') || '(无)';
-        dbg('[pickcat-workshop] 渲染：条目 ' + catalog.length + ' 个 · 带接管声明 ' + claimIds);
-
-        Array.prototype.forEach.call(els.chips.children, (c) => {
-            c.classList.toggle('active', c.dataset.filter === filterCat);
-        });
-    }
-
-    /* ---------------- 权限确认 ---------------- */
-
-    /* ---------- 免责协议（首次进工坊 / 首次装插件必须签） ---------- */
-    let consentPromise = null;
-    let consentModal = null;
-    let hintShown = false;
-
-    function readConsent() {
-        return new Promise((resolve) => {
-            try {
-                chrome.storage.local.get([CONSENT_KEY], (res) => {
-                    if (chrome.runtime.lastError) return resolve(false);
-                    const c = (res && res[CONSENT_KEY]) || null;
-                    resolve(!!(c && c.v >= CONSENT_VERSION));
-                });
-            } catch (e) { resolve(false); }
-        });
-    }
-
-    function ensureConsent() {
-        // 同一次会话里多次调用只问一次
-        if (consentPromise) return consentPromise;
-        consentPromise = readConsent().then((ok) => {
-            if (ok) return true;
-            return new Promise((resolve) => showConsent(resolve));
-        }).then((ok) => {
-            consentPromise = null;
-            return ok;
-        });
-        return consentPromise;
-    }
-
-    function showConsent(done) {
-        if (consentModal) {
-            consentModal.__done = done;
-            consentModal.classList.add('open');
-            return;
-        }
-        const wrap = document.createElement('div');
-        wrap.className = 'ws-modal ws-consent';
-        wrap.innerHTML = `<div class="ws-modal-card" style="max-width:520px">
-            <h3 class="ws-modal-title">⚠️ 这个插件会跑代码</h3>
-            <p class="ws-modal-sub">只有插件需要这一步 —— <b>主题是纯数据，装主题不会弹这个</b>。签一次就够，以后不再问你。</p>
-            <div class="ws-perm-list">
-                <div class="ws-perm"><span>📜</span><span class="ws-perm-txt"><b>它跑在隔离的沙盒里</b><br>看不到你的账号、Cookie、输入框，也读不到网页内容。</span></div>
-                <div class="ws-perm"><span>🛡</span><span class="ws-perm-txt"><b>几个硬底线</b><br>沙盒物理断网（联网只能走我们代发 + 必须申报域名）；死循环 12 秒掐掉；代码一改就重新确认；随时能卸载或一键全停。</span></div>
-                <div class="ws-perm high"><span>⚠️</span><span class="ws-perm-txt"><b>挡不住的</b><br>我们没法逐行人工审核。插件可以在<b>它申报的域名</b>范围内把内容发出去（比如你填的 API Key）。所以：只装你愿意相信的作者，别填输不起的东西。</span></div>
-            </div>
-            <label class="ws-consent-check">
-                <input type="checkbox" id="wsConsentBox">
-                <span>我已阅读并理解以上内容，自愿承担使用第三方插件的风险。</span>
-            </label>
-            <div class="ws-modal-foot">
-                <button class="ws-btn" data-consent="no">先不用了</button>
-                <button class="ws-btn primary" data-consent="yes" id="wsConsentOk" disabled>同意并继续</button>
-            </div>
-        </div>`;
-        shadow.appendChild(wrap);
-        const box = wrap.querySelector('#wsConsentBox');
-        const okBtn = wrap.querySelector('#wsConsentOk');
-        box.addEventListener('change', () => { okBtn.disabled = !box.checked; });
-        wrap.addEventListener('click', (ev) => {
-            const act = ev.target && ev.target.dataset && ev.target.dataset.consent;
-            if (act !== 'yes' && act !== 'no') return;
-            if (act === 'yes' && !box.checked) return;
-            wrap.classList.remove('open');
-            box.checked = false;
-            okBtn.disabled = true;
-            if (act === 'yes') {
-                try {
-                    chrome.storage.local.set({ [CONSENT_KEY]: { v: CONSENT_VERSION, at: Date.now() } });
-                } catch (e) { /* 记不住就下次再问，不阻断使用 */ }
-            }
-            const fn = wrap.__done;
-            wrap.__done = null;
-            if (fn) fn(act === 'yes');
-        });
-        wrap.__done = done;
-        consentModal = wrap;
-        wrap.classList.add('open');
-    }
-
-    function ensureModal() {
-        if (els.modal) return els.modal;
-        const wrap = document.createElement('div');
-        wrap.className = 'ws-modal';
-        wrap.innerHTML = `<div class="ws-modal-card">
-            <h3 class="ws-modal-title"></h3>
-            <p class="ws-modal-sub"></p>
-            <div class="ws-perm-list"></div>
-            <div class="ws-modal-foot">
-                <button class="ws-btn" data-modal="cancel">取消</button>
-                <button class="ws-btn primary" data-modal="ok">信任并安装</button>
-            </div>
-        </div>`;
-        shadow.appendChild(wrap);
-        wrap.addEventListener('click', (ev) => {
-            const act = ev.target && ev.target.dataset && ev.target.dataset.modal;
-            if (!act) return;
-            wrap.classList.remove('open');
-            if (pendingConfirm) {
-                const fn = pendingConfirm;
-                pendingConfirm = null;
-                fn(act === 'ok');
-            }
-        });
-        els.modal = wrap;
-        els.modalTitle = wrap.querySelector('.ws-modal-title');
-        els.modalSub = wrap.querySelector('.ws-modal-sub');
-        els.modalList = wrap.querySelector('.ws-perm-list');
-        els.modalOk = wrap.querySelector('[data-modal="ok"]');
-        return wrap;
-    }
-
-    function confirmInstall(item, opts) {
-        const upd = (opts && opts.isUpdate) ? opts : null;
-        // 主题是纯数据（CSS + 几条设置），不跑代码，就不该让用户签一份「代码风险」协议。
-        // 只有真正会执行 JS 的插件才需要那一次确认，而且签一次就够了。
-        if (item.type === 'theme') return Promise.resolve(true);
-        // 本机插件（开发者模式）不签那份「别人写的代码」协议 —— 它本来就是你自己写的，
-        // 只存在本机。但能力清单照样摊开，点过才启动。
-        const dev = !!(opts && opts.dev) || !!item.dev;
-        return (dev ? Promise.resolve(true) : ensureConsent()).then((agree) => {
-            if (!agree) return false;
-            return new Promise((resolve) => {
-            const modal = ensureModal();
-            els.modalTitle.textContent = upd
-                ? `更新「${item.name}」到 v${item.version}`
-                : (dev ? `载入本机插件「${item.name}」` : `安装「${item.name}」`);
-            if (els.modalOk) els.modalOk.textContent = dev ? '载入并运行' : (upd ? '确认更新' : '信任并安装');
-            els.modalSub.textContent = upd
-                ? (upd.permsChanged
-                    ? '新版本申请的权限和之前不一样了，请先看清楚再更新。你的设置会保留，不会从零开始。'
-                    : '代码换新了，权限没有变化。你的设置会保留；更新后会重新加载插件。')
-                : (dev
-                    ? '这是你自己上传的插件文件，只在这台机器上运行。它声明了以下能力，确认后立刻在沙盒里启动；停用或卸载它就停。'
-                    : (item.type === 'theme'
-                    ? '这是一个主题包，纯数据、不含代码，会覆盖你当前的背景/指针设置（卸载时会还原）。'
-                    : '这是一个功能插件，代码将运行在受限沙盒里。它申请了以下能力：'));
-
-            // 更新时权限变多了，单独顶一条红块（比藏在列表里显眼）
-            const permBump = (upd && upd.permsChanged)
-                ? `<div class="ws-perm high"><span>⚠️</span><span class="ws-perm-txt"><b>权限有变化</b><br>` +
-                  `这个版本的权限声明与你装的那一版不同，请对照下面的清单再决定。</span></div>`
-                : '';
-
-            const communityWarn = (item.source === 'community' && !item.trusted)
-                ? `<div class="ws-perm high"><span>🌐</span><span class="ws-perm-txt"><b>社区内容，非官方</b><br>来自社区作者「${esc(item.author)}」，我们只做了自动检查，没有人工逐行审核。出问题请在工坊里卸载。</span></div>`
-                : '';
-
-            // 非社区条目也把作者写出来（社区块里已经带了作者，不重复）
-            const authorBlock = ((item.source !== 'community' || item.trusted) && item.author)
-                ? `<div class="ws-perm"><span>✍️</span><span class="ws-perm-txt">作者：${esc(item.author)}</span></div>`
-                : '';
-
-            // 明暗模式不匹配提醒
-            let modeWarn = '';
-            if (item.mode === 'dark' || item.mode === 'light') {
-                const cur = isDarkMode() ? 'dark' : 'light';
-                if (cur !== item.mode) {
-                    modeWarn = `<div class="ws-perm high"><span>${item.mode === 'dark' ? '🌙' : '☀️'}</span>` +
-                        `<span class="ws-perm-txt"><b>配色可能不搭</b><br>你当前是${cur === 'dark' ? '深色' : '浅色'}模式，` +
-                        `这个条目是给${item.mode === 'dark' ? '深色' : '浅色'}模式做的。装上去可能看不清文字，照样能装。</span></div>`;
-                }
-            }
-
-            // 安装后会接管的设置项
-            const claimBlock = (item.claims || []).length
-                ? `<div class="ws-perm claim"><span>🔒</span><span class="ws-perm-txt"><b>安装后会被接管的设置（${item.claims.length} 项）</b><br>` +
-                  item.claims.map((c) => '· ' + esc(c.label) + (c.reason ? '（' + esc(c.reason) + '）' : '')).join('<br>') +
-                  '<br>原值不会被覆盖，卸载后自动恢复。</span></div>'
-                : '';
-
-            if (item.type === 'theme') {
-                els.modalList.innerHTML = permBump + authorBlock + communityWarn + modeWarn + claimBlock + '<div class="ws-perm"><span class="ws-perm-txt">🎨 修改背景图 / 遮罩 / 鼠标指针</span></div>';
-            } else {
-                const perms = (item.permissions || []).map((p) => {
-                    const d = WS_PERM_DEFS[p] || { level: 'low', icon: '·', label: p, desc: '' };
-                    const cls = d.level === 'high' ? ' high' : '';
-                    return `<div class="ws-perm${cls}"><span>${esc(d.icon)}</span>` +
-                        `<span class="ws-perm-txt"><b>${esc(d.label)}</b><br>${esc(d.desc)}</span></div>`;
-                }).join('');
-                const hosts = (item.hosts || []).length
-                    ? `<div class="ws-perm high"><span>🌐</span><span class="ws-perm-txt"><b>可访问的域名</b><br>${esc(item.hosts.join('、'))}</span></div>`
-                    : '';
-                els.modalList.innerHTML = permBump + authorBlock + communityWarn + modeWarn + claimBlock + perms + hosts;
-            }
-
-                    pendingConfirm = resolve;
-                    modal.classList.add('open');
-                });
-        });
-    }
-
-    /* ---------------- 主题装饰件（decor：声明式，不开放 DOM） ----------------
-     * 主题是纯数据，不能往页面里塞节点 —— 但「四角蛛网」「点赞飞散粒子」这类
-     * 装饰又确实需要节点。折中办法：节点由扩展自己造，主题只能从能力目录里
-     * 挑零件 + 调参数（颜色 / 透明度 / 有没有表情）。这样既拿回了观感，
-     * 又不会让一份 CSS 包获得往页面注入任意 HTML 的能力。
-     */
-
-    const DECOR_LAYER_ID = 'pickcat-decor';
-    const DECOR_STYLE_ID = 'pickcat-decor-style';
-
-    // 左下角蛛网 + 蜘蛛的原始画法，取自 Helen.S 的万圣节主题（n 边形蛛网 + 垂吊蜘蛛）
-    const DECOR_WEB_SVG = `
-        <g stroke="__COLOR__" stroke-width="1.5" fill="none" stroke-linecap="round">
-            <line x1="0" y1="250" x2="250" y2="250"/>
-            <line x1="0" y1="250" x2="190" y2="64"/>
-            <line x1="0" y1="250" x2="106" y2="22"/>
-            <line x1="0" y1="250" x2="42" y2="150"/>
-            <line x1="0" y1="250" x2="150" y2="205"/>
-            <line x1="0" y1="250" x2="92" y2="118"/>
-            <line x1="0" y1="250" x2="30" y2="60"/>
-            <circle cx="0" cy="250" r="52"/>
-            <circle cx="0" cy="250" r="104"/>
-            <circle cx="0" cy="250" r="156"/>
-            <circle cx="0" cy="250" r="208"/>
-            <circle cx="0" cy="250" r="250"/>
-        </g>`;
-
-    const DECOR_WEB_EMOJI = `
-        <g text-anchor="middle" dominant-baseline="central">
-            <line x1="138" y1="150" x2="138" y2="158" stroke="__COLOR__" stroke-width="1" opacity=".85"/>
-            <text x="138" y="163" font-size="16">🎃</text>
-            <line x1="80" y1="100" x2="80" y2="108" stroke="__COLOR__" stroke-width="1" opacity=".85"/>
-            <text x="80" y="113" font-size="14">👻</text>
-            <line x1="178" y1="196" x2="178" y2="204" stroke="__COLOR__" stroke-width="1" opacity=".85"/>
-            <text x="178" y="209" font-size="13">🍬</text>
-        </g>`;
-
-    const DECOR_SPIDER = `
-        <g class="pc-spider">
-            <line x1="0" y1="0" x2="0" y2="14" stroke="__COLOR__" stroke-width="1" opacity=".8"/>
-            <g transform="translate(0 14)">
-                <circle r="3.2" fill="#1c0d30" stroke="#4a2a73" stroke-width="0.8"/>
-                <circle cy="3.4" r="4.6" fill="#241038" stroke="#4a2a73" stroke-width="0.8"/>
-                <g stroke="#241038" stroke-width="1.1" stroke-linecap="round">
-                    <line x1="-2.5" y1="1.5" x2="-7" y2="-2"/>
-                    <line x1="-3.5" y1="2.5" x2="-8.5" y2="1"/>
-                    <line x1="-3.5" y1="4" x2="-8.5" y2="5"/>
-                    <line x1="-2.5" y1="5.5" x2="-6.5" y2="8.5"/>
-                    <line x1="2.5" y1="1.5" x2="7" y2="-2"/>
-                    <line x1="3.5" y1="2.5" x2="8.5" y2="1"/>
-                    <line x1="3.5" y1="4" x2="8.5" y2="5"/>
-                    <line x1="2.5" y1="5.5" x2="6.5" y2="8.5"/>
-                </g>
-            </g>
-        </g>`;
-
-    // 能力目录：键名就是清单里可以写的东西，别的一律拒绝
-    const DECOR_PARTS = {
-        'corner-web': {
-            label: '四角蛛网 + 垂吊蜘蛛',
-            need: [],
-            build: function (opt) {
-                const color = typeof opt.color === 'string' && /^[#a-zA-Z0-9(),.%\s]{3,40}$/.test(opt.color)
-                    ? opt.color : 'rgba(210, 182, 250, 0.72)';
-                const emoji = opt.emoji !== false;
-                const outer = document.createElement('div');
-                outer.className = 'pc-decor-layer';
-                outer.setAttribute('aria-hidden', 'true');
-                ['l', 'r'].forEach((side) => {
-                    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                    svg.setAttribute('viewBox', '0 0 250 250');
-                    svg.setAttribute('width', '150');
-                    svg.setAttribute('height', '150');
-                    svg.setAttribute('class', 'pc-decor-web ' + side);
-                    const body = DECOR_WEB_SVG.replace(/__COLOR__/g, color)
-                        + (emoji ? DECOR_WEB_EMOJI.replace(/__COLOR__/g, color) : '')
-                        + (side === 'l'
-                            ? '<g transform="translate(88 52) scale(0.9)">' + DECOR_SPIDER.replace(/__COLOR__/g, color) + '</g>'
-                            : '<g transform="translate(162 52) scale(-0.9 0.9)">' + DECOR_SPIDER.replace(/__COLOR__/g, color) + '</g>');
-                    svg.innerHTML = body;
-                    outer.appendChild(svg);
-                });
-                if (typeof opt.opacity === 'number') {
-                    outer.style.opacity = String(Math.max(0, Math.min(1, opt.opacity)));
-                }
-                return outer;
-            }
-        }
-    };
-
-    function ensureDecorStyle() {
-        if (document.getElementById(DECOR_STYLE_ID)) return;
-        const st = document.createElement('style');
-        st.id = DECOR_STYLE_ID;
-        st.textContent = [
-            '#' + DECOR_LAYER_ID + '{position:fixed;inset:0;pointer-events:none;z-index:2147482000;overflow:hidden}',
-            '#' + DECOR_LAYER_ID + ' .pc-decor-layer{position:absolute;inset:0}',
-            '#' + DECOR_LAYER_ID + ' .pc-decor-web{position:absolute;bottom:-6px;width:150px;height:150px}',
-            '#' + DECOR_LAYER_ID + ' .pc-decor-web.l{left:-6px;transform-origin:0% 100%}',
-            '#' + DECOR_LAYER_ID + ' .pc-decor-web.r{right:-6px;transform:scaleX(-1);transform-origin:100% 100%}',
-            '#' + DECOR_LAYER_ID + ' .pc-spider{transform-origin:0 0;animation:pickcatSpiderSwing 7s ease-in-out infinite}',
-            '@keyframes pickcatSpiderSwing{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}',
-            '@media (max-width:640px){#' + DECOR_LAYER_ID + ' .pc-decor-web{width:104px;height:104px}}'
-        ].join('\n');
-        (document.head || document.documentElement).appendChild(st);
-    }
-
-    // 把条目里的 decor 声明变成节点；不合法的一律忽略，绝不因此装不上主题
-    function applyDecor(item) {
-        removeDecor();
-        if (!item || !item.decor || !item.decor.length) return;
-        ensureDecorStyle();
-        const layer = document.createElement('div');
-        layer.id = DECOR_LAYER_ID;
-        layer.setAttribute('aria-hidden', 'true');
-        item.decor.forEach((raw) => {
-            const opt = (typeof raw === 'string') ? { type: raw } : (raw || {});
-            const part = DECOR_PARTS[opt.type];
-            if (!part) return;
-            try {
-                layer.appendChild(part.build(opt));
-            } catch (e) {
-                dbg('[pickcat] 装饰件 ' + opt.type + ' 渲染失败：', e && e.message);
-            }
-        });
-        if (!layer.childNodes.length) return;
-        (document.body || document.documentElement).appendChild(layer);
-    }
-
-    function removeDecor() {
-        const layer = document.getElementById(DECOR_LAYER_ID);
-        if (layer) layer.remove();
-        const st = document.getElementById(DECOR_STYLE_ID);
-        if (st) st.remove();
-    }
-
-    /* ---------------- 主题皮肤（纯 CSS 皮肤包） ---------------- */
-
-    const SKIN_STYLE_ID = 'pickcat-ws-theme-style';
-    let skinCssCache = null;
-
-    function skinClassOf(item) {
-        return item && item.htmlClass ? item.htmlClass : 'pickcat-theme-' + String(item ? item.id : '').replace(/^theme[-_]/i, '');
-    }
-
-    function removeSkin() {
-        const styleTag = document.getElementById(SKIN_STYLE_ID);
-        if (styleTag) styleTag.remove();
-        const active = state.skin;
-        if (active && active.cls) document.documentElement.classList.remove(active.cls);
-        removeDecor();
-        bgThemeStrip = false;
-        syncBgStrip();
-        state.skin = null;
-        activeThemeMode = 'any';
-        activeThemeName = '';
-    }
-
-    async function fetchSkinCss(item) {
-        if (item.css) return String(item.css);
-        if (!item.cssFile) return '';
-        if (skinCssCache && skinCssCache.id === item.id) return skinCssCache.css;
-        const url = assetUrl(item, item.cssFile);
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const raw = await res.text();
-        const bad = cssProblem(raw);
-        if (bad) throw new Error(bad);
-        // 防止样式表里塞 </style> 提前闭合标签
-        skinCssCache = { id: item.id, css: raw.replace(/<\/style/gi, '<\\/style') };
-        return skinCssCache.css;
-    }
-
-    async function applySkin(item) {
-        if (!item) return true;
-        let css = '';
-        if (item.css || item.cssFile) {
-            try {
-                css = await fetchSkinCss(item);
-            } catch (e) {
-                console.warn('[pickcat] 主题样式加载失败：', e);
-                toast('「' + item.name + '」的样式表加载失败');
-                return false;
-            }
-        }
-        // 换主题前先把上一套（样式表 / 类名 / 装饰件）全摘掉，
-        // 否则从「带 CSS 的主题」切到「只有配色或装饰的主题」会留一堆残影
-        removeSkin();
-        if (css) {
-            const styleTag = document.createElement('style');
-            styleTag.id = SKIN_STYLE_ID;
-            styleTag.textContent = css;
-            (document.head || document.documentElement).appendChild(styleTag);
-        }
-        const cls = skinClassOf(item);
-        document.documentElement.classList.add(cls);
-        applyDecor(item);
-        // 主题自带整页背景时，帮它把站点那层不透明外壳扒掉（否则背景被盖住）
-        bgThemeStrip = !!item.pageBackground;
-        syncBgStrip();
-        // 主题样式表刚插到 head 末尾；用户自己的整站自定义要压过它，重新挂到最后
-        try { applySiteTheme(); } catch (e) { /* ignore */ }
-        state.skin = { id: item.id, cls: cls };
-        // 记住这套皮肤的配色倾向，供 syncShadowTheme 做「模式不搭」提醒
-        activeThemeMode = item.mode || 'any';
-        activeThemeName = item.name || '';
-        themeModeWarned = false;
-        return true;
-    }
-
-    /* ---------------- 安装 / 卸载 ---------------- */
-
-    // 把插件的 claims 登记进租约栈（后装的优先），不覆盖用户原值
-    async function pushClaims(item) {
-        if (!item.claims || !item.claims.length) return;
-        const res = await get([CLAIMS_KEY]);
-        const claims = (res[CLAIMS_KEY] && typeof res[CLAIMS_KEY] === 'object') ? res[CLAIMS_KEY] : {};
-        item.claims.forEach((c) => {
-            const arr = Array.isArray(claims[c.key]) ? claims[c.key].filter((x) => x && x.id !== item.id) : [];
-            if (arr.length >= CLAIM_MAX_PER_KEY) return;   // 抢的插件太多，这一项就不接了
-            arr.push({ id: item.id, name: item.name, value: c.value, label: c.label, at: Date.now() });
-            claims[c.key] = arr;
-        });
-        await set({ [CLAIMS_KEY]: claims });
-    }
-
-    // 撕掉某个插件的全部租约
-    async function dropClaims(id) {
-        const res = await get([CLAIMS_KEY]);
-        const claims = (res[CLAIMS_KEY] && typeof res[CLAIMS_KEY] === 'object') ? res[CLAIMS_KEY] : {};
-        let changed = false;
-        Object.keys(claims).forEach((k) => {
-            const arr = Array.isArray(claims[k]) ? claims[k] : [];
-            const next = arr.filter((x) => !(x && x.id === id));
-            if (next.length !== arr.length) {
-                changed = true;
-                if (next.length) claims[k] = next; else delete claims[k];
-            }
-        });
-        if (changed) await set({ [CLAIMS_KEY]: claims });
-    }
-
-    async function install(item, opts) {
-        // 从整页工坊调过来时，确认弹窗已经在那一边弹过了（这边弹用户看不见）
-        if (!opts || !opts.skipConfirm) {
-            const ok = await confirmInstall(item);
-            if (!ok) return;
-        }
-
-        if (item.type === 'theme') {
-            const keys = Object.keys(item.apply || {});
-            // 更新时沿用上一次记录的「原生值」，否则会把主题自己的值当成原值存下来
-            let prev = (opts && opts.keepPrev) || null;
-            if (!prev) {
-                const prevRes = await get(keys);
-                prev = {};
-                keys.forEach((k) => { prev[k] = prevRes[k]; });
-            }
-            await set(item.apply || {});
-            const skinOk = await applySkin(item);
-            if (!skinOk) {
-                // 样式表 404 / 被删：标成「资源缺失」，卡片上直接提示，别让人反复点
-                item.__broken = true;
-                render();
-                // 样式表没加载 / 没过审：别把设置改到半截状态
-                const back = {};
-                Object.keys(prev).forEach((k) => { back[k] = prev[k] === undefined ? '' : prev[k]; });
-                if (Object.keys(back).length) await set(back);
-                loadAllConfigs();
-                return;
-            }
-            state.installed[item.id] = { type: 'theme', version: item.version, name: item.name, prev: prev, claimVer: item.version, at: Date.now() };
-        } else {
-            state.installed[item.id] = {
-                type: 'plugin',
-                version: item.version,
-                name: item.name,
-                enabled: true,
-                permissions: item.permissions || [],
-                hosts: item.hosts || [],
-                claimVer: item.version,
-                at: Date.now()
-            };
-            if (!pluginData[item.id]) {
-                const defaults = {};
-                (item.settings || []).forEach((f) => { if (f.default !== undefined) defaults[f.key] = f.default; });
-                pluginData[item.id] = { settings: defaults };
-                await savePluginData(item.id);
-            }
-        }
-
-        await pushClaims(item);
-        await saveState();
-        render();
-        loadAllConfigs();
-        if (panelRefreshHook) { try { panelRefreshHook(); } catch (e) { /* ignore */ } }
-        if (item.type === 'theme') {
-            toast(`已应用主题「${item.name}」`);
-        } else {
-            toast(`已安装「${item.name}」`);
-            await runPlugins();
-        }
-    }
-
-    // 作者更新了代码：重新走一遍「权限确认」，确认后放行新指纹
-    // 更新 = 用新条目再装一遍，但保留「原来的设置」与主题的原生值快照。
-    // 插件如果改了权限 / hosts，会在这里重新走一次确认 —— 不能悄悄扩权。
-    async function updateItem(item) {
-        const rec = state.installed[item.id];
-        if (!rec) { toast('它还没装呢喵'); return; }
-        if (item.type === 'plugin') {
-            const permsChanged = JSON.stringify(rec.permissions || []) !== JSON.stringify(item.permissions || [])
-                || JSON.stringify(rec.hosts || []) !== JSON.stringify(item.hosts || []);
-            const ok = await confirmInstall(item, { isUpdate: true, permsChanged: permsChanged });
-            if (!ok) return;
-            sendToSandbox({ type: 'stop', payload: { id: item.id } });
-            removePluginUi(item.id);
-            delete rec.crashed;
-            delete rec.crashReason;
-            delete rec.needsConfirm;
-            delete rec.newHash;
-            delete rec.codeHash;
-            rec.enabled = true;
-        }
-        await install(item, { skipConfirm: true, keepPrev: rec.prev });
-        if (item.type === 'plugin') {
-            await saveState();
-            runPlugins();
-        }
-        toast(`「${item.name}」已更新到 v${item.version}`);
-    }
-
-    // 一次把能更的都更掉（权限有变化的会依次弹确认，取消就跳过它）
-    async function updateAll() {
-        const list = catalog.filter((i) => !i.hidden && updateOf(i));
-        if (!list.length) { toast('都是最新的喵'); return; }
-        let ok = 0;
-        for (const it of list) {
-            const before = state.installed[it.id] && state.installed[it.id].version;
-            await updateItem(it);
-            if (state.installed[it.id] && state.installed[it.id].version !== before) ok++;
-        }
-        if (ok) toast(`已更新 ${ok} 个条目`);
-    }
-
-    async function reconfirm(item) {
-        const ok = await confirmInstall(item);
-        if (!ok) return;
-        const rec = state.installed[item.id];
-        if (!rec) return;
-        rec.needsConfirm = false;
-        if (rec.newHash) { rec.codeHash = rec.newHash; delete rec.newHash; }
-        await saveState();
-        render();
-        toast('已确认「' + item.name + '」的新版本，插件马上就绪');
-        runPlugins();
-    }
-
-    async function uninstall(id) {
-        const item = itemById(id);
-        const rec = state.installed[id];
-
-        // 先无条件通知沙盒停机 —— 哪怕本地记录已经没了。
-        // 状态有可能被重置/串档过（比如手工清过 storage），那记录不在、
-        // 但沙盒里那份代码还在跑；这时候如果提前 return，就永远停不掉它。
-        sendToSandbox({ type: 'stop', payload: { id: id } });
-
-        if (!rec) {
-            // 记录不在也要把残留的界面与数据清干净
-            domUnobserveAll(id);
-            removePluginUi(id);
-            delete state.installed[id];
-            await saveState();
-            render();
-            dbg('[pickcat-workshop] 卸载了一个没有记录的条目（已强制停机）：' + id);
-            toast('已卸载「' + (item ? item.name : id) + '」（并强制停掉了残留进程）' + reportHint(item));
-            return;
-        }
-
-        if (rec.type === 'theme') {
-            const prev = rec.prev || {};
-            const patch = {};
-            Object.keys(prev).forEach((k) => { patch[k] = prev[k] === undefined ? '' : prev[k]; });
-            if (Object.keys(patch).length) await set(patch);
-            if (state.skin && state.skin.id === id) removeSkin();
-            loadAllConfigs();
-        } else {
-            // stop 已经在函数开头发过了，这里只清界面与数据
-            domUnobserveAll(id);
-            removePluginUi(id);
-            await remove([WS_DATA_PREFIX + id]);
-            delete pluginData[id];
-            // 本机插件（开发者模式）的源码也存在 local 里，卸载时一并清掉
-            if (rec.dev) await remove([DEV_CODE_PREFIX + id]);
-        }
-
-        await dropClaims(id);
-        // 逃生模式里卸载主题时，皮肤已经被摘掉、只留在 pausedSkin 里。
-        // 不清掉这个标记，关掉逃生开关就会把「已经卸载的主题」重新贴回去 —— 看起来就是复活。
-        if (state.pausedSkin === id) state.pausedSkin = null;
-        delete state.installed[id];
-        await saveState();
-        render();
-        loadAllConfigs();
-        if (panelRefreshHook) { try { panelRefreshHook(); } catch (e) { /* ignore */ } }
-        // 逃生模式里卸载的，大概率是「感觉不对劲」才卸的 —— 顺手把举报入口说一声。
-        toast(`已卸载「${item ? item.name : id}」` + reportHint(item), 6000);
-    }
-
-    async function togglePlugin(id) {
-        const rec = state.installed[id];
-        if (!rec) return;
-        rec.enabled = rec.enabled === false;
-        await saveState();
-        render();
-        if (rec.enabled === false) {
-            sendToSandbox({ type: 'stop', payload: { id: id } });
-            removePluginUi(id);
-            toast('已停用，刷新页面后彻底消失');
-        } else {
-            await runPlugins();
-            toast('已启用');
-        }
-    }
-
-    async function setSafeMode(on) {
-        const next = !!on;
-        const was = !!state.safeMode;
-        state.safeMode = next;
-        await saveState();
-        if (next && !was) {
-            // 「应急逃生」= 一键回到原生页面：插件全停 + 主题皮肤摘掉（CSS/类名/装饰件）
-            // 先记下当前主题，松手时好原样贴回去；安装状态一律不动，不是卸载。
-            if (state.skin && state.skin.id) state.pausedSkin = state.skin.id;
-            Object.keys(state.installed).forEach((id) => {
-                if (state.installed[id].type === 'plugin') {
-                    sendToSandbox({ type: 'stop', payload: { id: id } });
-                    removePluginUi(id);
-                }
-            });
-            if (state.skin) removeSkin();
-            // 关键一步：直接把整个 Worker 换成新的。
-            // 只发 stop 是不够的 —— 插件里可能还有没跑完的 async 回调，会在开关关掉后
-            // 把界面又建回来（看起来就是「卸载了又复活」）。terminate 是唯一能杀干净的。
-            sendToSandbox({ type: 'reset' });
-            dbg('[pickcat-workshop] 🛑 应急逃生已启动：已发 reset（换新 Worker），插件=' +
-                (Object.keys(state.installed).filter((i) => state.installed[i].type === 'plugin').join(',') || '(无)'));
-            toast('🛑 应急逃生已启动：所有插件已停、主题已摘，页面回到原生样子。再点一次就恢复。', 9000);
-            // 顺手把所有权还给你：撕掉全部设置租约
-            await set({ [CLAIMS_KEY]: {} });
-            loadAllConfigs();
-            if (panelRefreshHook) { try { panelRefreshHook(); } catch (e) { /* ignore */ } }
-        } else if (!next) {
-            // 关掉逃生开关：把刚才摘下的主题贴回去，再重启插件
-            if (state.pausedSkin) {
-                const back = catalog.filter((i) => i && i.id === state.pausedSkin)[0];
-                const backId = state.pausedSkin;
-                state.pausedSkin = null;
-                if (back) {
-                    try { await applySkin(back); } catch (e) { /* ignore */ }
-                } else {
-                    dbg('[pickcat-workshop] 逃生开关关闭：找不到主题 ' + backId + '，跳过恢复');
-                }
-            }
-            toast('应急逃生已关闭，插件按原样重启');
-            await runPlugins();
-        }
-        render();
-    }
-
-    /* ---------------- 开发者模式（本机插件） ---------------- */
-
-    const DEV_MODE_KEY = 'pickcat_ws_devmode';
-    const DEV_CODE_PREFIX = 'pickcat_ws_devcode_';
-    let devMode = false;
-
-    function toggleDevMode() {
-        devMode = !devMode;
-        set({ [DEV_MODE_KEY]: devMode });
-        render();
-        toast(devMode
-            ? '开发者模式已开：可以选一个自己写的 .js 插件在本机测试'
-            : '开发者模式已关：已装的本地插件继续跑，但不能再看新文件');
-    }
-
-    // 从代码开头的注释里读能力声明。两种写法都认：
-    //   /* @pickcat name: 我的插件 permissions: dom-read, ui-interaction hosts: api.example.com *\/
-    //   // @pickcat name: 我的插件
-    function devHeaderText(code) {
-        const head = String(code || '').slice(0, 4000);
-        const block = head.match(/\/\*[\s\S]*?\*\//);
-        if (block && block[0].indexOf('@pickcat') >= 0) {
-            return block[0].replace(/^\/\*/, '').replace(/\*\/$/, '')
-                .split('\n').map((l) => l.replace(/^\s*\*\s?/, '')).join('\n');
-        }
-        const lines = [];
-        const rows = head.split('\n');
-        for (let i = 0; i < rows.length; i++) {
-            const t = rows[i].trim();
-            if (t.indexOf('//') === 0) lines.push(t.replace(/^\/\/\s?/, ''));
-            else if (t) break;
-        }
-        const text = lines.join('\n');
-        return text.indexOf('@pickcat') >= 0 ? text : '';
-    }
-
-    function parseDevMeta(code, filename) {
-        const meta = { name: '', version: '', author: '', permissions: [], hosts: [] };
-        const text = devHeaderText(code).replace(/@pickcat/g, ' ');
-        // 一份声明里可能挤在同一行（name: a permissions: b hosts: c），所以按「下一个已知键」切片，
-        // 不按行切。
-        const KEYS = 'name|version|author|permissions|perms|hosts';
-        const re = new RegExp('(?:^|\\s)(' + KEYS + ')\\s*[:=]\\s*([\\s\\S]*?)(?=(?:\\s+(?:' + KEYS + ')\\s*[:=])|$)', 'gi');
-        const pairs = {};
-        let m;
-        while ((m = re.exec(text))) {
-            const key = m[1].toLowerCase();
-            let val = m[2].trim().replace(/[,;]+$/, '').trim();
-            if (!val) continue;
-            pairs[key === 'perms' ? 'permissions' : key] = val;
-        }
-        const splitList = (v) => String(v || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
-
-        meta.name = (pairs.name || '').replace(/^["'「]|["'」]$/g, '') || String(filename || '').replace(/\.(m?js)$/i, '') || '本机插件';
-        meta.name = meta.name.slice(0, 40);
-        meta.version = (pairs.version || '').slice(0, 20) || '0.0.1-dev';
-        meta.author = (pairs.author || '').slice(0, 40) || '本机';
-        meta.permissions = splitList(pairs.permissions).filter((p) => p in WS_PERM_DEFS);
-        meta.permissions = meta.permissions.filter((p, i) => meta.permissions.indexOf(p) === i);
-        meta.hosts = splitList(pairs.hosts).filter((h) => HOST_RE.test(h)).slice(0, 12);
-        return meta;
-    }
-
-    function devIdFor(name) {
-        let base = String(name || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-')
-            .replace(/^[-.]+|[-.]+$/g, '').slice(0, 40);
-        if (!base) base = 'plugin';
-        if (!/^[a-z0-9]/.test(base)) base = 'p' + base;
-        return 'dev-' + base;
-    }
-
-    // 本机插件不进清单文件，每次渲染时把已装的合成进 catalog —— 这样卡片、详情、
-    // 卸载按钮全都走同一套 UI，不用为它们另写一份。
-    function syncDevItems() {
-        catalog = catalog.filter((i) => !i.dev);
-        const ids = Object.keys(state.installed || {});
-        for (let i = 0; i < ids.length; i++) {
-            const rec = state.installed[ids[i]];
-            if (!rec || !rec.dev) continue;
-            catalog.push({
-                id: ids[i],
-                type: 'plugin',
-                name: rec.name || ids[i],
-                version: rec.version || '',
-                author: rec.author || '本机',
-                desc: '本机上传的插件，只在这台机器上运行。',
-                permissions: rec.permissions || [],
-                hosts: rec.hosts || [],
-                dev: true,
-                source: 'local'
-            });
-        }
-    }
-
-    async function installDevPlugin(file) {
-        const fname = file && file.name ? file.name : '';
-        if (!/\.(m?js)$/i.test(fname)) throw new Error('只支持 .js / .mjs 文件');
-        if (file.size > 200 * 1024) throw new Error('文件超过 200KB');
-        const code = await file.text();
-        if (!String(code).trim()) throw new Error('文件是空的');
-        const meta = parseDevMeta(code, fname);
-        const id = devIdFor(meta.name);
-        const item = {
-            id: id,
-            type: 'plugin',
-            name: meta.name,
-            version: meta.version,
-            author: meta.author,
-            desc: '本机上传的插件，只在这台机器上运行。',
-            permissions: meta.permissions,
-            hosts: meta.hosts,
-            dev: true,
-            source: 'local'
-        };
-        const agree = await confirmInstall(item, { dev: true });
-        if (!agree) return;
-        const old = state.installed[id];
-        if (old) {
-            // 同名重传 = 覆盖同一条记录。先停旧的再写新代码，免得旧实例的回调
-            // 在换代码之后还往界面上画东西。
-            sendToSandbox({ type: 'stop', payload: { id: id } });
-            removePluginUi(id);
-            delete old.crashed; delete old.needsConfirm; delete old.newHash; delete old.codeHash;
-            old.name = item.name;
-            old.version = item.version;
-            old.author = item.author;
-            old.permissions = item.permissions;
-            old.hosts = item.hosts;
-            old.enabled = true;
-            old.dev = true;
-        } else {
-            state.installed[id] = {
-                type: 'plugin',
-                name: item.name,
-                version: item.version,
-                author: item.author,
-                enabled: true,
-                permissions: item.permissions,
-                hosts: item.hosts,
-                dev: true,
-                at: Date.now()
-            };
-        }
-        await set({ [DEV_CODE_PREFIX + id]: code });
-        if (!pluginData[id]) { pluginData[id] = { settings: {} }; await savePluginData(id); }
-        await saveState();
-        render();
-        await runPlugins();
-        toast(old ? '已重新载入「' + item.name + '」' : '已载入本机插件「' + item.name + '」');
-    }
-
-    async function onDevFilePicked() {
-        const file = els.devFile && els.devFile.files && els.devFile.files[0];
-        // 选完立刻清空 input：同一个文件改完再选一次，change 才会再次触发
-        if (els.devFile) els.devFile.value = '';
-        if (!file) return;
-        try {
-            await installDevPlugin(file);
-        } catch (e) {
-            toast('载入失败：' + ((e && e.message) || e), 6000);
-        }
-    }
-
-    /* ---------------- 沙盒通信 ---------------- */
-
-    function ensureSandbox() {
-        // iframe 有可能被页面的重渲染「顺手」弄掉（body 被换掉、或别的扩展清掉节点），
-        // 这时候它虽然还在变量里，但已经不在文档里、也永远不会再发 ready。
-        if (frame && (!frame.isConnected || !frame.contentWindow)) {
-            try { frame.remove(); } catch (e) { /* ignore */ }
-            frame = null;
-            frameReady = false;
-        }
-        if (frame && frameReady) return Promise.resolve();
-        if (!frame) {
-            frame = document.createElement('iframe');
-            frame.id = 'pickcat-sandbox-frame';
-            frame.src = chrome.runtime.getURL('sandbox.html');
-            frame.setAttribute('aria-hidden', 'true');
-            frame.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
-            (document.body || document.documentElement).appendChild(frame);
-        }
-        return new Promise((resolve) => {
-            readyResolvers.push(resolve);
-            setTimeout(() => {
-                if (!frameReady) {
-                    const i = readyResolvers.indexOf(resolve);
-                    if (i !== -1) readyResolvers.splice(i, 1);
-                    // 超时 = 这一只 iframe 没起来（有的页面加载慢、或者被别的扩展拦了）。
-                    // 拆掉它，让下一次重试重新建一个 —— 留着反而是死马。
-                    try {
-                        if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
-                    } catch (e) { /* ignore */ }
-                    frame = null;
-                    frameReady = false;
-                    resolve();
-                }
-            }, 6000);
-        });
-    }
-
-    devPushHook = function () {
-        try { sendToSandbox({ type: 'dev', payload: { on: PICKCAT_DEV } }); } catch (e) { }
-    };
-
-function sendToSandbox(msg) {
-        if (!frame || !frame.contentWindow) return;
-        try {
-            frame.contentWindow.postMessage(Object.assign({ __pickcat: 1 }, msg), '*');
-        } catch (e) { /* 忽略 */ }
-    }
-
-    function replyCall(id, ok, data) {
-        sendToSandbox({ type: 'call-reply', id: id, ok: ok, data: data });
-    }
-
-    window.addEventListener('message', (ev) => {
-        const d = ev.data;
-        if (!d || d.__pickcat !== 1) return;
-        // 只接受我们自己那个 iframe 发来的消息，防止页面脚本伪造信封调用宿主能力
-        if (!frame || !frame.contentWindow || ev.source !== frame.contentWindow) return;
-
-        if (d.type === 'ready') {
-            const self = d.self || {};
-            dbg('[pickcat] 沙盒就绪：origin=' + self.origin + ' canEval=' + self.canEval + ' 已拦截网络 API=' + JSON.stringify(self.stubbedNet || []));
-            if (self.netLeaked && self.netLeaked.length) {
-                console.warn('[pickcat] 以下网络 API 的隔离桩未生效：' + self.netLeaked.join(', '));
-            }
-            frameReady = true;
-        try { sendToSandbox({ type: 'dev', payload: { on: PICKCAT_DEV } }); } catch (e) { }
-            readyResolvers.splice(0).forEach((fn) => fn());
-            try { onSandboxReady(); } catch (e) { /* ignore */ }
-            return;
-        }
-        if (d.type === 'call') {
-            try {
-                const result = handleCall(d.method, d.args || {}, d.pluginId);
-                if (result && typeof result.then === 'function') {
-                    result.then((r) => replyCall(d.id, true, r)).catch((e) => replyCall(d.id, false, { error: String(e && e.message || e) }));
-                } else {
-                    replyCall(d.id, true, result);
-                }
-            } catch (e) {
-                replyCall(d.id, false, { error: String(e && e.message || e) });
-            }
-            return;
-        }
-        if (d.type === 'log') {
-            const p = d.payload || {};
-            if (p.level === 'error') console.error('[pickcat-plugin:' + p.pluginId + ']', p.text);
-            else dbg('[pickcat-plugin:' + p.pluginId + ']', p.text);
-            return;
-        }
-        if (d.type === 'plugin-unloaded') {
-            removePluginUi((d.payload || {}).id);
-            return;
-        }
-
-        if (d.type === 'crashed') {
-            const p = d.payload || {};
-            const ids = (p.ids && p.ids.length) ? p.ids : (p.id ? [p.id] : []);
-            let touched = false;
-            ids.forEach(function (id) {
-                const rec = state.installed[id];
-                if (!rec) return;
-                rec.crashed = true;
-                rec.crashReason = p.reason || '无响应';
-                delete rec.enabled;
-                touched = true;
-                const item = itemById(id);
-                toast('⚡「' + (item ? item.name : id) + '」无响应，已强制停用：' + (rec.crashReason || '') +
-                    '。页面没事，可以在这儿点「重试」。', 9000);
-                removePluginUi(id);
-            });
-            if (!touched) return;
-            saveState();
-            render();
-            return;
-        }
-
-        if (d.type === 'worker-failed') {
-            console.warn('[pickcat-workshop] 插件运行时启动失败：' + ((d.payload || {}).error || ''));
-            return;
-        }
-    });
-
-    // 用户点「重试」：清掉卡死标记，重建 Worker，重新跑一遍
-    async function revivePlugin(id) {
-        const rec = state.installed[id];
-        if (!rec) return;
-        delete rec.crashed;
-        delete rec.crashReason;
-        await saveState();
-        sendToSandbox({ type: 'revive', payload: { id: id } });
-        render();
-        toast('正在重启「' + (itemById(id) ? itemById(id).name : id) + '」…');
-        setTimeout(function () { runPlugins(); }, 300);
-    }
-
-    // 卸载之后的一句提醒。
-    // 内置条目是我们自己写的，举报它没有意义，所以只对社区条目露这一句。
-    function reportHint(item) {
-        if (!item || item.source !== 'community') return '';
-        return '　如果它做过奇怪的事，可以在这张卡上点 ⚑ 举报。';
-    }
-
-    // 举报：不搞自己的服务器，直接开一个预填好的 GitHub Issue。
-    // 好处是「举报」这件事本身也是公开、可追溯的，谁都能看见。
-    //
-    // 但点举报的人里，十个有九个其实想要的不是「举报」，
-    // 而是「让作者知道 / 让东西别再坏」—— 那件事在评论区解决得快得多。
-    // 所以先弹一段说明，把「先去评论区」摆在前
-    // 面，再问要不要继续。
-    function reportItem(item) {
-        showReportNotice(item);
-    }
-
-    function showReportNotice(item) {
-        const name = item.name || item.id;
-        const wrap = document.createElement('div');
-        wrap.className = 'ws-modal ws-consent open';
-        wrap.innerHTML = `<div class="ws-modal-card" style="max-width:430px">
-            <h3 class="ws-modal-title">⚑ 举报之前，先说三句</h3>
-            <p class="ws-modal-sub">${esc(name)} · ${item.type === 'theme' ? '主题' : '插件'} · by ${esc(item.author || '匿名')}</p>
-            <div class="ws-note">
-                <p><b>1. 先去原帖的评论区看一眼。</b>作者一般都在，回得最快；我也会在站内发消息把情况说清楚。</p>
-                <p><b>2. 举报是开一个公开的 GitHub Issue。</b>我一个人维护，周中在学校拿不到手机 —— <b>举报统一在周末 / 节假日处理</b>，不是十分钟。</p>
-                <p><b>3. 如果它在骗你输密码或 API Key：</b>先打开右上角的「🛑 应急逃生」把它全停掉，再来举报。</p>
-            </div>
-            <div class="ws-modal-foot">
-                <button class="ws-btn" data-r="back">知道了，先去评论区</button>
-                <button class="ws-btn primary" data-r="go">继续去 GitHub 举报</button>
-            </div>
-        </div>`;
-        const finish = (go) => {
-            wrap.remove();
-            if (go) openReportIssue(item);
-            else toast('看完评论区要是还觉得不对劲，回来点 ⚑ 就行', 5000);
-        };
-        wrap.querySelector('[data-r="back"]').addEventListener('click', () => finish(false));
-        wrap.querySelector('[data-r="go"]').addEventListener('click', () => finish(true));
-        shadow.appendChild(wrap);
-    }
-
-    function openReportIssue(item) {
-        const title = '[举报] ' + item.id;
-        const body = [
-            '### 举报的条目',
-            '',
-            '`' + item.id + '`　（' + (item.name || '') + ' · ' + (item.type === 'theme' ? '主题' : '插件') + ' · by ' + (item.author || '匿名') + '）',
-            '',
-            '### 问题类型',
-            '',
-            '- [ ] 看起来在骗人（诱导输入密码 / Key 等）',
-            '- [ ] 页面显示异常 / 挡不住内容',
-            '- [ ] 内容不适合出现在这里',
-            '- [ ] 其他',
-            '',
-            '### 具体描述',
-            '',
-            '（在这里写清楚你看到了什么；有截图的话可以直接把图拖进来）',
-            '',
-            '### 处理时效',
-            '',
-            '维护者是学生，周中拿不到手机，**举报统一在周末 / 节假日处理**。',
-            '如果情况紧急，麻烦在原始帖子评论区也留一句，作者通常回得更快。',
-            '',
-            '### 你的浏览器',
-            '',
-            navigator.userAgent
-        ].join('\n');
-        const url = REPO_URL + '/issues/new?labels=report&title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
-        try {
-            window.open(url, '_blank', 'noopener');
-        } catch (e) {
-            copyText(url);
-            toast('已复制举报链接，粘贴到浏览器打开就行');
-        }
-    }
-
-    /* ---------------- DOM 桥 ----------------
-     *
-     * 插件在沙盒里没有 document，所以「改页面」这件事只能由宿主代做。
-     * 两档：
-     *   锚点档：清单里声明 "anchor": ["editor"]，只能操作锚点根之内的节点
-     *   整页档：申请 dom-global，可以动整页，但仍禁止：删节点、写 innerHTML、
-     *           碰扩展自己的节点、改 href/src、插入脚本类标签
-     *
-     * 插件侧拿到的是**句柄**（字符串），不是 DOM 对象 —— postMessage 传不过去，
-     * 也没法让插件留着引用去搞事。句柄只在本次页面生命周期内有效。
-     */
-
-    const DOM_ANCHOR_KINDS = ['editor', 'composer', 'post', 'header'];
-
-    const DOM_ANCHORS = {
-        editor: ['textarea#post-content', 'textarea[name="content"]', '.ProseMirror', '[contenteditable="true"]', 'form textarea'],
-        composer: ['main form', 'form'],
-        post: ['article', '[class*="prose"]', 'main'],
-        header: ['header', 'nav', '[role="banner"]']
-    };
-
-    function domAnchorRoot(kind) {
-        const list = DOM_ANCHORS[kind];
-        if (!list) return null;
-        for (const sel of list) {
-            const el = document.querySelector(sel);
-            if (el) return el;
-        }
-        return null;
-    }
-
-    const domHandles = new Map();   // handle -> { el, pluginId }
-    let domSeq = 0;
-
-    function domHandleOf(el, pluginId) {
-        if (!el) return null;
-        let found = null;
-        domHandles.forEach((v, k) => { if (!found && v.el === el && v.pluginId === pluginId) found = k; });
-        if (found) return found;
-        const h = 'n' + (++domSeq);
-        domHandles.set(h, { el: el, pluginId: pluginId });
-        return h;
-    }
-
-    function domElOf(handle, pluginId) {
-        const rec = domHandles.get(String(handle));
-        if (!rec || rec.pluginId !== pluginId) throw new Error('无效的节点句柄（跨插件或已失效）');
-        if (!rec.el || !rec.el.isConnected) throw new Error('这个节点已经不在页面上了');
-        return rec.el;
-    }
-
-    const PICKCAT_OWN = '#pickcat-settings-host, #pickcat-decor, #pickcat-plugin-bar, .pickcat-ws-card, #pickcat-ws-toast, #pickcat-cursor-style, #pickcat-custom-theme-style, #pickcat-sandbox-frame';
-
-    // 这个插件能不能碰这个节点
-    function domAllowed(rec, el) {
-        if (!el || el.nodeType !== 1) return false;
-        if (el === document.documentElement) return false;
-        if (el.closest(PICKCAT_OWN)) return false;
-
-        if ((rec.permissions || []).indexOf('dom-global') >= 0) return true;
-
-        const anchors = Array.isArray(rec.anchor) ? rec.anchor : [];
-        if (!anchors.length) return false;
-        return anchors.some((k) => {
-            const root = domAnchorRoot(k);
-            return root && (root === el || root.contains(el));
-        });
-    }
-
-    function domNeed(rec, el) {
-        if (!domAllowed(rec, el)) {
-            const anchors = Array.isArray(rec.anchor) ? rec.anchor.join(' / ') : '（未声明）';
-            throw new Error('这个节点不在插件被允许的范围内（锚点：' + anchors + '）');
-        }
-    }
-
-    const DOM_ATTR_ALLOW = ['class', 'title', 'placeholder', 'role', 'tabindex', 'disabled', 'hidden', 'aria-label', 'aria-hidden', 'aria-expanded', 'aria-selected'];
-    function domAttrOk(name) {
-        if (DOM_ATTR_ALLOW.indexOf(name) >= 0) return true;
-        return /^data-[a-z0-9-]+$/.test(name) || /^aria-[a-z]+$/.test(name);
-    }
-
-    // 样式白名单（和主题审计器同一套思路：只允许「画」，不允许「藏」和「连网」）
-    const DOM_STYLE_ALLOW = /^(color|background(-[a-z]+)?|border(-[a-z]+)?|box-shadow|outline(-[a-z]+)?|font(-[a-z]+)?|line-height|letter-spacing|text-(align|decoration|transform|shadow|overflow|wrap)|opacity|fill|stroke|padding(-[a-z]+)?|margin(-[a-z]+)?|gap|row-gap|column-gap|display|align-[a-z]+|justify-[a-z]+|flex(-[a-z]+)?|grid(-[a-z]+)?|width|height|min-[a-z]+|max-[a-z]+|top|left|right|bottom|position|overflow(-[a-z]+)?|border-radius|box-sizing|cursor|z-index|transform|transition(-[a-z]+)?|animation(-[a-z]+)?|backdrop-filter|object-fit|list-style(-[a-z]+)?|visibility|white-space|word-break|order|aspect-ratio)$/;
-    const DOM_STYLE_DENY_VAL = /url\s*\(|expression\s*\(|javascript:|@import|<script/i;
-
-    function domStyleOk(prop, value) {
-        if (!DOM_STYLE_ALLOW.test(prop)) throw new Error('样式属性「' + prop + '」不在白名单里');
-        const v = String(value);
-        if (v.length > 200) throw new Error('样式值太长');
-        if (DOM_STYLE_DENY_VAL.test(v)) throw new Error('样式值里有被禁止的写法');
-        if (prop === 'position' && /fixed|sticky/.test(v)) throw new Error('插件不能用 position:' + v);
-        if (prop === 'z-index' && Math.abs(parseInt(v, 10) || 0) > 1200) throw new Error('z-index 超出范围（±1200）');
-        return v;
-    }
-
-    // 极简 HTML 消毒：只留结构性标签，属性同样走白名单
-    const DOM_TAGS_ALLOW = ['div', 'span', 'p', 'b', 'i', 'em', 'strong', 'small', 'br', 'hr', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'button', 'section', 'header', 'footer', 'label'];
-    function domSanitize(html) {
-        const doc = new DOMParser().parseFromString('<div id="r">' + String(html).slice(0, 20000) + '</div>', 'text/html');
-        const root = doc.getElementById('r');
-        const walk = (node) => {
-            Array.from(node.children).forEach((el) => {
-                const tag = el.tagName.toLowerCase();
-                if (DOM_TAGS_ALLOW.indexOf(tag) < 0) {
-                    el.remove();
-                    return;
-                }
-                Array.from(el.attributes).forEach((a) => {
-                    const name = a.name.toLowerCase();
-                    if (name === 'style') {
-                        let safe = '';
-                        el.style.cssText.split(';').forEach((pair) => {
-                            const idx = pair.indexOf(':');
-                            if (idx < 0) return;
-                            const p = pair.slice(0, idx).trim().toLowerCase();
-                            const v = pair.slice(idx + 1).trim();
-                            try { if (domStyleOk(p, v)) safe += p + ':' + v + ';'; } catch (e) { }
-                        });
-                        el.setAttribute('style', safe);
-                        return;
-                    }
-                    if (!domAttrOk(name)) el.removeAttribute(a.name);
-                });
-                if (el.hasAttribute('class')) {
-                    const cls = el.getAttribute('class').split(/\s+/).filter((c) => /^[a-zA-Z][\w-]{0,40}$/.test(c));
-                    el.setAttribute('class', cls.join(' '));
-                }
-                walk(el);
-            });
-        };
-        walk(root);
-        return root.innerHTML;
-    }
-
-    const domObservers = new Map();   // pluginId -> [MutationObserver]
-    function domObserve(rec, args, pluginId) {
-        const list = domObservers.get(pluginId) || [];
-        if (list.length >= 3) throw new Error('最多同时监听 3 个区域');
-        const target = args && args.anchor
-            ? domAnchorRoot(args.anchor)
-            : (rec.permissions || []).indexOf('dom-global') >= 0 ? document.body : null;
-        if (!target) throw new Error('找不到要监听的区域');
-        let timer = 0;
-        const mo = new MutationObserver(() => {
-            if (timer) return;
-            timer = setTimeout(() => {
-                timer = 0;
-                try {
-                    sendToSandbox({ type: 'event', payload: { name: 'dom-change', anchor: args && args.anchor || 'global' } });
-                } catch (e) { }
-            }, 150);
-        });
-        mo.observe(target, { childList: true, subtree: true, characterData: true });
-        list.push(mo);
-        domObservers.set(pluginId, list);
-        return { ok: true, watching: list.length };
-    }
-    function domUnobserveAll(pluginId) {
-        (domObservers.get(pluginId) || []).forEach((mo) => { try { mo.disconnect(); } catch (e) { } });
-        domObservers.delete(pluginId);
-        Array.from(domHandles.entries()).forEach(([h, v]) => { if (v.pluginId === pluginId) domHandles.delete(h); });
-    }
-
-    function domCall(method, args, pluginId) {
-        const rec = state.installed[pluginId];
-        if (!rec) throw new Error('插件未安装或已卸载：' + pluginId);
-        const a = args || {};
-
-        if (method === 'dom.query') {
-            const sel = String(a.selector || '').slice(0, 200);
-            if (!sel) throw new Error('缺少 selector');
-            const root = a.anchor ? domAnchorRoot(a.anchor) : ((rec.permissions || []).indexOf('dom-global') >= 0 ? document.body : null);
-            if (!root) throw new Error('找不到锚点区域：' + (a.anchor || '(未声明)'));
-            const limit = Math.min(Number(a.limit) || 50, 200);
-            const els = Array.from(root.querySelectorAll(sel)).slice(0, limit).filter((el) => domAllowed(rec, el));
-            return {
-                count: els.length,
-                handles: els.map((el) => domHandleOf(el, pluginId)),
-                tags: els.map((el) => el.tagName.toLowerCase())
-            };
-        }
-
-        if (method === 'dom.observe') return domObserve(rec, a, pluginId);
-
-        const el = domElOf(a.handle, pluginId);
-        domNeed(rec, el);
-
-        if (method === 'dom.text') return String(el.innerText || el.textContent || '').slice(0, 20000);
-        if (method === 'dom.attr') return el.getAttribute(String(a.name || ''));
-
-        if (method === 'dom.setAttr') {
-            const name = String(a.name || '').toLowerCase();
-            if (!domAttrOk(name)) throw new Error('属性「' + name + '」不在白名单里');
-            if (a.value === null || a.value === undefined) { el.removeAttribute(name); return true; }
-            el.setAttribute(name, String(a.value).slice(0, 2000));
-            return true;
-        }
-
-        if (method === 'dom.addClass' || method === 'dom.removeClass') {
-            const cls = String(a.class || '').split(/\s+/).filter((c) => /^[a-zA-Z][\w-]{0,40}$/.test(c));
-            if (!cls.length) throw new Error('类名不合法');
-            cls.forEach((c) => { method === 'dom.addClass' ? el.classList.add(c) : el.classList.remove(c); });
-            return true;
-        }
-
-        if (method === 'dom.style') {
-            const prop = String(a.prop || '').toLowerCase();
-            const value = domStyleOk(prop, a.value);
-            el.style.setProperty(prop, value);
-            return true;
-        }
-
-        if (method === 'dom.setText') {
-            el.textContent = String(a.text === undefined ? '' : a.text).slice(0, 2000);
-            return true;
-        }
-
-        if (method === 'dom.insert') {
-            const html = domSanitize(a.html);
-            const pos = a.position === 'before' ? 'beforebegin' : a.position === 'after' ? 'afterend' : a.position === 'prepend' ? 'afterbegin' : 'beforeend';
-            el.insertAdjacentHTML(pos, html);
-            return { ok: true };
-        }
-
-        throw new Error('未知的 DOM 操作：' + method);
-    }
-
-    const NEED_PERM = {
-        getPostContent: 'dom-read',
-        addInteractionButton: 'ui-interaction',
-        showCard: 'ui-interaction',
-        updateCard: 'ui-interaction',
-        closeCard: 'ui-interaction',
-        showToast: 'notify',
-        copy: 'clipboard-write',
-        'storage.set': 'storage',
-        fetch: 'network',
-        'dom.query': 'dom-read',
-        'dom.text': 'dom-read',
-        'dom.attr': 'dom-read',
-        'dom.observe': 'dom-read',
-        'dom.setAttr': 'dom-write',
-        'dom.addClass': 'dom-write',
-        'dom.removeClass': 'dom-write',
-        'dom.style': 'dom-write',
-        'dom.setText': 'dom-write',
-        'dom.insert': 'dom-write'
-    };
-
-    // 插件消息配额：单插件每秒最多 60 条，防止恶意插件刷爆宿主
-    const MSG_QUOTA = 60;
-    const msgBuckets = new Map();   // pluginId -> { t, n }
-    function checkQuota(pluginId) {
-        const now = Date.now();
-        let b = msgBuckets.get(pluginId);
-        if (!b || now - b.t > 1000) { b = { t: now, n: 0 }; msgBuckets.set(pluginId, b); }
-        b.n++;
-        if (b.n > MSG_QUOTA) {
-            throw new Error('调用太频繁（超过 ' + MSG_QUOTA + ' 次/秒），已限流');
-        }
-    }
-
-    // 宿主侧再判一遍 hosts 白名单：沙盒里的判断不能当安全依据
-    function hostAllowed(hosts, url) {
-        let u;
-        try { u = new URL(String(url)); } catch (e) { return false; }
-        if (u.protocol !== 'https:') return false;
-        const host = u.hostname.toLowerCase();
-        return (hosts || []).some((h) => {
-            h = String(h).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^\*\./, '');
-            return host === h || host.slice(-(h.length + 1)) === '.' + h;
-        });
-    }
-
-    // 唯一的网络出口：交给 background service worker
-    function proxyFetch(pluginId, args) {
-        const rec = state.installed[pluginId];
-        if (!hostAllowed(rec.hosts, args && args.url)) {
-            return Promise.reject(new Error('域名不在该插件的 hosts 白名单内，请求已被拦截'));
-        }
-        return new Promise((resolve, reject) => {
-            let done = false;
-            const timer = setTimeout(() => {
-                if (done) return;
-                done = true;
-                reject(new Error('网络请求超时'));
-            }, 32000);
-            try {
-                chrome.runtime.sendMessage({
-                    type: 'pickcat-net',
-                    payload: {
-                        url: args.url,
-                        method: args.method || 'GET',
-                        headers: args.headers || {},
-                        body: args.body
-                    }
-                }, (res) => {
-                    if (done) return;
-                    done = true;
-                    clearTimeout(timer);
-                    const err = chrome.runtime.lastError;
-                    if (err) { reject(new Error('网络通道不可用：' + err.message)); return; }
-                    resolve(res || { ok: false, error: '没有拿到响应' });
-                });
-            } catch (e) {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
-                reject(new Error('网络通道不可用：' + ((e && e.message) || e)));
-            }
-        });
-    }
-
-    function handleCall(method, args, pluginId) {
-        const rec = state.installed[pluginId];
-        if (!rec || rec.type !== 'plugin') throw new Error('插件 ' + pluginId + ' 未安装或已停用');
-        checkQuota(pluginId);
-        const need = NEED_PERM[method];
-        if (need && (rec.permissions || []).indexOf(need) === -1) {
-            throw new Error('插件没有申请「' + need + '」权限，调用被拒绝');
-        }
-
-        switch (method) {
-            case 'fetch': return proxyFetch(pluginId, args || {});
-            case 'getPostContent': return getPostContent();
-            case 'addInteractionButton': return addButton(pluginId, args);
-            case 'removeInteractionButton': removeButton(args.buttonId); return true;
-            case 'showCard': return showCard(args, pluginId);
-            case 'updateCard': updateCard(args.cardId, args.text); return true;
-            case 'closeCard': closeCard(args.cardId); return true;
-            case 'showToast': toast(args.text); return true;
-            case 'copy': return copyText(args.text);
-            case 'storage.set': return saveStorage(pluginId, args.key, args.value);
-            case 'dom.query':
-            case 'dom.text':
-            case 'dom.attr':
-            case 'dom.observe':
-            case 'dom.setAttr':
-            case 'dom.addClass':
-            case 'dom.removeClass':
-            case 'dom.style':
-            case 'dom.setText':
-            case 'dom.insert': return domCall(method, args, pluginId);
-            default: throw new Error('未知的调用：' + method);
-        }
-    }
-
-    /* ---------------- 插件能用到的能力实现 ---------------- */
-
-    function getPostContent() {
-        const pick = (sels) => {
-            for (const s of sels) {
-                const el = document.querySelector(s);
-                if (el && el.innerText && el.innerText.trim().length > 60) return el;
-            }
-            return null;
-        };
-        const h1 = document.querySelector('h1');
-        let title = (h1 && h1.innerText ? h1.innerText : '').trim();
-        if (!title) title = (document.title || '').replace(/\s*[-|｜—].*$/, '').trim();
-
-        const box = pick(['article', 'main', '[class*="prose"]', '[class*="markdown"]', '[class*="post-content"]', '[class*="postContent"]', '[class*="detail"]']);
-        const raw = box ? box.innerText : (document.body ? document.body.innerText : '');
-        const text = String(raw || '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
-        return { title: title, text: text.slice(0, 12000), url: location.href };
-    }
-
-    function ensurePageStyle() {
-        if (pageStyleInjected) return;
-        pageStyleInjected = true;
-        const st = document.createElement('style');
-        st.id = 'pickcat-ws-style';
-        st.textContent = `
-            #pickcat-plugin-bar { position: fixed; left: 18px; bottom: 96px; z-index: 999990; display: flex; flex-direction: column; gap: 8px; }
-            #pickcat-plugin-bar .ws-pbtn { display: flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px;
-                border: 1px solid rgba(255,255,255,.18); background: rgba(28,28,38,.86); color: #fff; font: 600 13px/1 system-ui, sans-serif;
-                cursor: pointer; box-shadow: 0 8px 22px rgba(0,0,0,.28); backdrop-filter: blur(10px); transition: transform .18s ease, background .18s ease; }
-            #pickcat-plugin-bar .ws-pbtn:hover { transform: translateY(-2px); background: rgba(79,70,229,.9); }
-            .pickcat-ws-card { position: fixed; right: 22px; bottom: 90px; z-index: 999991; width: 340px; max-height: 68vh;
-                display: flex; flex-direction: column; background: rgba(24,24,32,.94); color: #e8e8ef; border: 1px solid rgba(255,255,255,.14);
-                border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.42); backdrop-filter: blur(12px);
-                font: 13px/1.6 system-ui, sans-serif; overflow: hidden; }
-            .pickcat-ws-card .ws-ch { display: flex; align-items: center; gap: 8px; padding: 11px 12px; border-bottom: 1px solid rgba(255,255,255,.1); }
-            .pickcat-ws-card .ws-ct { flex: 1; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .pickcat-ws-card .ws-cx { border: 0; background: transparent; color: #9aa0b4; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
-            .pickcat-ws-card .ws-cb { padding: 12px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
-            .pickcat-ws-card .ws-cb::-webkit-scrollbar { width: 10px; }
-            .pickcat-ws-card .ws-cb::-webkit-scrollbar-track { background: transparent; }
-            .pickcat-ws-card .ws-cb::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,.18);
-                border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
-            .pickcat-ws-card .ws-cb:hover::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,.34); background-clip: content-box; }
-            .pickcat-ws-card .ws-cf { display: flex; gap: 8px; padding: 8px 12px 12px; }
-            .pickcat-ws-card .ws-cf button { flex: 1; padding: 7px; border-radius: 8px; border: 1px solid rgba(255,255,255,.16);
-                background: transparent; color: #d7d9e3; font: 600 12px system-ui, sans-serif; cursor: pointer; }
-            .pickcat-ws-card .ws-cf button:hover { border-color: #7c7cf0; color: #b9b9ff; }
-            .pickcat-ws-card.loading .ws-cb::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 6px;
-                border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: pickcat-spin .8s linear infinite; }
-            @keyframes pickcat-spin { to { transform: rotate(360deg); } }
-        `;
-        (document.head || document.documentElement).appendChild(st);
-    }
-
-    function ensureBar() {
-        let bar = document.getElementById('pickcat-plugin-bar');
-        if (!bar) {
-            ensurePageStyle();
-            bar = document.createElement('div');
-            bar.id = 'pickcat-plugin-bar';
-            (document.body || document.documentElement).appendChild(bar);
-        }
-        return bar;
-    }
-
-    function addButton(pluginId, args) {
-        const bar = ensureBar();
-        if (bar.querySelector(`[data-btn="${CSS.escape(args.buttonId)}"]`)) return true;
-        const b = document.createElement('button');
-        b.className = 'ws-pbtn';
-        b.dataset.btn = args.buttonId;
-        b.dataset.plugin = pluginId;
-        const icon = document.createElement('span');
-        icon.textContent = args.icon || '✨';
-        const label = document.createElement('span');
-        label.textContent = args.label || '插件';
-        b.appendChild(icon);
-        b.appendChild(label);
-        b.addEventListener('click', () => {
-            sendToSandbox({ type: 'event', payload: { name: 'button-click', buttonId: args.buttonId } });
-        });
-        bar.appendChild(b);
-        return true;
-    }
-
-    function removeButton(buttonId) {
-        const el = document.querySelector(`#pickcat-plugin-bar [data-btn="${CSS.escape(buttonId)}"]`);
-        if (el) el.remove();
-        const bar = document.getElementById('pickcat-plugin-bar');
-        if (bar && !bar.children.length) bar.remove();
-    }
-
-    function removePluginUi(pluginId) {
-        const bar = document.getElementById('pickcat-plugin-bar');
-        if (bar) {
-            Array.prototype.slice.call(bar.querySelectorAll('[data-plugin]')).forEach((b) => {
-                if (b.dataset.plugin === pluginId) b.remove();
-            });
-            if (!bar.children.length) bar.remove();
-        }
-        Array.prototype.slice.call(document.querySelectorAll('.pickcat-ws-card[data-plugin="' + CSS.escape(pluginId) + '"]')).forEach((c) => c.remove());
-    }
-
-    function showCard(args, pluginId) {
-        ensurePageStyle();
-        const id = 'pickcat-ws-card-' + (++cardSeq);
-        const el = document.createElement('div');
-        el.className = 'pickcat-ws-card' + (args.loading ? ' loading' : '');
-        el.id = id;
-        if (pluginId) el.dataset.plugin = pluginId;
-        el.innerHTML = '<div class="ws-ch"><span class="ws-ct"></span><button class="ws-cx" title="关闭">×</button></div>' +
-            '<div class="ws-cb"></div><div class="ws-cf"><button class="ws-copy">复制</button></div>';
-        el.querySelector('.ws-ct').textContent = args.title || '插件输出';
-        el.querySelector('.ws-cb').textContent = args.text || '';
-        el.querySelector('.ws-cx').addEventListener('click', () => el.remove());
-        el.querySelector('.ws-copy').addEventListener('click', () => {
-            copyText(el.querySelector('.ws-cb').textContent || '').then(() => toast('已复制'));
-        });
-        (document.body || document.documentElement).appendChild(el);
-        return id;
-    }
-
-    function updateCard(cardId, text) {
-        const el = document.getElementById(cardId);
-        if (!el) return;
-        el.classList.remove('loading');
-        el.querySelector('.ws-cb').textContent = text;
-    }
-
-    function closeCard(cardId) {
-        const el = document.getElementById(cardId);
-        if (el) el.remove();
-    }
-
-    function copyText(text) {
-        const done = () => toast('已复制到剪贴板');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            return navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-        }
-        return Promise.resolve(fallbackCopy(text, done));
-    }
-
-    function fallbackCopy(text, done) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); done(); } catch (e) { toast('复制失败，请手动选中复制'); }
-        ta.remove();
-    }
-
-    function saveStorage(pluginId, key, value) {
-        if (!pluginData[pluginId]) pluginData[pluginId] = {};
-        pluginData[pluginId][key] = value;
-        return savePluginData(pluginId).then(() => true);
-    }
-
-    /* ---------------- 启动插件 ---------------- */
-
-    async function sha256Hex(text) {
-        try {
-            if (!(window.crypto && window.crypto.subtle && window.TextEncoder)) return '';
-            const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-            return Array.prototype.map.call(new Uint8Array(buf), (b) => ('00' + b.toString(16)).slice(-2)).join('');
-        } catch (e) {
-            return '';
-        }
-    }
-
-    async function loadPluginCode(item) {
-        // 本机插件：代码就存在 chrome.storage.local，没有 URL、也没有指纹可比
-        if (item.dev) {
-            const key = DEV_CODE_PREFIX + item.id;
-            const code = (await get([key]))[key];
-            if (!code) throw new Error('本机插件的代码不见了，请重新选一次文件');
-            if (code.length > 200 * 1024) throw new Error('插件代码超过 200KB');
-            return code;
-        }
-        let url = '';
-        if (item.entry) url = assetUrl(item, item.entry);
-        else if (item.url) url = assetUrl(item, item.url);
-        if (!url) throw new Error('该插件没有代码入口');
-
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) throw new Error('读取插件代码失败：' + res.status);
-        const code = await res.text();
-        if (!code || code.length > 200 * 1024) throw new Error('插件代码为空或超过 200KB');
-
-        // 社区插件带 sha256 时必须对得上，防止 CDN 上的内容被换掉
-        if (item.sha256) {
-            const got = await sha256Hex(code);
-            if (!got) throw new Error('本环境不支持指纹校验，已拒绝运行');
-            if (got !== item.sha256) throw new Error('代码指纹不匹配（清单写的是 ' + item.sha256.slice(0, 8) + '…，实际 ' + got.slice(0, 8) + '…）');
-        } else if (item.source === 'community') {
-            throw new Error('社区插件必须在清单里提供 sha256');
-        }
-        return code;
-    }
-
-    // 沙盒是懒创建的，冷启动可能慢一拍：给它几次重试的机会，而不是一次就放弃。
-    const SANDBOX_MAX_TRIES = 3;
-    let sandboxTries = 0;
-    let sandboxRetryTimer = null;
-
-    function scheduleSandboxRetry() {
-        if (sandboxRetryTimer) return;
-        sandboxRetryTimer = setTimeout(() => {
-            sandboxRetryTimer = null;
-            runPlugins();
-        }, sandboxTries * 1200);
-    }
-
-    // 沙盒真正就绪的那一刻，如果刚才因为没就绪而跳过启动，就补跑一次。
-    function onSandboxReady() {
-        // 只有「确实跳过过」才补跑，否则正常冷启动会重复启动一遍插件。
-        const skipped = sandboxTries > 0;
-        sandboxTries = 0;
-        if (sandboxRetryTimer) { clearTimeout(sandboxRetryTimer); sandboxRetryTimer = null; }
-        if (!skipped) return;
-        const pending = Object.keys(state.installed).some((id) => {
-            const rec = state.installed[id];
-            return rec && rec.type === 'plugin' && rec.enabled !== false && !rec.crashed;
-        });
-        if (pending) setTimeout(() => { runPlugins(); }, 0);
-    }
-
-    async function runPlugins() {
-        if (state.safeMode) return;
-        const targets = Object.keys(state.installed).filter((id) => {
-            const rec = state.installed[id];
-            if (rec.revoked || isRevoked(id)) return false;   // 被下架的插件永不再启动
-            if (rec.type !== 'plugin' || rec.enabled === false) return false;
-            return true;
-        });
-        if (!targets.length) return;
-        dbg('[pickcat-workshop] 启动插件：' + targets.join(', ') + '（已安装清单：' +
-            (Object.keys(state.installed).join(',') || '(空)') + '）');
-
-        await ensureSandbox();
-        if (!frameReady) {
-            // 沙盒是懒创建的，冷启动那一下偶尔会赶不上（iframe 还没跑起来）。
-            // 这不是错误，重试就好 —— 以前这里直接 warn + 放弃，用户看到的是
-            // 「沙盒未就绪」的报错，而且插件直到刷新页面才可能起来。
-            if (sandboxTries < SANDBOX_MAX_TRIES) {
-                sandboxTries += 1;
-                dbg('[pickcat-workshop] 沙盒还没就绪，' + (sandboxTries * 1200) + 'ms 后重试（第 ' +
-                    sandboxTries + '/' + SANDBOX_MAX_TRIES + ' 次）');
-                scheduleSandboxRetry();
-            } else {
-                console.warn('[pickcat-workshop] 沙盒尝试 ' + SANDBOX_MAX_TRIES + ' 次仍未就绪，本次不启动插件（刷新页面即可重试）');
-                sandboxTries = 0;
-            }
-            return;
-        }
-        sandboxTries = 0;
-
-        for (const id of targets) {
-            const rec = state.installed[id];
-            const item = itemById(id);
-            if (!item) continue;
-            // 上次卡死过的插件不自动启动，等用户在卡片上点「重试」
-            if (rec.crashed) continue;
-            try {
-                const code = await loadPluginCode(item);
-
-                // 代码指纹变了 = 作者换了内容，必须让用户重新确认一次，
-                // 不能因为「已经装过了」就静默升级权限。
-                const hash = await sha256Hex(code);
-                if (rec.dev) {
-                    // 本机插件是你自己改自己测的，重传就该直接生效，不该弹「代码已更新」
-                    if (hash) rec.codeHash = hash;
-                } else {
-                    if (hash && rec.codeHash && rec.codeHash !== hash) {
-                        rec.needsConfirm = true;
-                        rec.newHash = hash;
-                        await saveState();
-                        toast('「' + item.name + '」代码已更新，请到创意工坊重新确认');
-                        render();
-                        continue;
-                    }
-                    if (rec.needsConfirm) continue;      // 等用户确认
-                    if (hash && !rec.codeHash) { rec.codeHash = hash; await saveState(); }
-                }
-
-                sendToSandbox({
-                    type: 'run',
-                    payload: {
-                        id: id,
-                        code: code,
-                        data: pluginData[id] || {},
-                        meta: {
-                            id: item.id,
-                            name: item.name,
-                            version: item.version,
-                            author: item.author,
-                            hosts: rec.hosts || [],
-                            granted: rec.permissions || []
-                        }
-                    }
-                });
-            } catch (e) {
-                console.warn('[pickcat-workshop] 启动 ' + id + ' 失败：' + (e && e.message || e));
-                toast('插件「' + item.name + '」启动失败');
-            }
-        }
-    }
-
-    /* ---------------- 事件绑定 ---------------- */
-
-    // bind() 在 IIFE 作用域里，拿不到 mount(root) 的形参，所以把根节点存一份
-    let wsRoot = null;
-
-    function bind() {
-        els.chips.addEventListener('click', (ev) => {
-            const chip = ev.target.closest ? ev.target.closest('.ws-chip') : null;
-            if (!chip) return;
-            filterCat = chip.dataset.filter;
-            render();
-        });
-
-        els.search.addEventListener('input', () => {
-            keyword = els.search.value.trim();
-            render();
-        });
-
-        // 「应急逃生」现在是按钮：按一下进逃生态，再按一下恢复
-        if (els.safeMode) els.safeMode.addEventListener('click', () => setSafeMode(!state.safeMode));
-        if (els.devMode) els.devMode.addEventListener('click', toggleDevMode);
-        if (els.devPick) els.devPick.addEventListener('click', () => { if (els.devFile) els.devFile.click(); });
-        if (els.devFile) els.devFile.addEventListener('change', onDevFilePicked);
-
-        if (els.updateAll) {
-            els.updateAll.addEventListener('click', () => { updateAll(); });
-        }
-
-        const openFullBtn = wsRoot ? wsRoot.getElementById('wsOpenFull') : null;
-        if (openFullBtn) {
-            openFullBtn.addEventListener('click', () => {
-                // 交给 background 开新标签页。
-                // 内容脚本直接 window.open('chrome-extension://…') 会被 Chrome 拦成
-                // ERR_BLOCKED_BY_CLIENT —— 页面 origin 没有直达扩展页的权限。
-                try {
-                    chrome.runtime.sendMessage({ type: 'pickcat-open', payload: { page: 'workshop' } }, (res) => {
-                        const err = (res && res.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message);
-                        if (!res || !res.ok) toast('打不开工坊页：' + (err || '未知原因'), 5000);
-                    });
-                } catch (e) {
-                    toast('打不开工坊页：' + ((e && e.message) || e), 5000);
-                }
-            });
-        }
-
-        if (els.refresh) {
-            els.refresh.addEventListener('click', async () => {
-                els.refresh.disabled = true;
-                els.refresh.textContent = '同步中…';
-                // 手动同步 = 不听缓存，先把旧缓存删掉，免得又被它顶回来
-                try { await remove([CATALOG_CACHE_KEY]); } catch (e) { /* ignore */ }
-                const r = await refreshCommunity(null);
-                els.refresh.disabled = false;
-                els.refresh.textContent = '🌐 同步';
-                toast(r === 'ok'
-                    ? `社区清单已同步：${remoteMerged} 个条目` + (remoteUpdated ? `（清单 ${String(remoteUpdated).slice(0, 16).replace('T', ' ')}）` : '')
-                    : '社区清单同步失败，先用内置内容');
-            });
-        }
-
-        wsRoot.addEventListener('click', function (ev) {
-            const btn = ev.target.closest ? ev.target.closest('button[data-act]') : null;
-            if (!btn) return;
-            const id = btn.dataset.id;
-            const act = btn.dataset.act;
-            const item = itemById(id);
-            if (act === 'install' && item) install(item);
-            else if (act === 'uninstall') uninstall(id);
-            else if (act === 'toggle') togglePlugin(id);
-            else if (act === 'reconfirm' && item) reconfirm(item);
-            else if (act === 'revive') revivePlugin(id);
-            else if (act === 'report' && item) reportItem(item);
-            else if (act === 'update' && item) updateItem(item);
-            else if (act === 'update-all') updateAll();
-            else if (act === 'openPlugPage') {
-                openPluginPage(id);
-            }        }, true);
-
-        wsRoot.addEventListener('change', function (ev) {
-            const input = ev.target;
-            if (!input || !input.dataset || !input.dataset.field) return;
-            const card = input.closest('[data-card]');
-            if (!card) return;
-            const id = card.dataset.card;
-            if (!pluginData[id]) pluginData[id] = {};
-            if (!pluginData[id].settings) pluginData[id].settings = {};
-            // switch 存 boolean，number 存数字，其余存字符串
-            let val = input.value;
-            if (input.dataset.kind === 'bool' || input.type === 'checkbox') val = !!input.checked;
-            else if (input.type === 'number') val = input.value === '' ? '' : Number(input.value);
-            pluginData[id].settings[input.dataset.field] = val;
-            savePluginData(id).then(() => {
-                sendToSandbox({ type: 'storage-sync', payload: { id: id, data: pluginData[id] } });
-                toast('已保存设置');
-            });
-        });
-    }
-
-    /* ---------------- 对外接口 ---------------- */
-
-    // 老用户补登记：清单里新加了 claims（比如万圣夜惊魂）时，不用卸载重装也能生效。
-    // 只在「已安装版本」和「清单版本」不一致时补一次，这样用户手动点过「释放」不会被反复抢回去。
-    async function syncClaimsFromCatalog() {
-        let touched = false;
-        for (const id of Object.keys(state.installed)) {
-            const item = itemById(id);
-            const rec = state.installed[id];
-            if (!item || !rec || !item.claims || !item.claims.length) continue;
-            if (rec.claimVer === item.version) continue;
-            await pushClaims(item);
-            rec.claimVer = item.version;
-            touched = true;
-            dbg('[pickcat-workshop] 已补登记接管项：', id, item.claims.map((c) => c.key).join(', '));
-        }
-        if (touched) {
-            await saveState();
-            loadAllConfigs();
-            if (panelRefreshHook) { try { panelRefreshHook(); } catch (e) { /* ignore */ } }
-        }
-    }
-
-    async function mount(root) {
-        if (!mount.__iconGuard) {
-            mount.__iconGuard = true;
-            // 图床图挂了就退回 emoji，别留个破图占位
-            document.addEventListener('error', function (e) {
-                const t = e.target;
-                if (!t || t.tagName !== 'IMG' || !t.parentElement) return;
-                if (!t.parentElement.classList.contains('ws-ico')) return;
-                t.parentElement.classList.remove('ws-ico');
-                t.parentElement.textContent = '🖼';
-            }, true);
-        }
-        shadow = root;
-        wsRoot = root;
-        els.grid = root.getElementById('wsGrid');
-        els.chips = root.getElementById('wsChips');
-        els.search = root.getElementById('wsSearch');
-        els.safeMode = root.getElementById('wsSafeMode');
-        els.devMode = root.getElementById('wsDevMode');
-        els.devBar = root.getElementById('wsDevBar');
-        els.devPick = root.getElementById('wsDevPick');
-        els.devFile = root.getElementById('wsDevFile');
-        els.status = root.getElementById('wsStatusText');
-        els.refresh = root.getElementById('wsRefresh');
-        els.updateAll = root.getElementById('wsUpdateAll');
-        if (!els.grid) return;
-        try {
-            dbg('[pickcat-workshop] 工坊就绪 · v' + chrome.runtime.getManifest().version +
-                ' · 逃生开关=' + (state.safeMode ? '开' : '关'));
-        } catch (e) { /* ignore */ }
-
-        bind();
-
-        const res = await get([WS_STATE_KEY]);
-        state = res[WS_STATE_KEY] && typeof res[WS_STATE_KEY] === 'object'
-            ? Object.assign({ installed: {}, safeMode: false, pausedSkin: null }, res[WS_STATE_KEY])
-            : { installed: {}, safeMode: false, pausedSkin: null };
-        if (!state.installed) state.installed = {};
-
-        const devRes = await get([DEV_MODE_KEY]);
-        devMode = !!devRes[DEV_MODE_KEY];
-
-        const dataKeys = Object.keys(state.installed).map((id) => WS_DATA_PREFIX + id);
-        const dataRes = dataKeys.length ? await get(dataKeys) : {};
-        dataKeys.forEach((k) => { pluginData[k.replace(WS_DATA_PREFIX, '')] = dataRes[k] || {}; });
-
-        await loadCatalog();
-        render();
-        await syncClaimsFromCatalog();
-
-        // 刷新页面后把皮肤重新贴回去（纯 CSS / 装饰件，不依赖插件沙盒）
-        // 但「应急逃生」开着时不要贴 —— 那个开关的语义就是「现在别给我任何效果」。
-        if (state.safeMode) {
-            if (state.skin && state.skin.id && !state.pausedSkin) state.pausedSkin = state.skin.id;
-            removeSkin();
-        } else if (state.skin && state.skin.id) {
-            const skinItem = itemById(state.skin.id);
-            if (skinItem) await applySkin(skinItem);
-        }
-
-        if (runningCount() > 0) runPlugins();
-    }
-
-    function onTabOpen() {
-        if (!els.grid) return;
-        render();
-        // 打开工坊不设门槛：逛市场、看主题都不需要签任何东西。
-        // 需要确认的只有一件事 —— 让第三方代码在你页面上跑起来（装插件那一刻）。
-        // 这里只留一句一次性提醒，不拦路。
-        if (!hintShown) {
-            hintShown = true;
-            readConsent().then((signed) => {
-                if (!signed) toast('装「主题」不用确认；装「插件」（会跑代码）时会请你看一次说明，签一次就够喵。', 8000);
-            }).catch(() => { });
-        }
-    }
-
-    /* 整页工坊（workshop.html）通过 background/tabs 消息调进这里。
-       为什么让页面转手给内容脚本：注入 CSS、起沙盒、摘皮肤都只有页面上下文能做。 */
-    async function cmd(op, payload) {
-        const p = payload || {};
-        if (op === 'ping') {
-            return { ok: true, version: (function () { try { return chrome.runtime.getManifest().version; } catch (e) { return ''; } })(), installed: Object.keys(state.installed).length };
-        }
-        if (op === 'install') {
-            const item = itemById(p.id);
-            if (!item) return { ok: false, error: '清单里没有这个条目（可能已下架）' };
-            if (isInstalled(p.id)) return { ok: true, already: true };
-            await install(item, { skipConfirm: !!p.skipConfirm });
-            return { ok: isInstalled(p.id) };
-        }
-        if (op === 'uninstall') {
-            await uninstall(p.id);
-            return { ok: !isInstalled(p.id) };
-        }
-        if (op === 'update') {
-            const upItem = itemById(p.id);
-            if (!upItem) return { ok: false, error: '清单里没有这个条目（可能已下架）' };
-            if (!isInstalled(p.id)) return { ok: false, error: '它还没装呢' };
-            await updateItem(upItem);
-            return { ok: true };
-        }
-        if (op === 'toggle') {
-            await togglePlugin(p.id);
-            return { ok: true };
-        }
-        if (op === 'refresh') {
-            await refreshCommunity(null);
-            return { ok: true, total: catalog.length };
-        }
-        return { ok: false, error: '未知操作：' + op };
-    }
-
-    // 整页工坊发来的指令（content script 与扩展页共享 runtime）
-    try {
-        chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-            if (!msg || msg.type !== 'pickcat-ws') return false;
-            if (sender && sender.id && sender.id !== chrome.runtime.id) return false;
-            cmd(msg.op, msg.payload)
-                .then((r) => reply(r || { ok: false }))
-                .catch((e) => reply({ ok: false, error: String((e && e.message) || e) }));
-            return true;   // 异步回包
-        });
-    } catch (e) { /* 扩展上下文失效时忽略 */ }
-
-    return { mount: mount, onTabOpen: onTabOpen, onPluginTab: onPluginTab, run: runPlugins, toast: toast };
-})();
-
 /* ==========================================================================
    模块 9：内置 AI 助手（角色层 + 聊天面板 + 设置）
    —— 角色：用户从 4 张内置图里挑一张，或自己上传；点击展开面板。
@@ -8919,7 +5756,7 @@ function aiPageContext(maxChars) {
     const root = document.querySelector('article') || document.querySelector('main') || document.body;
     if (root) {
         const clone = root.cloneNode(true);
-        clone.querySelectorAll('script,style,noscript,#pickcat-settings-host,#pickcat-pet-host,#pickcat-plugin-bar,.pickcat-ws-card').forEach(function (n) {
+        clone.querySelectorAll('script,style,noscript,#pickcat-settings-host,#pickcat-pet-host').forEach(function (n) {
             n.remove();
         });
         body = String(clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
@@ -9964,7 +6801,7 @@ function aiEditAnchorRect(el) {
     return { left: r2.left + 8, top: r2.top + 8, bottom: r2.top + 28, width: Math.min(280, r2.width) };
 }
 
-/* 富文本编辑器（editor.js）自带一条选区浮条 .pcr-float（加粗/斜体/…），
+/* PickScribe 等富文本编辑器自带一条选区浮条 .pcr-float（加粗/斜体/…），
    以前 P4 自己在选区上方另画一条，两条就叠在一起。下面这几个函数把
    「润色 / 纠错」并进它里面，只有找不到浮条时才退回自绘。 */
 function aiEditPcrFloat() {
@@ -10683,7 +7520,7 @@ function aiPostContent() {
     const root = document.querySelector('article') || document.querySelector('[class*="prose"]');
     if (!root) return '';
     const clone = root.cloneNode(true);
-    clone.querySelectorAll('script,style,noscript,#pickcat-pet-host,.pickcat-ws-card,#pickcat-settings-host').forEach(function (n) { n.remove(); });
+    clone.querySelectorAll('script,style,noscript,#pickcat-pet-host,#pickcat-settings-host').forEach(function (n) { n.remove(); });
     return String(clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 9000);
 }
 
@@ -10867,9 +7704,7 @@ function aiLoadConfig(cb) {
 
     function show(text) {
         try {
-            if (typeof Workshop !== 'undefined' && Workshop && Workshop.toast) {
-                Workshop.toast(text, 9000);
-            }
+            pageToast(text, { ms: 9000 });
         } catch (e) { /* 面板还没建好就静默跳过 */ }
     }
 
@@ -10905,4 +7740,3 @@ function aiLoadConfig(cb) {
         } catch (e) { /* 上下文失效，忽略 */ }
     }, 3000);
 })();
-

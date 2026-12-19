@@ -79,7 +79,7 @@
             art: 'keyboard',
             kicker: '输入增强',
             title: '打字这件事，能偷懒就偷懒',
-            text: '「加喵」会在你发帖时自动补后缀，按行或按句都行。这一格上面还有个「可视化编辑器」开关：打开后 Markdown 编辑框会变成所见即所得。',
+            text: '「加喵」会在你发帖时自动补后缀，按行或按句都行；按行还是按句、用哪些词，都在这一格里调。',
             tab: 'tab-typing',
             target: function () { return navRect('tab-typing'); },
             miss: '在设置面板里点左侧的「输入增强」。'
@@ -94,15 +94,6 @@
             miss: '在设置面板里点左侧的「整站」。'
         },
         {
-            art: 'puzzle',
-            kicker: '创意工坊',
-            title: '主题和插件，都在这儿装',
-            text: '主题改外观，插件加功能。装之前会列出它能碰到什么（读页面、加按钮、联网到哪些域名），插件第一次安装要签一次风险确认。',
-            tab: 'tab-workshop',
-            target: function () { return navRect('tab-workshop'); },
-            miss: '在设置面板里点左侧的「创意工坊」。'
-        },
-        {
             art: 'pet2',
             kicker: 'AI 助手',
             title: '右下角那只猫也是我',
@@ -115,7 +106,7 @@
             art: 'sparkle',
             kicker: '再说一句',
             title: '新手引导结束，请尽情享受你的「新社区」！',
-            text: '万一哪天页面不对劲：设置 → 创意工坊 → 右上角「应急逃生」，一键停掉全部插件和主题。想再看一遍这段引导，就在「关于」页点「🎓 再看一次新手引导」。',
+        text: '万一哪天页面不对劲，先刷新页面或重开扩展试试。想再看一遍这段引导，就在「关于」页点「🎓 再看一次新手引导」。',
             card: true,
             next: '开始使用'
         }
@@ -133,9 +124,7 @@
         palette: { emoji: '🎨' },
         keyboard: { emoji: '⌨️' },
         brush: { emoji: '🖌️' },
-        puzzle: { emoji: '🧩' },
-        sparkle: { emoji: '✨' },
-        shield: { emoji: '🛑' }
+        sparkle: { emoji: '✨' }
     };
 
     /* ---------- 状态 ---------- */

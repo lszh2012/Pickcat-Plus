@@ -6,7 +6,7 @@
 
 ## 一、为什么只能这么联
 
-两个扩展各自往 `pickcat.dao3.fun` 注入 content script。它们：
+两个扩展各自往 `shequ.pickcat.com` 注入 content script。它们：
 
 - 运行在**同一个页面**里
 - 但各自的 `world` 与变量是**互相看不见**的（Chrome 隔离各扩展的脚本上下文）
@@ -74,16 +74,10 @@
 Plus 的 `pickcat:hello` 会带：
 
 ```js
-{ source: 'pickcat-plus', type: 'pickcat:hello', version: '2.5.3', features: ['editor', 'workshop', 'dom-bridge'] }
+{ source: 'pickcat-plus', type: 'pickcat:hello', version: '2.99.2', features: [] }
 ```
 
-`features` 目前是这三种，以后只增不改：
-
-| feature | 含义 |
-| --- | --- |
-| `editor` | 内置了可视化编辑器（Markdown ↔ 富文本） |
-| `workshop` | 有创意工坊（主题 / 插件市场） |
-| `dom-bridge` | 插件可以操作页面 DOM（锚点内 / 整页） |
+`features` 目前是空数组：3.0 起内置可视化编辑器、创意工坊与本机插件/`dom-bridge` 均已删除，不再在 `features` 里声明。
 
 你可以据此决定要不要显示「配合 PICKCAT Plus 使用体验更好」之类的提示。
 
