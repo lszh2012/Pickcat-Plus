@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "none",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noImplicitAny": true,
+    "removeComments": false,
+    "outFile": "dist/.panel.body.js",
+    "skipLibCheck": true
+  },
+  "files": [
+    "src/ui/css.d.ts",
+    "src/ui/h.ts",
+    "src/ui/theme.ts",
+    "src/ui/icons.ts",
+    "src/ui/controls.ts",
+    "src/ui/layout.ts",
+    "src/ui/rail.ts",
+    "src/ui/shell.ts",
+    "src/panel/store.ts",
+    "src/panel/pages/appearance.ts",
+    "src/panel/pages/typing.ts",
+    "src/panel/pages/sitetheme.ts",
+    "src/panel/pages/about.ts",
+    "src/panel/pages/extras.ts",
+    "src/panel/index.ts"
+  ]
+}

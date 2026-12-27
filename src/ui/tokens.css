@@ -1,0 +1,149 @@
+/* PICKCAT Plus 设置面板 · 设计令牌
+ * 视觉基线参考 BewlyBewly（MIT）：单一灰相、inset 边光、玻璃、四档阴影。
+ * 所有组件只允许使用这里的变量；新增颜色请先加变量再加用法。
+ */
+
+:host {
+  /* 主题色（由 theme.ts 注入，默认品牌红） */
+  --pc-accent: #fa322d;
+  --pc-accent-10: color-mix(in oklab, var(--pc-accent), transparent 90%);
+  --pc-accent-20: color-mix(in oklab, var(--pc-accent), transparent 80%);
+  --pc-accent-30: color-mix(in oklab, var(--pc-accent), transparent 70%);
+  --pc-accent-40: color-mix(in oklab, var(--pc-accent), transparent 60%);
+  --pc-accent-50: color-mix(in oklab, var(--pc-accent), transparent 50%);
+  --pc-accent-60: color-mix(in oklab, var(--pc-accent), transparent 40%);
+  --pc-accent-80: color-mix(in oklab, var(--pc-accent), transparent 20%);
+
+  /* 语义色 */
+  --pc-info: hsl(198 93% 60%);
+  --pc-success: hsl(164 60% 40%);
+  --pc-warning: hsl(48 90% 53%);
+  --pc-error: hsl(358 75% 59%);
+
+  /* 关于页链接品牌色（GitHub / Gitee / MOSS / Pickcat adds Union；pickcat 用主题色） */
+  --pc-brand-github: hsl(217 19% 18%);
+  --pc-brand-gitee: hsl(358 75% 45%);
+  --pc-brand-moss: hsl(42 81% 38%);
+  --pc-brand-union: hsl(243 75% 59%);
+
+  /* 尺寸与圆角（由「外观」里的圆角档位覆盖） */
+  --pc-radius: 12px;
+  --pc-radius-half: 6px;
+  --pc-radius-full: 999px;
+  --pc-font: 14.8px;
+  --pc-gap: 16px;
+
+  /* 亚克力（模糊/饱和度由「外观」滑杆覆盖；噪声由「亚克力噪声」滑杆覆盖）
+   * 参考 Windows 亚克力四层：背景模糊 → 亮度 → 中性色 tint → 细噪声。
+   * 模糊基准 30px 是 WinUI AcrylicBrush 的量级，别随意改小，否则不像亚克力。 */
+  --pc-blur: 30px;
+  --pc-sat: 125%;
+  --pc-bright: 1.04;
+  --pc-akr: blur(var(--pc-blur)) saturate(var(--pc-sat)) brightness(var(--pc-bright));
+  --pc-noise: 0.035;
+  --pc-noise-img: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.6'/></svg>");
+
+  /* 中性灰：单一色相，四档透明度 */
+  --pc-fill-1: rgb(131 131 145 / 15%);
+  --pc-fill-2: rgb(131 131 145 / 30%);
+  --pc-fill-3: rgb(131 131 145 / 45%);
+  --pc-fill-4: rgb(131 131 145 / 60%);
+  --pc-fill-alt: rgb(255 255 255 / 58%);
+  --pc-border: rgb(131 131 145 / 18%);
+
+  /* 文字四级 */
+  --pc-text-1: hsl(217 19% 10%);
+  --pc-text-2: hsl(215 19% 24% / 80%);
+  --pc-text-3: hsl(215 19% 28% / 60%);
+  --pc-text-4: hsl(215 19% 36% / 40%);
+
+  /* 底色：中性灰 tint（不跟着主题色走），靠 blur 与噪声做出亚克力质感 */
+  --pc-bg: hsl(240 31% 96%);
+  --pc-content: hsl(0 0% 96% / 0.55);
+  --pc-content-solid: hsl(0 0% 100%);
+  --pc-elevated: hsl(0 0% 100% / 0.84);
+  --pc-elevated-solid: hsl(0 0% 100%);
+
+  /* 遮罩：亮色下别把页面压得太黑，不然玻璃看起来发灰 */
+  --pc-mask: rgb(18 20 26 / 0.3);
+
+  /* 阴影四档 + 边光 */
+  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.06);
+  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.08);
+  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.14), 0 32px 45px -12px rgb(0 0 0 / 0.1),
+    0 30px 40px -8px rgb(0 0 0 / 0.12);
+  --pc-edge: inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.78),
+    inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.42), inset 0 0 16px rgb(255 255 255 / 0.42);
+
+  /* 动效 */
+  --pc-ease: cubic-bezier(0.25, 0.15, 0.29, 1.51);
+  --pc-dur: 300ms;
+
+  /* 密度（1 = 标准，0.85 = 紧凑，1.15 = 宽松） */
+  --pc-density: 1;
+}
+
+:host(.pc-dark) {
+  --pc-text-1: hsl(215 19% 98%);
+  --pc-text-2: hsl(215 19% 90% / 80%);
+  --pc-text-3: hsl(215 19% 82% / 60%);
+  --pc-text-4: hsl(215 19% 74% / 40%);
+
+  --pc-brand-github: hsl(217 19% 92%);
+  --pc-brand-gitee: hsl(4 85% 66%);
+  --pc-brand-moss: hsl(42 85% 64%);
+  --pc-brand-union: hsl(243 85% 78%);
+
+  --pc-bg: hsl(230 12% 4%);
+  /* 暗色亚克力：中性深灰 tint，透明度略低于亮色，避免整块糊成黑 */
+  --pc-content: hsl(0 0% 12% / 0.62);
+  --pc-content-solid: hsl(230 14% 19%);
+  --pc-elevated: hsl(230 14% 24% / 0.92);
+  --pc-elevated-solid: hsl(230 14% 24%);
+
+  --pc-border: rgb(131 131 145 / 28%);
+  --pc-fill-alt: rgb(255 255 255 / 8%);
+  --pc-mask: rgb(0 0 0 / 0.55);
+
+  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.18), 0 2px 4px -2px rgb(0 0 0 / 0.14);
+  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.2), 0 4px 6px -4px rgb(0 0 0 / 0.16);
+  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.22), 0 8px 10px -6px rgb(0 0 0 / 0.18);
+  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.24), 0 32px 45px -12px rgb(0 0 0 / 0.2),
+    0 30px 40px -8px rgb(0 0 0 / 0.22);
+  --pc-edge: inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.14),
+    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.05), inset 0 0 14px rgb(255 255 255 / 0.03);
+
+}
+
+/* 阴影强度档：由 theme.ts 写 .pc-shadow-none / .pc-shadow-strong */
+:host(.pc-shadow-none) {
+  --pc-shadow-1: 0 0 0 transparent;
+  --pc-shadow-2: 0 0 0 transparent;
+  --pc-shadow-3: 0 0 0 transparent;
+  --pc-shadow-4: 0 0 0 transparent;
+  --pc-edge: 0 0 0 transparent;
+}
+
+:host(.pc-shadow-strong) {
+  --pc-shadow-1: 0 6px 10px -2px rgb(0 0 0 / 0.14), 0 3px 6px -3px rgb(0 0 0 / 0.1);
+  --pc-shadow-2: 0 16px 24px -6px rgb(0 0 0 / 0.2), 0 6px 10px -6px rgb(0 0 0 / 0.14);
+}
+
+:host(.pc-shadow-soft) {
+  --pc-shadow-3: 0 10px 18px -8px rgb(0 0 0 / 0.08);
+  --pc-shadow-4: 0 18px 28px -14px rgb(0 0 0 / 0.1), 0 10px 18px -10px rgb(0 0 0 / 0.06);
+  --pc-edge: 0 0 0 transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.pc-root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  font-size: var(--pc-font);
+  color: var(--pc-text-1);
+  -webkit-font-smoothing: antialiased;
+}

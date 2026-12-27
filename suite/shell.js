@@ -41,7 +41,7 @@
         scrollBound: false,
 
         mount: function () {
-            if (this.mounted || document.querySelector('.pcs-rail')) return;
+            if (!document.body || this.mounted || document.querySelector('.pcs-rail')) return;
             const self = this;
 
             const accountBtn = document.querySelector('header button[aria-label="打开账号菜单"]');
@@ -95,7 +95,7 @@
                 if (burger) {
                     const open = !rail.classList.contains('is-open');
                     rail.classList.toggle('is-open', open);
-                    document.documentElement.classList.toggle('pickcat-suite-rail-open', open);
+                    document.documentElement?.classList.toggle('pickcat-suite-rail-open', open);
                     burger.setAttribute('aria-expanded', String(open));
                     burger.setAttribute('aria-label', open ? '收起导航' : '展开导航');
                     return;
@@ -154,8 +154,8 @@
 
         onScroll: function () {
             const el = this.scrollEl;
-            const top = el ? el.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
-            document.documentElement.classList.toggle('pickcat-suite-scrolled', top > 120);
+            const top = el ? el.scrollTop : (window.scrollY || document.documentElement?.scrollTop || 0);
+            document.documentElement?.classList.toggle('pickcat-suite-scrolled', top > 120);
         },
 
         syncActive: function () {
@@ -179,26 +179,17 @@
         },
 
         openSettings: function () {
-            const host = document.getElementById('pickcat-settings-host');
-            const root = host && host.shadowRoot;
-            if (!root) { NS.toast('设置面板还在加载，请稍后再试'); return; }
-            const panel = root.getElementById('settings-panel');
-            const zone = root.getElementById('hover-zone');
-            if (!panel) { NS.toast('设置面板还在加载，请稍后再试'); return; }
-            if (panel.classList.contains('open')) {
-                panel.classList.remove('open');
-                if (zone) zone.style.display = 'flex';
-                return;
-            }
-            panel.classList.add('open');
-            if (zone) zone.style.display = 'none';
+            const ui = window.__pickcatUi;
+            if (!ui) { NS.toast('设置面板还在加载，请稍后再试'); return; }
+            if (ui.isOpen()) ui.closePanel();
+            else ui.openPanel();
         },
 
         unmount: function () {
             if (this.rail) this.rail.remove();
             this.rail = null;
             this.mounted = false;
-            document.documentElement.classList.remove('pickcat-suite-rail-open', 'pickcat-suite-scrolled');
+            document.documentElement?.classList.remove('pickcat-suite-rail-open', 'pickcat-suite-scrolled');
         }
     };
 

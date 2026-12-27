@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 912 128" width="912" height="128" role="img" aria-label="PICKCAT Plus / horizontal / light">
+  <title>PICKCAT Plus / horizontal / light</title>
+  <g id="symbol" fill-rule="evenodd" fill="#FA322D">
+    <path id="main" d="M7 65L13 19Q15 6 26 13L49 28Q64 25 79 28L102 13Q113 6 115 19L121 65C126 97 104 116 64 116C24 116 2 97 7 65Z M27 55Q29 51 34 54L53 65Q59 69 53 74L34 85Q29 88 27 84L24 79Q22 75 26 73L34 69L26 65Q22 63 24 60Z M79 50Q77 50 77 52V62H67Q65 62 65 64V74Q65 76 67 76H77V86Q77 88 79 88H89Q91 88 91 86V76H101Q103 76 103 74V64Q103 62 101 62H91V52Q91 50 89 50Z"/>
+  </g>
+  <g transform="translate(140 28)"><g id="wordmark" transform="matrix(1 0 -.19 1 13.68 0)" fill-rule="evenodd">
+    <g id="pickcat" fill="#17181D">
+      <path transform="translate(0 0)" d="M0 0H43Q64 0 64 20V30Q64 51 43 51H22V72H0Z M22 18V33H37Q43 33 43 27V24Q43 18 37 18Z"/>
+      <path transform="translate(70 0)" d="M0 0H22V72H0Z"/>
+      <path transform="translate(99 0)" d="M65 0H19L0 18V56L16 72H65V53H27L22 48V26L29 19H65Z"/>
+      <path transform="translate(171 0)" d="M0 0H22V26L44 0H70L39 35L70 72H42L22 46V72H0Z"/>
+      <path transform="translate(238 0)" d="M65 0H19L0 18V56L16 72H65V53H27L22 48V26L29 19H65Z"/>
+      <path transform="translate(309 0)" d="M0 72L29 0H56L83 72H60L56 60H28L23 72Z M34 43H50L42 20Z"/>
+      <path transform="translate(379 0)" d="M0 0H70V19H46V72H24V19H0Z"/>
+    </g>
+    <g id="plus-text" fill="#FA322D">
+      <path transform="translate(475 0)" d="M0 0H43Q64 0 64 20V30Q64 51 43 51H22V72H0Z M22 18V33H37Q43 33 43 27V24Q43 18 37 18Z"/>
+      <path transform="translate(545 0)" d="M0 0H22V53H62V72H0Z"/>
+      <path transform="translate(612 0)" d="M0 0H22V47L28 53H40L46 47V0H68V55L51 72H17L0 55Z"/>
+      <path transform="translate(687 0)" d="M65 0H15L0 15V32L12 44H43V54H0V72H51L65 58V39L53 27H22V18H65Z"/>
+    </g>
+  </g></g>
+</svg>

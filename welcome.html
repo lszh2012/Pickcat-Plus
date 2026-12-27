@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>安装成功 · PICKCAT Plus</title>
+    <link rel="icon" href="icons/icon32.png">
+    <link rel="stylesheet" href="ui/welcome.css">
+    <script defer src="onboarding.js"></script>
+</head>
+<body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="gear" viewBox="0 0 24 24">
+            <path d="m10 3 .6-1h2.8l.8 2.8 2 .9 2.7-1.3 2 2-1.4 2.7.9 2 2.6.8v2.6l-2.8.8-.9 2 1.3 2.7-2 2-2.7-1.3-2 .8-.8 2.8h-2.8l-.8-2.8-2-.8L4.8 22l-2-2 1.3-2.7-.9-2-2.7-.8v-2.6l2.7-.8.9-2-1.3-2.7 2-2 2.7 1.3 2-.9Z" transform="translate(1.45 .25) scale(.9)"/>
+            <circle cx="12" cy="12" r="3.5"/>
+        </symbol>
+        <symbol id="cat" viewBox="0 0 24 24">
+            <path d="M2 13 3 4q.2-1.4 1.5-.5L9 7q3-1 6 0l4.5-3.5q1.3-.9 1.5.5l1 9c.5 5-4 8-10 8S1.5 18 2 13Z M8 12v1m8-1v1m-5 3q1 1 2 0"/>
+        </symbol>
+        <symbol id="paint" viewBox="0 0 24 24">
+            <path d="M12 2a10 10 0 1 0 0 20c2 0 3-1.6 2-3.2-1.3-2.1-.5-4 2.2-4H18c6.8 0 4.5-12.8-6-12.8Z"/>
+            <path stroke-width="3" d="M6.5 12h.01M9 7.5h.01M14 6.5h.01M18 10h.01"/>
+        </symbol>
+        <symbol id="blocks" viewBox="0 0 24 24">
+            <rect x="3" y="3" width="7" height="10" rx="1.5"/><rect x="14" y="3" width="7" height="6" rx="1.5"/>
+            <rect x="3" y="17" width="7" height="4" rx="1.5"/><rect x="14" y="13" width="7" height="8" rx="1.5"/>
+        </symbol>
+        <symbol id="spark" viewBox="0 0 24 24">
+            <path d="M10 3c-.6 7-2 8.6-8 10 6 1.2 7.4 3 8 9 1.1-6 2.4-8 8-9-5.6-1.2-7-3-8-10ZM19 2v6m-3-3h6"/>
+        </symbol>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    </svg>
+
+    <header>
+        <img class="brand day" src="icons/black_logo.svg" alt="PICKCAT Plus" width="200" height="28">
+        <img class="brand night" src="icons/white_logo.svg" alt="PICKCAT Plus" width="200" height="28">
+        <div class="tools">
+            <a href="https://github.com/lszh2012/Pickcat-Plus" target="_blank" rel="noopener noreferrer">
+                GitHub <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14M7 5h12v12"/></svg>
+            </a>
+            <button id="theme" aria-label="切换欢迎页明暗模式" title="切换欢迎页明暗模式">
+                <svg class="icon day" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.4A9 9 0 0 1 9.6 3.5 9 9 0 1 0 20.5 14.4Z"/></svg>
+                <svg class="icon night" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
+            </button>
+        </div>
+    </header>
+    <main>
+        <section class="hero" aria-labelledby="title">
+            <div class="intro">
+                <h1 id="title">PICKCAT Plus 安装成功！</h1>
+                <p>在社区里，点悬浮齿轮 <svg class="icon" aria-hidden="true"><use href="#gear"/></svg> 就能打开设置。</p>
+                <a class="primary" href="https://shequ.pickcat.com/">前往 PICKCAT 社区 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <svg class="art" viewBox="0 0 410 218" aria-hidden="true">
+                <defs>
+                    <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">
+                        <circle cx="2" cy="2" r="1.25" fill="currentColor" opacity=".16"/>
+                    </pattern>
+                    <path id="star" d="M0-15Q2-2 15 0Q2 2 0 15Q-2 2-15 0Q-2-2 0-15Z"/>
+                </defs>
+                <ellipse fill="url(#dots)" cx="209" cy="116" rx="175" ry="97"/>
+                <g stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+                    <g transform="rotate(-6 202 115)">
+                        <rect x="103" y="44" width="215" height="137" rx="12" fill="currentColor"/>
+                        <rect x="97" y="38" width="215" height="137" rx="12" class="paper"/>
+                        <path d="M97 61h215"/>
+                        <path d="M111 50h.1m9 0h.1m9 0h.1" stroke-width="4.5"/>
+                        <path d="M285 50h14" stroke-width="2"/>
+                        <rect x="99" y="63" width="211" height="110" rx="9" fill="var(--primary-weak)" stroke="none"/>
+                        <path d="M159 129q-31 17-26-6c4-25-26-20-24-2 2 24 23 42 78 36" fill="none" stroke="var(--primary)" stroke-width="14"/>
+                        <path d="M155 173Q158 120 202 121T254 173Z" fill="var(--primary)" stroke="none"/>
+                        <g transform="rotate(14 212 109)">
+                            <path d="M164 60h96v50h-96z" fill="var(--on-primary)" stroke="none"/>
+                            <image href="icons/icon.svg" x="144" y="12" width="136" height="136"/>
+                        </g>
+                        <path d="M142 179q-5-24 16-24t17 24q-1 11-16 11t-17-11ZM239 179q-5-24 16-24t17 24q-1 11-16 11t-17-11Z" class="paper"/>
+                        <path d="M152 179v9m11-9v9m86-9v9m11-9v9" stroke-width="2"/>
+                    </g>
+                    <path d="m312 128 46 31-22 3-10 18z" fill="currentColor"/>
+                    <path d="m306 122 46 31-22 3-10 18z" class="paper"/>
+                    <path d="m301 104-1-10m16 16 9-10m-2 23 12-2" stroke="var(--primary)"/>
+                    <path d="m98 23 5 9M79 40l11 3" fill="none"/>
+                </g>
+                <g fill="var(--primary)">
+                    <use href="#star" transform="translate(61 103) scale(1.3)"/>
+                    <use href="#star" transform="translate(346 57)"/>
+                    <use href="#star" transform="translate(275 194) scale(.6)"/>
+                </g>
+                <g fill="currentColor">
+                    <use href="#star" transform="translate(76 80) scale(.6)"/>
+                    <use href="#star" transform="translate(369 81) scale(.55)"/>
+                    <use href="#star" transform="translate(75 172) scale(.65)"/>
+                </g>
+            </svg>
+        </section>
+
+        <section aria-labelledby="play-title">
+            <div class="bar">
+                <h2 id="play-title">挑一个试试</h2>
+                <span>仅在本页演示，不会更改设置</span>
+            </div>
+            <div class="play">
+                <div class="tabs" role="tablist" aria-label="功能演示" aria-orientation="vertical">
+                    <button id="cat-tab" role="tab" aria-controls="suffix" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#cat"/></svg><span>自动加喵<small>给每句话加上口癖</small></span></button>
+                    <button id="paint-tab" role="tab" aria-controls="style" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#paint"/></svg><span>社区美化<small>换背景和鼠标指针</small></span></button>
+                    <button id="layout-tab" role="tab" aria-controls="layout" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#blocks"/></svg><span>倒反天罡<small>切换列表与网格</small></span></button>
+                    <button id="ai-tab" role="tab" aria-controls="assistant" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#spark"/></svg><span>AI 助手<small>总结长帖、润色正文</small></span></button>
+                </div>
+                <div class="stage">
+                    <section role="tabpanel" id="suffix" aria-labelledby="cat-tab">
+                        <div class="bar">
+                            <label for="sentence">写一句评论</label>
+                            <div class="choices" role="group" aria-label="选择后缀">
+                                <button aria-pressed="true">喵</button>
+                                <button aria-pressed="false">嗷</button>
+                                <button aria-pressed="false">啦</button>
+                            </div>
+                        </div>
+                        <input type="text" id="sentence" value="今天又做了一个新游戏！" maxlength="120" autocomplete="off" placeholder="在这里输入，不会发送">
+                        <div class="comment">
+                            <img src="icons/bcm_small2.png" width="48" height="48" alt="">
+                            <div><span class="meta">评论预览</span><output id="result" for="sentence"></output></div>
+                        </div>
+                        <p class="route">设置 / 输入增强 / 自动加后缀</p>
+                    </section>
+
+                    <section role="tabpanel" id="style" aria-labelledby="paint-tab" hidden>
+                        <div class="bar">
+                            <h3>换个背景和指针</h3>
+                            <div class="choices" role="group" aria-label="预览外观">
+                                <button data-scene="lake" aria-pressed="true">晴空</button>
+                                <button data-scene="sunset" aria-pressed="false">晚霞</button>
+                                <button data-scene="night" aria-pressed="false">星夜</button>
+                            </div>
+                        </div>
+                        <div class="scene" data-view="lake">
+                            <svg viewBox="0 0 680 140" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                                <rect width="680" height="140" fill="var(--sky)"/>
+                                <circle cx="464" cy="48" r="28" fill="var(--sun)"/>
+                                <circle class="moon" cx="452" cy="38" r="26" fill="var(--sky)"/>
+                                <path class="cloud" d="M25 56h148q2-18-31-17c-5-30-42-34-53-7-11-6-23-4-31 10-14-3-29 2-33 14M490 65h108q-3-12-20-11c-4-23-32-29-39-11q-15-6-23 10-17-2-26 12Z" fill="var(--sun)" opacity=".65"/>
+                                <path class="stars" d="M128 28h1m69 13h1m46 29h1m183-47h1m83 16h1m-159-8h1m201-17h1m-11 48h1" stroke="var(--sun)" stroke-width="3" stroke-linecap="round"/>
+                                <path d="m0 56 74 22 102-34 88 45 61-21 117 22 72-15 62-31 104 29v67H0Z" fill="var(--hills)"/>
+                                <path d="M0 84q122 56 224 17t170-4 286-24v67H0Z" fill="var(--ridge)"/>
+                                <path d="M0 94q85-15 182 20t200 4 298-14v36H0Z" fill="var(--trees)"/>
+                            </svg>
+                            <div class="sample-post">
+                                <img src="icons/bcm_small1.png" width="56" alt="">
+                                <div><b>我的像素小岛</b><span>作品分享</span></div>
+                            </div>
+                            <img class="pointer" src="cursors/style1.png" width="32" height="32" alt="">
+                        </div>
+                        <p class="route">设置 / 站点定制 / 外观</p>
+                    </section>
+                    <section role="tabpanel" id="layout" aria-labelledby="layout-tab" hidden>
+                        <div class="bar toggles">
+                            <label>分区改列表<input type="checkbox" role="switch" id="as-list"></label>
+                            <label>创作改网格<input type="checkbox" role="switch" id="as-grid"></label>
+                        </div>
+                        <div class="boards">
+                            <div class="sections">
+                                <span><svg class="icon" aria-hidden="true"><use href="#spark"/></svg>作品分享</span>
+                                <span><svg class="icon" aria-hidden="true"><use href="#cat"/></svg>自由讨论</span>
+                            </div>
+                            <div class="editors">
+                                <span><img width="24" height="24" src="icons/kitten4.png" alt="">Kitten4</span>
+                                <span><img width="24" height="24" src="icons/kitten3.png" alt="">Kitten3</span>
+                            </div>
+                        </div>
+                        <p class="route">设置 / 站点定制 / 布局</p>
+                    </section>
+                    <section role="tabpanel" id="assistant" aria-labelledby="ai-tab" hidden>
+                        <div class="bar">
+                            <h3>一键总结长帖</h3>
+                            <button type="button" id="summarize" aria-controls="summary" aria-expanded="false">
+                                <svg class="icon" aria-hidden="true"><use href="#spark"/></svg><span>总结本帖</span>
+                            </button>
+                        </div>
+                        <div class="post">
+                            <article>
+                                <b>周末一起做一座像素小岛</b>
+                                <p>这周六下午两点，我们会在创作区分享像素地图的制作过程，从画出第一片草地开始，再给岛上添一座灯塔。第一次做游戏的同学也可以来。</p>
+                                <p>活动前记得准备一张 32 × 32 的像素角色图。如果还没想好画什么，也可以直接用活动帖里的模板。周日晚上八点前把作品链接发到评论区，大家一起试玩。</p>
+                            </article>
+                            <aside id="summary" aria-label="帖子总结示例" hidden>
+                                <div class="bar"><b>AI 助手 · 示例</b><button id="hide-summary" aria-label="收起总结"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></div>
+                                <ul><li>周六 14 点，创作区一起做像素地图。</li><li>准备 32 × 32 角色图，或使用模板。</li><li>周日 20 点前在评论区交作品链接。</li></ul>
+                            </aside>
+                        </div>
+                        <p class="route">设置 / AI 助手<span>预设示例不消耗 token，实际使用需填写 API Key。</span></p>
+                    </section>
+                </div>
+            </div>
+        </section>
+    </main>
+    <footer>PICKCAT Plus 由社区开发者制作，与点猫官方无关。</footer>
+</body>
+</html>

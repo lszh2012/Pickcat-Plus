@@ -4,8 +4,9 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const base = join(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const base = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(base, 'src/dev/index.html'), 'utf8');
 const js = readFileSync(join(base, 'ui/panel.js'), 'utf8');
 

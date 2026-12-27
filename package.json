@@ -1,0 +1,15 @@
+{
+  "name": "pickcat-plus",
+  "private": true,
+  "version": "2.99.3-beta",
+  "type": "module",
+  "description": "设置面板的源码与构建脚本（产物 ui/panel.js 进扩展）",
+  "scripts": {
+    "build": "node tools/build-panel.mjs",
+    "typecheck": "node node_modules/typescript/lib/tsc.js -p tsconfig.build.json --noEmit",
+    "preview": "node tools/build-panel.mjs && node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

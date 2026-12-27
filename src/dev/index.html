@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>PICKCAT Plus · 面板预览</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font: 14.8px/1.6 "HarmonyOS Sans SC", -apple-system, "Segoe UI", system-ui, sans-serif;
+    background: radial-gradient(1200px 600px at 20% 0%, #2a2130 0%, #14151a 55%, #0d0e12 100%);
+    color: #ebebeb;
+  }
+  .fake { max-width: 720px; margin: 0 auto; padding: 64px 24px 120px; }
+  .fake h1 { font-size: 24px; margin: 0 0 8px; }
+  .fake p { color: #9aa0aa; margin: 0 0 24px; }
+  .fake .card {
+    background: rgba(255,255,255,.04);
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+  .bar { position: fixed; left: 16px; bottom: 16px; display: flex; gap: 8px; z-index: 10; }
+  .bar button {
+    appearance: none; border: 1px solid rgba(255,255,255,.14); background: rgba(30,31,36,.9);
+    color: #ebebeb; padding: 8px 12px; border-radius: 8px; cursor: pointer; font: inherit;
+  }
+  .bar button:hover { background: rgba(48,49,56,.95); }
+</style>
+</head>
+<body>
+  <div class="fake">
+    <h1>面板预览</h1>
+    <p>这块只是假页面，用来看玻璃、阴影、边光的层次感。</p>
+    <div class="card">帖子卡片一：给面板当背景用。</div>
+    <div class="card">帖子卡片二：滚动一下，检查遮罩与头部渐变。</div>
+    <div class="card">帖子卡片三：高度够长，方便看滚动条。</div>
+  </div>
+
+  <div class="bar">
+    <button id="btnOpen">打开面板</button>
+    <button id="btnDark">切明暗</button>
+  </div>
+
+  <script src="/ui/panel.js"></script>
+  <script>
+    (function () {
+      var panel = null;
+      var dark = true;
+      var bar = document.querySelector('.bar');
+
+      function syncBar() {
+        var open = !!(panel && panel.isOpen && panel.isOpen());
+        bar.style.display = open ? 'none' : 'flex';
+      }
+
+      function build() {
+        if (panel && panel.host && panel.host.parentNode) {
+          panel.host.parentNode.removeChild(panel.host);
+        }
+        document.documentElement.className = dark ? 'dark' : 'light';
+        panel = PC.mount({ dark: dark, version: '2.99.3', channel: 'beta' });
+        panel.open();
+        syncBar();
+        var mask = panel.host.shadowRoot.querySelector('.pc-mask');
+        new MutationObserver(syncBar).observe(mask, { attributes: true, attributeFilter: ['class'] });
+      }
+
+      build();
+
+      document.getElementById('btnOpen').addEventListener('click', function () {
+        if (!panel) return build();
+        panel.open();
+        syncBar();
+      });
+      document.getElementById('btnDark').addEventListener('click', function () {
+        dark = !dark;
+        build();
+      });
+    })();
+  </script>
+</body>
+</html>

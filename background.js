@@ -1,20 +1,65 @@
-/* ==========================================================================
-   PICKCAT Plus · 网络出口（background service worker）
-   职责：替创意工坊插件发 HTTP 请求。
-   为什么要有它：
-     1) content script 的 fetch 会带上页面 origin，跨域被 CORS 挡；
-        service worker 有 host_permissions，可以不受 CORS 限制。
-     2) 沙盒页面被 CSP 设成 connect-src 'none'，插件自己根本连不上网，
-        想联网只能走这条唯一出口 —— 这是浏览器强制的，不是我们说了算。
+/* PICKCAT Plus · 扩展后台网络出口。AI 统计只写入用量、功能与所选模型。 */
+importScripts('ai-usage.js');
 
-   出口规则（写死，改这里才算数）：
-     · 只允许 https
-     · 只允许 GET / POST / PUT / PATCH / DELETE
-     · 一律不带 Cookie（credentials: 'omit'）
-     · 30 秒超时
-     · 响应体上限 512KB，超了直接掐断
-     · 只回传 status / 少量响应头 / 响应文本
-   ========================================================================== */
+// 首次安装打开扩展内页。升级、浏览器重启、手动重看都不重新发放齿轮提示。
+const GEAR_HINT_KEY = 'pickcat_gear_hint_v1';
+function openWelcome() {
+    return chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+}
+
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+    if (reason !== 'install') return;
+    try {
+        await chrome.storage.local.set({ [GEAR_HINT_KEY]: true });
+    } catch { /* 存储不可用时仍然展示欢迎页。 */ }
+    try {
+        await openWelcome();
+    } catch { /* 用户仍可从「关于」手动打开。 */ }
+});
+
+// 多个社区页同时进入前台时，只有第一个能领取提示。写入完成后才通知页面。
+let claimingHint = false;
+async function claimGearHint() {
+    if (claimingHint) return false;
+    claimingHint = true;
+    try {
+        const state = await chrome.storage.local.get(GEAR_HINT_KEY);
+        if (state[GEAR_HINT_KEY] !== true) return false;
+        await chrome.storage.local.remove(GEAR_HINT_KEY);
+        return true;
+    } finally {
+        claimingHint = false;
+    }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id) return false;
+    if (msg?.type === 'pickcat-welcome') {
+        openWelcome().then(() => sendResponse(true), () => sendResponse(false));
+    } else if (msg?.type === 'pickcat-gear-hint') {
+        claimGearHint().then(sendResponse, () => sendResponse(false));
+    } else return false;
+    return true;
+});
+
+// 站点配色、尺寸与 CSS 共用一个存储键，跨标签页按提交顺序合并字段。
+let themeWrites = Promise.resolve();
+async function saveThemeFields(delta) {
+    const { pickcatSiteTheme: current } = await chrome.storage.local.get('pickcatSiteTheme');
+    const next = { ...current };
+    for (const group of ['colors', 'header', 'footer', 'aside', 'main', 'card']) {
+        if (delta[group] && typeof delta[group] === 'object') next[group] = { ...next[group], ...delta[group] };
+    }
+    if (typeof delta.css === 'string') next.css = delta.css;
+    await chrome.storage.local.set({ pickcatSiteTheme: next });
+}
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (msg?.type !== 'pickcat-theme-patch' || sender?.id !== chrome.runtime.id || !msg.delta) return false;
+    const saving = themeWrites.then(() => saveThemeFields(msg.delta));
+    themeWrites = saving.catch(() => {});
+    saving.then(() => respond(true), () => respond(false));
+    return true;
+});
 
 const NET_TIMEOUT = 30000;
 const NET_MAX_BYTES = 512 * 1024;
@@ -107,7 +152,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
  * 硬规则：
  *   · 只允许 https
  *   · Key 只在内存里过一手，不写日志、不回传
- *   · 30 秒超时、响应上限 512KB
+ *   · 45 秒超时、响应上限 512KB
  *   · 只认 OpenAI 兼容的 /chat/completions 形态
  * ------------------------------------------------------------------------ */
 const AI_TIMEOUT = 45000;
@@ -118,6 +163,20 @@ function aiFail(msg) {
 }
 
 const AI_INFLIGHT = new Map();
+
+// 同一个 service worker 串行合并多标签页结果。统计失败不丢弃已付费的回答。
+let usageWrites = Promise.resolve();
+function recordUsage(feature, model, usage) {
+    const now = new Date();
+    usageWrites = usageWrites.then(async () => {
+        const key = PickcatUsage.key;
+        const current = await chrome.storage.local.get(key);
+        const next = PickcatUsage.record(current[key], now, feature, model, usage);
+        await chrome.storage.local.set({ [key]: next });
+        return true;
+    }).catch(() => false);
+    return usageWrites;
+}
 
 async function handleAi(req) {
     const base = String(req.base || '').trim();
@@ -149,7 +208,8 @@ async function handleAi(req) {
     const ctrl = new AbortController();
     const rid = String(req.id || '');
     if (rid) AI_INFLIGHT.set(rid, ctrl);
-    const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, AI_TIMEOUT);
     try {
         const res = await fetch(u.toString(), {
             method: 'POST',
@@ -185,21 +245,24 @@ async function handleAi(req) {
             return aiFail(typeof em === 'string' ? em : ('接口报错（' + res.status + '）'));
         }
 
-        const choice = data && data.choices && data.choices[0];
-        const content = choice && choice.message && choice.message.content;
-        if (typeof content !== 'string' || !content.trim()) {
-            return aiFail('接口没有返回内容');
-        }
+        const usage = PickcatUsage.normalize(data?.usage);
+        const choice = data?.choices?.[0];
+        const content = choice?.message?.content;
+        const hasText = typeof content === 'string' && content.trim();
+        // 被截断或缺少正文的回复也可能已经产生用量。无正文且无用量的错误包不计入。
+        const recorded = (hasText || usage) &&
+            await recordUsage(req.feature, model === key ? '自定义模型' : model, usage);
+        if (!hasText) return aiFail('接口没有返回内容');
 
-        const usage = data.usage || null;
         return {
             ok: true,
             text: content,
             model: data.model || model,
-            usage: usage ? { in: usage.prompt_tokens || 0, out: usage.completion_tokens || 0 } : null
+            finish_reason: choice.finish_reason ?? null,
+            usage, recorded
         };
     } catch (e) {
-        if (e && e.name === 'AbortError') return aiFail('请求超时（45 秒）');
+        if (e && e.name === 'AbortError') return aiFail(timedOut ? '请求超时（45 秒）' : '已停止');
         return aiFail((e && e.message) || '网络错误');
     } finally {
         clearTimeout(timer);
@@ -208,18 +271,19 @@ async function handleAi(req) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (sender?.id && sender.id !== chrome.runtime.id) return false;
+    const scope = sender?.documentId || sender?.tab?.id || 'extension';
     if (msg && msg.type === 'pickcat-ai-cancel') {
         const cid = String((msg.payload && msg.payload.id) || '');
-        const c = cid ? AI_INFLIGHT.get(cid) : null;
+        const c = cid ? AI_INFLIGHT.get(scope + '/' + cid) : null;
         if (c) {
             try { c.abort(); } catch (e) {}
-            AI_INFLIGHT.delete(cid);
         }
         sendResponse({ ok: true, aborted: !!c });
         return true;
     }
     if (!msg || msg.type !== 'pickcat-ai') return false;
-    if (sender && sender.id && sender.id !== chrome.runtime.id) return false;
-    handleAi(msg.payload || {}).then(sendResponse, (e) => sendResponse(aiFail(e && e.message)));
+    const payload = msg.payload || {};
+    handleAi({ ...payload, id: scope + '/' + payload.id }).then(sendResponse, (e) => sendResponse(aiFail(e && e.message)));
     return true;
 });
