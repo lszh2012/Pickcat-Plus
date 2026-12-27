@@ -1,6 +1,5 @@
 // 控制台策略：默认只说一句话（版本号），排查问题请在设置面板里打开「开发者模式」。
 let PICKCAT_DEV = false;
-let devPushHook = null;   // 工坊模块挂上来之后，用它把开关同步进沙盒
 let pickcatBannerDone = false;
 function pickcatVersion() {
     try { return chrome.runtime.getManifest().version; } catch (e) { return '?'; }
@@ -63,6 +62,12 @@ function iconSrc(icon) {
     // 站内相对路径（`/_ipx/s_28x28/images/...`）必须原样留在站点上，
     // 拼成 chrome-extension:// 会直接 404，图标就白了。
     if (/^(data:image\/|https?:\/\/|\/\/|\/)/i.test(v)) return v;
+    if (/\p{Extended_Pictographic}/u.test(v) && v.length <= 32) {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><text x="20" y="32" text-anchor="middle" font-size="32">' +
+            escapeHtmlText(v) + '</text></svg>';
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+    if (/^!?\[|^[\w-]{6,}$/.test(v)) return normalizeImgInput(v);
     return safeGetURL(v);
 }
 
@@ -117,7 +122,7 @@ function isDarkMode() {
 }
 
 // ==========================================
-// 模块 9 的声明（提前到这里：createSettingsPanel 在模块 9 之前执行，const 会有 TDZ）
+// AI 配置与当前标签页会话。
 const AI_CFG_KEY = 'pickcat_ai_cfg';
 const AI_PET_POS_KEY = 'pickcat_pet_pos';
 const AI_MODELS = ['deepseek-chat', 'deepseek-reasoner', 'moonshot-v1-8k', 'gpt-4o-mini'];
@@ -148,12 +153,16 @@ let aiCfg = Object.assign({}, AI_DEFAULT);
 let aiPetHost = null;
 let aiPetRoot = null;
 let aiPetOpen = false;
-let aiEditorTipScheduled = false;
-let aiPetBusy = false;
 let aiChatLog = [];
-let aiSessionStart = Date.now();
 let aiDragState = null;
-let aiPetResizeTimer = null;
+let aiUsageDays = 7;
+let aiUsageTimer;
+let aiTabName = 'chat';
+let aiPetRatio = 0.6;
+let aiContextVersion = 0;
+let aiCurrentUrl = location.href;
+let aiRequestSequence = 0;
+const aiJobs = new Map();
 
 // 模块 1：外观（背景、遮罩、指针）
 // ==========================================
@@ -173,11 +182,11 @@ function injectCursorStyle(cursorStyle, customBase64) {
         if (cursorStyleTag) cursorStyleTag.remove();
         return;
     }
-    let normal = cursorStyle === 'custom' ? customBase64 : safeGetURL(`cursors/${cursorStyle}.png`);
+    const normal = cursorStyle === 'custom' ? customBase64 : safeGetURL(`cursors/${cursorStyle}.png`);
     cursorStyleTag.textContent = `
-        html, body, div, span, p, h1, h2, h3, h4, h5, h6, li, ul, ol, table, tr, td, th, main, header, footer, section, article, textarea, input, a, button, [role="button"], select, option, summary, img, canvas, svg, video { cursor: url('${normal}'), auto !important; }
-        a, a *, button, button *, [role="button"], .cursor-pointer, select, option, summary, [onclick], .btn { cursor: url('${normal}'), pointer !important; }
-        input, textarea, [contenteditable="true"], p, span, .prose, .markdown-body { cursor: url('${normal}'), text !important; }
+        html, body, div, span, p, h1, h2, h3, h4, h5, h6, li, ul, ol, table, tr, td, th, main, header, footer, section, article, textarea, input, a, button, [role="button"], select, option, summary, img, canvas, svg, video { cursor: url(${JSON.stringify(normal)}), auto !important; }
+        a, a *, button, button *, [role="button"], .cursor-pointer, select, option, summary, [onclick], .btn { cursor: url(${JSON.stringify(normal)}), pointer !important; }
+        input, textarea, [contenteditable="true"], p, span, .prose, .markdown-body { cursor: url(${JSON.stringify(normal)}), text !important; }
     `;
 }
 
@@ -186,7 +195,7 @@ function injectCursorStyle(cursorStyle, customBase64) {
 // 站点每次改版都会换容器类名（2026-10 的新版把背景画在
 // div.flex.min-h-[var(--page-scroll-height,100dvh)]...bg-muted 上，
 // 老的 body / #root / .min-h-dvh 全都不匹配了），所以不再靠写死选择器，
-// 改成按「尺寸 + 实际计算出的背景」现场判定：占屏幕 ≥70% 宽、≥50% 高
+// 结合实际底色和背景图判定，宽高均达到视口的 80%
 // 且真的画了底色/背景图的元素才打标记，CSS 只对带标记的元素透明化。
 // 标记是纯 attribute，随时可整批摘掉，不动任何 React 节点。
 // ==========================================
@@ -219,7 +228,7 @@ function ensureBgStripStyle() {
         // 站点（以及 PickScribe 这类扩展）的弹窗毛玻璃就靠它，剥掉之后
         // 遮罩变透明，底下正文直接透上来，看着像「布局崩了」。
         st.textContent = `[${BG_STRIP_ATTR}="1"] { background-color: transparent !important; background-image: none !important; }`;
-        (document.head || document.documentElement).appendChild(st);
+        (document.head || document.documentElement)?.appendChild(st);
     }
 }
 
@@ -235,42 +244,21 @@ function contentRoot() {
 
 function stripBigBackgrounds() {
     if (!bgStripActive || !document.body) return 0;
-    let hits = 0;
-    let node = contentRoot();
-    while (node && node !== document.documentElement) {
-        const parent = node.parentElement;
-        if (!parent || parent === document.documentElement) break;
-        // 自己的面板 / 提示层一律不碰
-        if (parent.id === 'pickcat-settings-host' || parent.id === 'pickcat-ws-toast') {
-            node = parent;
-            continue;
-        }
-        const s = getComputedStyle(parent);
-        const bgc = s.backgroundColor;
-        const paints = (bgc && bgc !== 'rgba(0, 0, 0, 0)' && bgc !== 'transparent')
-            || (s.backgroundImage && s.backgroundImage !== 'none');
-        // 带毛玻璃的层是遮罩而不是背景，绝不剥（弹窗的模糊全靠它）
-        const bf = s.backdropFilter || s.webkitBackdropFilter;
-        const isBlur = !!(bf && bf !== 'none');
-        // fixed 定位的祖先一定是「盖在页面上的层」，不是背景 —— 弹窗变暗/模糊就靠它
-        const isOverlay = s.position === 'fixed';
-        // 半透明的底色 = 压暗用的遮罩，不是背景（站点会把 body 的底色临时改成半透明）
-        let alpha = 1;
-        const mA = /rgba?\(([^)]+)\)/.exec(bgc || '');
-        if (mA) {
-            const parts = mA[1].split(',');
-            if (parts.length >= 4) alpha = parseFloat(parts[3]);
-        }
-        const isDim = bgc && bgc !== 'transparent' && bgc.indexOf('rgba(') === 0 && alpha < 0.9;
-        if (paints && !isBlur && !isOverlay && !isDim) {
-            if (parent.getAttribute(BG_STRIP_ATTR) !== '1') {
-                parent.setAttribute(BG_STRIP_ATTR, '1');
-                hits++;
-            }
-        }
-        node = parent;
+    // 先撤去上一轮的样式再量一次，否则读到的永远是扩展自己设的透明背景。
+    for (const old of document.querySelectorAll('[' + BG_STRIP_ATTR + ']')) old.removeAttribute(BG_STRIP_ATTR);
+    const targets = [];
+    for (let node = contentRoot()?.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+        const rect = node.getBoundingClientRect();
+        if (rect.width < innerWidth * .8 || rect.height < innerHeight * .8) continue;
+        const s = getComputedStyle(node);
+        const blur = s.backdropFilter || s.webkitBackdropFilter;
+        if (s.position === 'fixed' || (blur && blur !== 'none')) continue;
+        const alpha = s.backgroundColor.match(/rgba\([^)]*,\s*([\d.]+)\)$/);
+        const opacity = alpha ? Number(alpha[1]) : s.backgroundColor === 'transparent' ? 0 : 1;
+        if (opacity >= .9 || (opacity === 0 && s.backgroundImage !== 'none')) targets.push(node);
     }
-    return hits;
+    targets.forEach(node => node.setAttribute(BG_STRIP_ATTR, '1'));
+    return targets.length;
 }
 
 function scheduleBgStrip(delay) {
@@ -282,6 +270,7 @@ function scheduleBgStrip(delay) {
 }
 
 function stopBgStrip() {
+    window.removeEventListener('resize', scheduleBgResize);
     bgStripActive = false;
     if (bgStripTimer) { clearTimeout(bgStripTimer); bgStripTimer = 0; }
     if (bgStripObserver) {
@@ -294,7 +283,10 @@ function stopBgStrip() {
     if (st) st.remove();
 }
 
+function scheduleBgResize() { scheduleBgStrip(150); }
+
 function startBgStrip() {
+    window.addEventListener('resize', scheduleBgResize);
     ensureBgStripStyle();
     bgStripActive = true;
     // 站点是 SPA，首屏/hydrate/换页都可能晚一步才画出背景层，多打几枪
@@ -302,40 +294,35 @@ function startBgStrip() {
         setTimeout(() => { if (bgStripActive) { try { stripBigBackgrounds(); } catch (e) { /* ignore */ } } }, d);
     });
     if (!bgStripObserver && document.body) {
-        bgStripObserver = new MutationObserver(() => {
-            if (bgStripActive) scheduleBgStrip(600);
+        bgStripObserver = new MutationObserver(records => {
+            if (!bgStripActive || records.every(r => isPlusUI(r.target))) return;
+            scheduleBgStrip(200);
         });
-        bgStripObserver.observe(document.body, { childList: true, subtree: true });
+        bgStripObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     }
 }
 
+const originalBackgrounds = new WeakMap();
 function applyBackground(bgUrl, bgBase64, maskEnabled) {
-    let finalUrl = bgBase64 ? bgBase64 : bgUrl;
-    // 关键：只有真的设了自定义背景，才允许把站点的背景层扒掉。
-    // 否则（没设背景时）连 .bg-canvas 这种装饰层一起被 background-image:none 干掉，
-    // 会导致「隐藏大猫」开关怎么切都看不到猫。
-    const hasBg = !!(finalUrl && String(finalUrl).trim().length >= 5);
-
-    if (!hasBg) {
-        document.documentElement.style.removeProperty('background-image');
-        document.documentElement.style.removeProperty('background-size');
-        document.documentElement.style.removeProperty('background-position');
-        document.documentElement.style.removeProperty('background-attachment');
-        document.documentElement.style.removeProperty('background-repeat');
-    } else {
-        // 主题包支持纯 CSS 渐变（不走图床，零请求、零字节）
-        const isGradient = /^(repeating-)?(linear|radial|conic)-gradient\(/i.test(String(finalUrl).trim());
-        let finalBgImage = isGradient ? String(finalUrl).trim() : `url('${finalUrl}')`;
-        if (maskEnabled) {
-            const isDark = isDarkMode();
-            const maskColor = isDark ? 'rgba(15, 15, 15, 0.85)' : 'rgba(255, 255, 255, 0.85)';
-            finalBgImage = `linear-gradient(${maskColor}, ${maskColor}), ${isGradient ? String(finalUrl).trim() : `url('${finalUrl}')`}`;
+    const root = document.documentElement;
+    if (!root || !document.head) return;
+    const value = String(bgBase64 || bgUrl || '').trim();
+    const cssImage = /^(?:(?:repeating-)?(?:linear|radial|conic)-gradient|url)\(/i.test(value);
+    const image = cssImage ? value : CSS.supports('color', value)
+        ? 'linear-gradient(' + value + ', ' + value + ')'
+        : 'url(' + JSON.stringify(value) + ')';
+    const hasBg = !!value && CSS.supports('background-image', image);
+    const props = ['background-image', 'background-size', 'background-position', 'background-attachment', 'background-repeat'];
+    if (hasBg) {
+        if (!originalBackgrounds.has(root)) {
+            originalBackgrounds.set(root, props.map(k => [k, root.style.getPropertyValue(k), root.style.getPropertyPriority(k)]));
         }
-        document.documentElement.style.setProperty('background-image', finalBgImage, 'important');
-        document.documentElement.style.setProperty('background-size', 'cover', 'important');
-        document.documentElement.style.setProperty('background-position', 'center', 'important');
-        document.documentElement.style.setProperty('background-attachment', 'fixed', 'important');
-        document.documentElement.style.setProperty('background-repeat', 'no-repeat', 'important');
+        const shade = isDarkMode() ? 'rgba(15,15,15,.85)' : 'rgba(255,255,255,.85)';
+        const values = [maskEnabled ? 'linear-gradient(' + shade + ',' + shade + '),' + image : image, 'cover', 'center', 'fixed', 'no-repeat'];
+        props.forEach((name, i) => root.style.setProperty(name, values[i], 'important'));
+    } else if (originalBackgrounds.has(root)) {
+        for (const [k, v, priority] of originalBackgrounds.get(root)) root.style.setProperty(k, v, priority);
+        originalBackgrounds.delete(root);
     }
     let style = document.getElementById('pickcat-custom-theme-style');
     if (!style) {
@@ -344,7 +331,7 @@ function applyBackground(bgUrl, bgBase64, maskEnabled) {
         document.head.appendChild(style);
     }
     style.textContent = `
-        ${hasBg ? `body { background-color: transparent !important; background-image: none !important; }` : ''}
+        .pickcat-editor-stack { display: flex; flex-direction: column; }
         .pickcat-grid-layout { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px !important; width: 100% !important; }
         .pickcat-category-listified { display: flex !important; flex-direction: column !important; gap: 12px !important; width: 100% !important; }
         [data-pickcat-hidden] { display: none !important; }
@@ -394,15 +381,6 @@ function normalizeImgInput(v) {
     return t;
 }
 
-// 面板上那行状态文字：区分上传的图 / 站内图床 / 外部链接
-function logoValueText(v) {
-    const t = String(v || '');
-    if (!t) return '未设置';
-    if (t.startsWith('data:')) return '已设置（上传的图片）';
-    if (t.indexOf('/api/v1/files/') >= 0) return '已设置（站内图床）';
-    return '已设置（外部链接）';
-}
-
 function logoPair() {
     const single = config.logo || config.logoLight || config.logoDark || '';
     if (!config.logoSplit) return { light: single, dark: single };
@@ -411,34 +389,9 @@ function logoPair() {
     return { light: L, dark: D };
 }
 
-// 把本地图片压到指定最大宽度再转成 data URI（面板里所有「上传图片」共用）
-function compressImageFile(file, maxWidth, cb) {
-    if (!file) { cb(''); return; }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-            try {
-                const canvas = document.createElement('canvas');
-                const limit = maxWidth || 512;
-                let width = img.width, height = img.height;
-                if (width > limit) { height = Math.round((height * limit) / width); width = limit; }
-                canvas.width = width; canvas.height = height;
-                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-                cb(canvas.toDataURL('image/png'));
-            } catch (e) { cb(''); }
-        };
-        img.onerror = () => cb('');
-        img.src = ev.target.result;
-    };
-    reader.onerror = () => cb('');
-    reader.readAsDataURL(file);
-}
-
 // ==========================================
 // 模块 2.7：整站自定义（本站配色 / 页眉页脚侧栏主内容 / 自定义 CSS）
-// 思路与 Pro+ 一致：纯增量 CSS，只覆盖站点收敛在 --ui-* 里的变量；
-// 不删节点、不挪节点，避免 Nuxt 重渲染把改动冲掉。
+// 站点的背景和文字变量在不同层级复用。只对对应的区域生成 CSS，不改 Nuxt 节点。
 // ==========================================
 const SITE_THEME_STYLE_ID = 'pickcat-site-theme-style';
 const SITE_THEME_DEFAULTS = {
@@ -457,39 +410,15 @@ function siteThemeText(v, max) {
 }
 
 // 尺寸类取值（高度 / 宽度 / 内边距 / 圆角）：只剔掉能冲出这条声明的字符。
-// 补单位不在这里做 —— 边输边补会在用户打到一半时把框里改掉，改由失焦时 siteThemeUnitize() 处理。
-function siteThemeSize(v, max) {
+function siteThemeSize(v) {
     const t = String(v == null ? '' : v)
         .replace(/\/\*[\s\S]*?\*\//g, ' ')
         .replace(/[;{}<>\\]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     if (!t) return '';
-    return t.slice(0, max || 20);
-}
-
-// 失焦时才补单位：`64` → `64px`、`16 24` → `16px 24px`；已经有单位的、auto / % / calc() 原样不动
-function siteThemeUnitize(v) {
-    const t = String(v == null ? '' : v).trim();
-    if (!t) return '';
-    return t.split(/\s+/).map(function (w) {
-        return /^-?\d*\.?\d+$/.test(w) ? w + 'px' : w;
-    }).join(' ');
-}
-
-// 圆角滑块只用 0–32px，存量的 0.5rem / 12px 之类都要能换算回来
-const SITE_RADIUS_MIN = 0;
-const SITE_RADIUS_MAX = 32;
-function siteThemeRadiusPx(v) {
-    const s = String(v == null ? '' : v).trim().toLowerCase();
-    if (!s) return null;
-    const m = s.match(/^(-?\d*\.?\d+)\s*(px|rem|em)?$/);
-    if (!m) return null;
-    let n = parseFloat(m[1]);
-    const unit = m[2] || 'px';
-    if (unit === 'rem' || unit === 'em') n *= 16;
-    if (!isFinite(n)) return null;
-    return Math.max(SITE_RADIUS_MIN, Math.min(SITE_RADIUS_MAX, Math.round(n)));
+    // 避免把 calc() 等表达式从中间截断。
+    return t.length <= 256 ? t : '';
 }
 
 function siteThemeNormalize(raw) {
@@ -499,26 +428,30 @@ function siteThemeNormalize(raw) {
         css: siteThemeText(src.css, 20000)
     };
     const c = src.colors && typeof src.colors === 'object' ? src.colors : {};
-    Object.keys(SITE_THEME_DEFAULTS.colors).forEach(function (k) {
-        out.colors[k] = siteThemeText(c[k], 40);
-    });
+    for (const key of Object.keys(SITE_THEME_DEFAULTS.colors)) {
+        if (key === 'radius') continue;
+        const value = String(c[key] ?? '').trim();
+        // 支持较长的 CSS 颜色表达式，防止手输值串入其他声明。
+        out.colors[key] = value && value.length <= 256 && !/[;{}<>\\]|\/\*/.test(value) &&
+            CSS.supports('color', value) ? value : '';
+    }
     // 圆角走滑块：干净的数值同时容得下老版本手打的 0.5rem / 8px / 50%
-    out.colors.radius = siteThemeSize(c.radius, 20);
+    out.colors.radius = siteThemeSize(c.radius);
     const h = src.header && typeof src.header === 'object' ? src.header : {};
     out.header.hide = h.hide === true;
-    out.header.height = siteThemeSize(h.height, 20);
+    out.header.height = siteThemeSize(h.height);
     out.header.bg = siteThemeText(h.bg, 60);
     out.header.text = siteThemeText(h.text, 40);
     const f = src.footer && typeof src.footer === 'object' ? src.footer : {};
     out.footer.hide = f.hide === true;
     out.footer.bg = siteThemeText(f.bg, 60);
     out.footer.text = siteThemeText(f.text, 40);
-    out.footer.padding = siteThemeSize(f.padding, 20);
+    out.footer.padding = siteThemeSize(f.padding);
     const a = src.aside && typeof src.aside === 'object' ? src.aside : {};
     out.aside.hide = a.hide === true;
-    out.aside.width = siteThemeSize(a.width, 20);
+    out.aside.width = siteThemeSize(a.width);
     const m = src.main && typeof src.main === 'object' ? src.main : {};
-    out.main.width = siteThemeSize(m.width, 20);
+    out.main.width = siteThemeSize(m.width);
     const k = src.card && typeof src.card === 'object' ? src.card : {};
     out.card.shadow = siteThemeText(k.shadow, 20);
     return out;
@@ -546,39 +479,47 @@ const SITE_CARD_SHADOWS = {
 function siteThemeCss(t) {
     const parts = [];
     const vars = [];
-    const setVar = function (name, val) {
-        if (val) vars.push(name + ':' + val + ' !important;');
+    const setVar = (name, value) => {
+        if (value) vars.push(name + ':' + value + ';');
     };
     const c = t.colors || {};
     setVar('--ui-primary', c.primary);
-    setVar('--ui-bg', c.bg);
-    setVar('--ui-bg-shell', c.shell);
-    setVar('--ui-card-translucent', c.card);
-    if (c.card) vars.push('--ui-bg-elevated:' + c.card + ' !important;');
-    if (c.bg) vars.push('--ui-bg-muted:' + c.bg + ' !important;');
-    setVar('--ui-text', c.text);
+    if (c.primary) setVar('--ui-primary-hover', 'color-mix(in srgb,var(--ui-primary) 88%,var(--ui-text-highlighted))');
     setVar('--ui-text-muted', c.muted);
+    setVar('--ui-text-dimmed', c.muted);
     setVar('--ui-border', c.border);
-    if (c.border) vars.push('--ui-border-muted:' + c.border + ' !important;');
+    setVar('--ui-border-muted', c.border);
+    setVar('--ui-border-accented', c.border);
     setVar('--ui-radius', c.radius);
     if (vars.length) parts.push('html:root{' + vars.join('') + '}');
 
-    const h = t.header || {};
-    if (h.hide) {
-        parts.push('html body header{display:none !important;}');
-    } else {
-        if (h.height) parts.push('html body header{height:' + h.height + ' !important;min-height:' + h.height + ' !important;}');
-        if (h.bg) parts.push('html body header{background:' + h.bg + ' !important;}');
-        if (h.text) parts.push('html body header, html body header a, html body header button, html body header span{color:' + h.text + ' !important;}');
+    // --ui-bg 还给帖子、菜单等用，--ui-bg-muted 也用于内嵌控件。只改页面底层，不盖掉背景图。
+    if (c.bg) {
+        parts.push('html:root,html body,html .bg-muted:has(main),html main.bg-muted,' +
+            'html .bg-muted[class*="--page-scroll-height"]{background-color:' + c.bg + ';}');
     }
+    // 首页、分区页会在局部把卡片变量重新指向 --ui-bg，根节点上的设置无法穿过这些声明。
+    if (c.card) {
+        parts.push('html:root,html [class*="--ui-card-translucent:"],html [class*="--ui-card-interactive:"]{' +
+            '--ui-card-translucent:' + c.card + ';' +
+            '--ui-card-interactive:color-mix(in srgb,var(--ui-card-translucent) 90%,var(--ui-text-highlighted));}');
+    }
+    if (c.text) parts.push('html main,html aside{--ui-text:' + c.text + ';color:var(--ui-text);}');
 
+    // 帖子底部操作条也用了 --ui-bg-shell。只给站点页眉、页脚上色，单独的布局选项优先。
+    const h = t.header || {};
     const f = t.footer || {};
-    if (f.hide) {
-        parts.push('html body footer{display:none !important;}');
-    } else {
-        if (f.bg) parts.push('html body footer{background:' + f.bg + ' !important;}');
-        if (f.text) parts.push('html body footer, html body footer a, html body footer button, html body footer span{color:' + f.text + ' !important;}');
-        if (f.padding) parts.push('html body footer{padding:' + f.padding + ' !important;}');
+    for (const [name, section] of [['header', h], ['footer', f]]) {
+        const selector = 'html body ' + name + ':not(:where(main *,article *,aside *,dialog *))';
+        if (section.hide) {
+            parts.push(selector + '{display:none !important;}');
+            continue;
+        }
+        if (section.bg) parts.push(selector + '{background:' + section.bg + ';}');
+        else if (c.shell) parts.push(selector + '{background-color:' + c.shell + ';}');
+        if (section.text) parts.push(selector + ',' + selector + ' :is(a,button,span){color:' + section.text + ' !important;}');
+        if (section.height) parts.push(selector + '{height:' + section.height + ' !important;min-height:' + section.height + ' !important;}');
+        if (section.padding) parts.push(selector + '{padding:' + section.padding + ' !important;}');
     }
 
     const a = t.aside || {};
@@ -622,277 +563,13 @@ function applySiteTheme() {
     if (head.lastElementChild !== el) head.appendChild(el);
 }
 
-// 最近几次自己写进 storage 的整站设置（JSON）。onChanged 是异步的，只记「最后一次」
-// 会被更早的回声撞上 —— 用户打字打一半，框里就被回填成 64px 了
-const SITE_THEME_RECENT_WRITES = [];
-function siteThemeMarkWrite(val) {
-    SITE_THEME_RECENT_WRITES.push(JSON.stringify(val));
-    if (SITE_THEME_RECENT_WRITES.length > 8) SITE_THEME_RECENT_WRITES.shift();
-}
-
-// 整站自定义这一页的 UI（在 createSettingsPanel 里被调用一次）
-function buildSiteThemeTab(root) {
-    const pane = root.getElementById('tab-sitetheme');
-    if (!pane) return null;
-
-    const R = root;
-    const E = function (id) { return R.getElementById(id); };
-    const colorRow = function (label, id, ph, pickable) {
-        return '<div class="st-row"><label>' + label + '</label>'
-            + '<input type="text" id="' + id + '" placeholder="' + ph + '">'
-            + (pickable === false ? '' : '<input type="color" class="st-color" id="' + id + 'Color" title="点这里挑颜色">')
-            + '</div>';
-    };
-    const switchRow = function (label, id) {
-        return '<div class="row-card st-switch"><div class="row-info"><div class="row-title">' + label + '</div></div>'
-            + '<label class="toggle-switch"><input type="checkbox" id="' + id + '"><span class="toggle-slider"></span></label></div>';
-    };
-
-    pane.innerHTML = ''
-        + '<div class="section-title">整站配色</div>'
-        + '<div class="row-card st-card">'
-        + colorRow('主色', 'stPrimary', '#fa322d')
-        + colorRow('页面背景', 'stBg', '留空跟随站点')
-        + colorRow('页眉 / 页脚背景', 'stShell', '留空跟随站点')
-        + colorRow('卡片背景', 'stCard', '留空跟随站点')
-        + colorRow('正文颜色', 'stText', '留空跟随站点')
-        + colorRow('次要文字', 'stMuted', '留空跟随站点')
-        + colorRow('边框', 'stBorder', '留空跟随站点')
-        + '<div class="st-row st-radius-row"><label>全局圆角</label>'
-        + '<input type="range" class="st-range" id="stRadius" min="0" max="32" step="1" value="8" title="0 = 直角，越大越圆">'
-        + '<span class="st-range-num" id="stRadiusVal">跟随站点</span>'
-        + '<button type="button" class="st-follow" id="stRadiusFollow">跟随站点</button>'
-        + '</div>'
-        + '<div class="st-hint">点右边的色块可以直接挑颜色；也可以手打 #fff、rgba(0,0,0,.5)、oklch(…)。留空 = 跟随站点。圆角拖动滑块即可，点「跟随站点」清除。</div>'
-        + '</div>'
-
-        + '<div class="section-title">页眉 / 页脚 / 侧栏 / 主内容</div>'
-        + switchRow('隐藏页眉', 'stHeaderHide')
-        + '<div class="row-card st-card">'
-        + colorRow('页眉高度', 'stHeaderHeight', '例如 64px', false)
-        + colorRow('页眉背景', 'stHeaderBg', '留空跟随站点')
-        + colorRow('页眉文字色', 'stHeaderText', '留空跟随站点')
-        + '</div>'
-        + switchRow('隐藏页脚', 'stFooterHide')
-        + '<div class="row-card st-card">'
-        + colorRow('页脚背景', 'stFooterBg', '留空跟随站点')
-        + colorRow('页脚文字色', 'stFooterText', '留空跟随站点')
-        + colorRow('页脚内边距', 'stFooterPadding', '例如 16px 24px', false)
-        + '</div>'
-        + switchRow('隐藏侧栏', 'stAsideHide')
-        + '<div class="row-card st-card">'
-        + colorRow('侧栏宽度', 'stAsideWidth', '例如 288px', false)
-        + colorRow('主内容最大宽度', 'stMainWidth', '例如 1280px', false)
-        + '<div class="st-row"><label>卡片阴影</label>'
-        + '<select id="stCardShadow"><option value="">跟随站点</option><option value="none">去掉阴影</option><option value="soft">轻</option><option value="mid">中</option><option value="strong">重</option></select></div>'
-        + '</div>'
-
-        + '<div class="section-title">高级：自定义 CSS</div>'
-        + '<div class="row-card st-card">'
-        + '<textarea id="stCss" rows="8" class="st-css" placeholder="例如：&#10;article { border-left: 3px solid var(--ui-primary) !important; }&#10;footer nav { display: flex !important; }"></textarea>'
-        + '<div class="st-hint">外链图片 url(http…) 与 @import 会被自动去掉（扩展不联网）。</div>'
-        + '</div>'
-
-        + '<div class="st-credit">🪄 整站自定义参考自社区衍生版 PICKCAT Pro+ · 作者 原664766020</div>'
-        + '<div style="display:flex; gap:8px; margin-top:14px;">'
-        + '<button id="stReset" class="btn-danger" style="flex:1;">恢复默认（清空整站自定义）</button>'
-        + '</div>';
-
-    // 样式（注入到 shadow 的 style 里一次即可，这里用内联 <style> 更省事）
-    if (!R.getElementById('st-style')) {
-        const st = document.createElement('style');
-        st.id = 'st-style';
-        st.textContent = ''
-            + '.st-card{flex-direction:column;align-items:stretch;gap:10px;}'
-            + '.st-row{display:flex;align-items:center;gap:10px;}'
-            + '.st-row label{width:112px;flex:none;font-size:13px;color:var(--text-muted);}'
-            + '.st-row input[type="text"],.st-row select{flex:1;min-width:0;padding:8px 10px;border-radius:var(--radius-ctl);border:1px solid var(--border);background:var(--bg-sunken,var(--bg-card));color:var(--text-main);font-size:13px;}'
-            + '.st-css{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:var(--radius-ctl);border:1px solid var(--border);background:var(--bg-sunken,var(--bg-card));color:var(--text-main);font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical;}'
-            + '.st-hint{font-size:11.5px;color:var(--text-muted);line-height:1.5;}'
-            + '.st-switch{align-items:center;}'
-            + '.st-color{width:36px;flex:none;height:34px;padding:0;border:1px solid var(--border-ctl);border-radius:10px;background:transparent;cursor:pointer;transition:box-shadow .15s,transform .15s;}'
-            + '.st-color:hover{transform:translateY(-1px);box-shadow:0 0 0 2px var(--primary-weak);}'
-            + '.st-color::-webkit-color-swatch-wrapper{padding:0;}'
-            + '.st-color::-webkit-color-swatch{border:none;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);}'
-            + '.st-color.is-empty{opacity:.5;}'
-            + '.st-color.is-empty:hover{opacity:.85;}'
-            + '.st-radius-row{gap:8px;}'
-            + '.st-range{flex:1;min-width:0;height:22px;margin:0;accent-color:var(--primary);cursor:pointer;background:transparent;}'
-            + '.st-range:focus-visible{outline:2px solid var(--primary-weak);outline-offset:2px;border-radius:6px;}'
-            + '.st-range-num{flex:none;min-width:52px;text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--text-main);}'
-            + '.st-follow{flex:none;padding:4px 8px;font-size:11.5px;line-height:1.4;border-radius:999px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-muted);cursor:pointer;transition:color .15s,border-color .15s;}'
-            + '.st-follow[hidden]{display:none;}'
-            + '.st-follow:hover:not(:disabled){color:var(--primary);border-color:var(--primary);}'
-            + '.st-follow:disabled{opacity:.45;cursor:default;}'
-            + '.st-credit{margin-top:12px;font-size:11.5px;line-height:1.6;color:var(--text-muted);opacity:.85;}'
-            + '.st-credit b{color:var(--text-main);font-weight:600;}';
-        R.appendChild(st);
-    }
-
-    // 全局圆角：滑块存 px；radiusFollow = 没设过，交给站点自己的 --ui-radius
-    let radiusFollow = true;
-
-    function collect() {
-        return {
-            colors: {
-                primary: E('stPrimary').value,
-                bg: E('stBg').value,
-                shell: E('stShell').value,
-                card: E('stCard').value,
-                text: E('stText').value,
-                muted: E('stMuted').value,
-                border: E('stBorder').value,
-                radius: radiusFollow ? '' : (E('stRadius').value + 'px')
-            },
-            header: { hide: E('stHeaderHide').checked, height: E('stHeaderHeight').value, bg: E('stHeaderBg').value, text: E('stHeaderText').value },
-            footer: { hide: E('stFooterHide').checked, bg: E('stFooterBg').value, text: E('stFooterText').value, padding: E('stFooterPadding').value },
-            aside: { hide: E('stAsideHide').checked, width: E('stAsideWidth').value },
-            main: { width: E('stMainWidth').value },
-            card: { shadow: E('stCardShadow').value },
-            css: E('stCss').value
-        };
-    }
-
-    let timer = null;
-    function save() {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(function () {
-            const val = siteThemeNormalize(collect());
-            config.siteTheme = val;
-            applySiteTheme();
-            siteThemeMarkWrite(val);
-            chrome.storage.local.set({ pickcatSiteTheme: val });
-        }, 260);
-    }
-
-    // 颜色选择器 ⇄ 文本框双向同步：挑色写文本，文本是合法 hex 时回填取色器
-    const HEX6 = /^#[0-9a-fA-F]{6}$/;
-    const PICKERS = Array.prototype.slice.call(pane.querySelectorAll('input.st-color'));
-    PICKERS.forEach(function (picker) {
-        const txt = E(picker.id.replace(/Color$/, ''));
-        if (!txt) return;
-        picker.addEventListener('input', function () {
-            txt.value = picker.value;
-            picker.classList.remove('is-empty');
-            save();
-        });
-        txt.addEventListener('input', function () {
-            const v = txt.value.trim();
-            if (HEX6.test(v)) picker.value = v.toLowerCase();
-        });
-    });
-
-    [
-        'stPrimary', 'stBg', 'stShell', 'stCard', 'stText', 'stMuted', 'stBorder',
-        'stHeaderHeight', 'stHeaderBg', 'stHeaderText',
-        'stFooterBg', 'stFooterText', 'stFooterPadding',
-        'stAsideWidth', 'stMainWidth', 'stCss'
-    ].forEach(function (id) {
-        const el = E(id);
-        if (el) el.addEventListener('input', save);
-    });
-
-    // 尺寸框：输入时一个字都不改（打到一半被补成 64px 很别扭），
-    // 失焦（点空白处 / Tab 走 / 点了别的控件）统一检查，没单位才补
-    [
-        'stHeaderHeight', 'stFooterPadding', 'stAsideWidth', 'stMainWidth'
-    ].forEach(function (id) {
-        const el = E(id);
-        if (!el) return;
-        el.addEventListener('blur', function () {
-            const before = el.value;
-            const after = siteThemeUnitize(before);
-            if (after === before.trim()) return;
-            el.value = after;
-            save();
-        });
-    });
-
-    // 圆角滑块：拖动即时改页面，存储仍走 260ms 防抖
-    const RANGE = E('stRadius');
-    const RANGE_NUM = E('stRadiusVal');
-    const RANGE_FOLLOW = E('stRadiusFollow');
-    function syncRadius() {
-        if (!RANGE) return;
-        if (RANGE_NUM) RANGE_NUM.textContent = radiusFollow ? '跟随站点' : (RANGE.value + 'px');
-        if (RANGE_FOLLOW) {
-            RANGE_FOLLOW.hidden = radiusFollow;
-            RANGE_FOLLOW.disabled = radiusFollow;
-            RANGE_FOLLOW.title = '清除设定，回到站点自己的圆角';
-        }
-        RANGE.setAttribute('aria-valuetext', radiusFollow ? '跟随站点' : (RANGE.value + 'px'));
-    }
-    if (RANGE) {
-        RANGE.addEventListener('input', function () {
-            radiusFollow = false;
-            syncRadius();
-            config.siteTheme = siteThemeNormalize(collect());
-            applySiteTheme();
-            save();
-        });
-    }
-    if (RANGE_FOLLOW) {
-        RANGE_FOLLOW.addEventListener('click', function () {
-            if (radiusFollow) return;
-            radiusFollow = true;
-            syncRadius();
-            save();
-        });
-    }
-    ['stHeaderHide', 'stFooterHide', 'stAsideHide'].forEach(function (id) {
-        const el = E(id);
-        if (el) el.addEventListener('change', save);
-    });
-    const shadowSel = E('stCardShadow');
-    if (shadowSel) shadowSel.addEventListener('change', save);
-
-    E('stReset').addEventListener('click', function () {
-        chrome.storage.local.set({ pickcatSiteTheme: null }, function () {
-            siteThemeMarkWrite(null);
-            config.siteTheme = null;
-            applySiteTheme();
-            fill(null);
-            pageToast('整站自定义已清空，页面回到原样', { ms: 3000, tone: 'ok' });
-        });
-    });
-
-    function fill(raw) {
-        const t = siteThemeNormalize(raw);
-        const set = function (id, v) { const el = E(id); if (el) el.value = v || ''; };
-        set('stPrimary', t.colors.primary); set('stBg', t.colors.bg); set('stShell', t.colors.shell);
-        set('stCard', t.colors.card); set('stText', t.colors.text); set('stMuted', t.colors.muted);
-        set('stBorder', t.colors.border);
-        const rn = siteThemeRadiusPx(t.colors.radius);
-        radiusFollow = rn === null;
-        if (E('stRadius')) E('stRadius').value = String(rn === null ? 8 : rn);
-        syncRadius();
-        set('stHeaderHeight', t.header.height); set('stHeaderBg', t.header.bg); set('stHeaderText', t.header.text);
-        set('stFooterBg', t.footer.bg); set('stFooterText', t.footer.text); set('stFooterPadding', t.footer.padding);
-        set('stAsideWidth', t.aside.width); set('stMainWidth', t.main.width); set('stCss', t.css);
-        E('stHeaderHide').checked = t.header.hide;
-        E('stFooterHide').checked = t.footer.hide;
-        E('stAsideHide').checked = t.aside.hide;
-        E('stCardShadow').value = t.card.shadow || '';
-        PICKERS.forEach(function (picker) {
-            const txt = E(picker.id.replace(/Color$/, ''));
-            const v = ((txt && txt.value) || '').trim();
-            const ok = HEX6.test(v);
-            picker.value = ok ? v.toLowerCase() : '#555555';
-            picker.classList.toggle('is-empty', !ok);
-            picker.title = ok ? '点这里换一种颜色' : '现在跟随站点（未设置）；点这里挑一种颜色';
-        });
-    }
-
-    fill(config.siteTheme);
-    return { fill: fill, save: save };
-}
-
+const replacedLogos = new WeakMap();
+const svgLogos = new Map();
 function applyLogo() {
     const SEL = 'a[href="/"] img[src*="pickcat-logo"], img[src*="pickcat-logo"]';
     // 换过之后 src 里就没有 pickcat-logo 了，靠这个标记才找得回来（Pro 原版这里还原会失效）
     const OWN = 'img[data-pickcat-logo]';
     // 2026-12 站点改版：Logo 从 <img src="...pickcat-logo..."> 换成内联 <svg><use href="...pickcat-wordmark...#wordmark"></use></svg>
-    const SVG_OWN = 'img[data-pickcat-logo-svg]';
     function wordmarkSvgs() {
         const out = [];
         document.querySelectorAll('svg use').forEach((u) => {
@@ -904,25 +581,28 @@ function applyLogo() {
         return out;
     }
     const svgs = wordmarkSvgs();
-    const clearSvgLogos = () => {
-        document.querySelectorAll(SVG_OWN).forEach((img) => img.remove());
-        svgs.forEach((svg) => { svg.style.display = ''; });
-    };
     const pair = logoPair();
     const L = (pair.light && String(pair.light).trim()) || '';
     const D = (pair.dark && String(pair.dark).trim()) || '';
     const styleEl = document.getElementById('pickcat-logo-style');
 
+    for (const [svg, prev] of svgLogos) {
+        if ((L || D) && svgs.includes(svg) && prev.img.parentNode === svg.parentNode) continue;
+        prev.img.remove();
+        svg.style.setProperty('display', prev.display, prev.priority);
+        svgLogos.delete(svg);
+    }
     if (!L && !D) {
         if (styleEl) styleEl.remove();
-        clearSvgLogos();
-        document.querySelectorAll(SEL + ', ' + OWN).forEach((img) => {
-            const orig = img.getAttribute('data-pickcat-orig-src');
-            if (orig === null) return;
-            img.setAttribute('src', orig);
-            img.removeAttribute('data-pickcat-orig-src');
+        document.querySelectorAll(OWN).forEach(img => {
+            const original = replacedLogos.get(img);
+            if (!original) return;
+            for (const [attr, value] of original) {
+                if (value == null) img.removeAttribute(attr);
+                else img.setAttribute(attr, value);
+            }
+            replacedLogos.delete(img);
             img.removeAttribute('data-pickcat-logo');
-            img.style.objectFit = '';
         });
         return;
     }
@@ -932,14 +612,16 @@ function applyLogo() {
         const st = document.createElement('style');
         st.id = 'pickcat-logo-style';
         st.textContent = 'a[href="/"] img[src*="pickcat-logo"], img[data-pickcat-logo] { object-fit: contain !important; }';
-        (document.head || document.documentElement).appendChild(st);
+        (document.head || document.documentElement)?.appendChild(st);
     }
 
     document.querySelectorAll(SEL + ', ' + OWN).forEach((img) => {
-        if (!img.hasAttribute('data-pickcat-orig-src')) img.setAttribute('data-pickcat-orig-src', img.getAttribute('src') || '');
+        if (img.hasAttribute('data-pickcat-logo-svg')) return;
+        if (!replacedLogos.has(img)) {
+            replacedLogos.set(img, ['src', 'srcset', 'sizes'].map(name => [name, img.getAttribute(name)]));
+        }
         img.setAttribute('data-pickcat-logo', '1');
-        // 站点用两张图区分明暗，文件名里带 light / dark；按原图判断该配哪一张
-        const orig = String(img.getAttribute('data-pickcat-orig-src') || '').toLowerCase();
+        const orig = String(replacedLogos.get(img)[0][1] || '').toLowerCase();
         const wantDark = orig.indexOf('dark') >= 0 && orig.indexOf('light') < 0;
         const v = wantDark ? (D || L) : (L || D);
         if (v && img.getAttribute('src') !== v) {
@@ -947,7 +629,6 @@ function applyLogo() {
             img.removeAttribute('sizes');
             img.setAttribute('src', v);
         }
-        img.style.objectFit = 'contain';
     });
 
     // 内联 SVG 版 Logo：别动它（Vue 管着），在旁边插一张 <img>，把 SVG 藏起来
@@ -956,8 +637,8 @@ function applyLogo() {
     const vSvg = svgDark ? (D || L) : (L || D);
     svgs.forEach((svg) => {
         if (!svg.parentNode) return;
-        let img = svg.nextElementSibling;
-        if (!img || img.getAttribute('data-pickcat-logo-svg') !== '1') {
+        let img = svgLogos.get(svg)?.img;
+        if (!img) {
             img = document.createElement('img');
             img.setAttribute('data-pickcat-logo-svg', '1');
             img.setAttribute('alt', '');
@@ -965,6 +646,7 @@ function applyLogo() {
             img.style.width = 'auto';
             img.style.maxWidth = '100%';
             img.style.objectFit = 'contain';
+            svgLogos.set(svg, { img, display: svg.style.display, priority: svg.style.getPropertyPriority('display') });
             svg.parentNode.insertBefore(img, svg.nextSibling);
         }
         if (vSvg && img.getAttribute('src') !== vSvg) {
@@ -1048,8 +730,6 @@ function editorHostOf(url) {
 // 一个入口元素的 key。先看显式标记（站点改编过 / 我们注入的），再按 href 推。
 function editorKeyOf(el) {
     if (!el || !el.getAttribute) return '';
-    const marked = el.getAttribute(SITE_EDITOR_ATTR);
-    if (marked) return marked;
     const sid = el.getAttribute('data-pickcat-sc');
     if (sid) {
         const hit = CREATION_SHORTCUTS.find(sc => sc.id === sid);
@@ -1069,6 +749,7 @@ function editorKeyOf(el) {
 function editorImageValue(v) {
     const s = String(v == null ? '' : v).trim();
     if (!s) return '';
+    if (s.length <= 32 && /\p{Extended_Pictographic}/u.test(s)) return s;
     if (/^data:image\//i.test(s)) return s;
     if (/^https?:\/\//i.test(s)) return s.slice(0, 4096);
     if (/^\/api\/v1\/files\//.test(s)) return s;
@@ -1096,7 +777,7 @@ function sanitizeEditors(raw) {
         if (!validKey(k)) return;
         const p = prefs[k] || {};
         const one = {};
-        if (p.hidden === true) one.hidden = true;
+        if (typeof p.hidden === 'boolean') one.hidden = p.hidden;
         const t = text(p.title, 24);
         if (t) one.title = t;
         // 简介允许空字符串：那表示「不要这一行」，所以看的是字段在不在。
@@ -1242,7 +923,7 @@ function applySiteEditorCard(item, key, idx) {
             if (!cell.hasAttribute(EDITOR_ORIG_TITLE)) {
                 cell.setAttribute(EDITOR_ORIG_TITLE, textNode.nodeValue);
             }
-            textNode.nodeValue = p.title;
+            if (textNode.nodeValue !== p.title) textNode.nodeValue = p.title;
         } else if (cell.hasAttribute(EDITOR_ORIG_TITLE)) {
             textNode.nodeValue = cell.getAttribute(EDITOR_ORIG_TITLE) || textNode.nodeValue;
             cell.removeAttribute(EDITOR_ORIG_TITLE);
@@ -1306,6 +987,7 @@ function applySiteEditorCard(item, key, idx) {
 }
 
 function restoreEditorCards() {
+    document.querySelectorAll('.pickcat-editor-stack').forEach(parent => parent.classList.remove('pickcat-editor-stack'));
     document.querySelectorAll('[' + SITE_EDITOR_ATTR + ']').forEach((item) => {
         if (item.hasAttribute(EDITOR_ORIG_STYLE)) {
             const orig = item.getAttribute(EDITOR_ORIG_STYLE) || '';
@@ -1390,9 +1072,8 @@ function collectEditorContainers() {
 
 // 真正的入口总入口：隐藏、改名、改简介、换图标、排序，全部在这里落地
 function applyEditorEntries() {
-    if (!config.kitten4) { restoreEditorCards(); return; }
     const groups = collectEditorContainers();
-    if (!groups.length) return;
+    if (!groups.length) { restoreEditorCards(); return; }
 
     const foundMeta = {};
     groups.forEach((g) => {
@@ -1408,12 +1089,15 @@ function applyEditorEntries() {
         });
     });
     saveEditorMeta(foundMeta);
-
+    if (!config.kitten4) { restoreEditorCards(); return; }
+    if (!editorPrefs().order.length) document.querySelectorAll('.pickcat-editor-stack')
+        .forEach(parent => parent.classList.remove('pickcat-editor-stack'));
     groups.forEach((g) => {
         const keys = g.items.map(editorKeyOf).filter(Boolean);
-        const ordered = orderedEditorKeys(keys);
-        const parentStyle = getComputedStyle(g.parent);
-        const canOrder = /flex|grid/.test(parentStyle.display);
+        // 普通块布局用纵向 flex 呈现排序，保留站点管理的节点顺序。
+        if (getComputedStyle(g.parent).display === 'block' && editorPrefs().order.length) {
+            g.parent.classList.add('pickcat-editor-stack');
+        }
 
         g.items.forEach((item) => {
             const key = editorKeyOf(item);
@@ -1423,16 +1107,6 @@ function applyEditorEntries() {
             else item.style.order = String(idx);
         });
 
-        // 容器不是 flex/grid 时 order 不生效，退化成真的搬节点
-        if (!canOrder) {
-            const sorted = ordered
-                .map(k => g.items.find(x => editorKeyOf(x) === k))
-                .filter(Boolean);
-            for (let i = 1; i < sorted.length; i++) {
-                if (!sorted[i - 1].parentNode) continue;
-                g.parent.insertBefore(sorted[i], sorted[i - 1].nextSibling);
-            }
-        }
     });
 
     // 网格模式补出来的卡不在上面这些容器里，单独按全局顺序补一次 order
@@ -1458,43 +1132,6 @@ function liveEditorKeyOrder() {
         });
     });
     return out;
-}
-
-function setEditorPatch(key, patch) {
-    const eds = sanitizeEditors(editorPrefs());
-    const cur = Object.assign({}, eds.prefs[key] || {});
-    Object.assign(cur, patch);
-    ['hidden', 'title', 'desc', 'icon'].forEach((f) => {
-        if (patch[f] === '' && f !== 'desc') delete cur[f];
-    });
-    if (!Object.keys(cur).length) delete eds.prefs[key];
-    else eds.prefs[key] = cur;
-    if (eds.order.indexOf(key) < 0) eds.order.push(key);
-    config.editors = eds;
-    chrome.storage.local.set({ pickcatEditors: eds }, () => loadAllConfigs());
-}
-
-function resetEditor(key) {
-    const eds = sanitizeEditors(editorPrefs());
-    delete eds.prefs[key];
-    config.editors = eds;
-    chrome.storage.local.set({ pickcatEditors: eds }, () => loadAllConfigs());
-}
-
-// 排序落盘：把给定顺序插到 order 最前面，没提到的保持原顺序跟在后面
-function commitEditorOrder(keys) {
-    const eds = sanitizeEditors(editorPrefs());
-    const seen = {};
-    const next = [];
-    keys.forEach((k) => {
-        if (!k || seen[k]) return;
-        seen[k] = true;
-        next.push(k);
-    });
-    (eds.order || []).forEach((k) => { if (!seen[k]) { seen[k] = true; next.push(k); } });
-    eds.order = next;
-    config.editors = eds;
-    chrome.storage.local.set({ pickcatEditors: eds }, () => loadAllConfigs());
 }
 
 // 用户自己加的入口存在 pickcatCustomLinks 里，字段：{ id, title, url, icon, desc? }
@@ -1542,7 +1179,7 @@ function injectCreationShortcuts() {
     // 新克隆都带 data-pickcat-sc 标记，没标记却占着我们的 id 一律删掉。
     const ownIds = allShortcutIds();
     ownIds.forEach(id => {
-        document.querySelectorAll('[id="' + id + '"]').forEach(el => {
+        document.querySelectorAll('a[id="' + CSS.escape(id) + '"]').forEach(el => {
             if (!el.hasAttribute('data-pickcat-sc')) el.remove();
         });
     });
@@ -1550,19 +1187,9 @@ function injectCreationShortcuts() {
     // 找站点原生的 KittenN 卡片当模板。
     // 关键：必须是「创作栏里的编辑器入口」，不能是正文里提到 KittenN 的帖子
     // （搜索结果页上那种 a 的 textContent 里也有 KittenN，拿它当模板会把整页带歪）。
-    const isEditorEntry = (link) => {
-        if (link.hasAttribute('data-pickcat-sc')) return false;
-        if (link.closest('[data-pickcat-suite]')) return false;
-        if (ownIds.indexOf(link.id) >= 0) return false;
-        const href = link.getAttribute('href') || '';
-        if (!href) return false;
-        if (href.indexOf('/forum') >= 0 || href.indexOf('/post') >= 0 ||
-            href.indexOf('/search') >= 0 || href.indexOf('/profile') >= 0) return false;
-        if (!(/codemao\.cn/i.test(href) || /dao3\.fun/i.test(href))) return false;
-        // 原生入口没有 aria-label（只有主标题 "KittenN"），帖子链接的主标题则是一整句。
-        const label = shortLabelOf(link);
-        if (!label || label.length > 24) return false;
-        return link.textContent.includes('KittenN');
+    const isEditorEntry = link => {
+        if (!isCreationLink(link) || link.hasAttribute('data-pickcat-sc') || link.closest('[data-pickcat-suite]')) return false;
+        return editorHostOf(link.getAttribute('href')) === 'kn.codemao.cn' || editorTitleText(link) === 'KittenN';
     };
 
     // 站点的「创作」入口可能同时出现在多个容器里：
@@ -1658,7 +1285,7 @@ function injectCreationShortcuts() {
         list.forEach((sc) => {
             const id = gi === 0 ? sc.id : sc.id + '-g' + gi;
             // 这个容器里已经有我们的入口了：跳到它后面继续（保证顺序稳定、不重复插）
-            const existing = parent.querySelector('a[data-pickcat-sc="' + sc.id + '"]');
+            const existing = parent.querySelector(':scope > a[data-pickcat-sc="' + CSS.escape(sc.id) + '"]:not([data-pickcat-clone])');
             if (existing) {
                 existing.id = id;
                 decorate(existing, sc);
@@ -1667,6 +1294,12 @@ function injectCreationShortcuts() {
             }
 
             const node = template.cloneNode(true);
+            // 模板可能已被改名、隐藏或转成网格，克隆不能继承原卡的身份和简介。
+            for (const attr of [SITE_EDITOR_ATTR, HIDDEN_FLAG, EDITOR_ORIG_STYLE, 'data-external-hooked']) node.removeAttribute(attr);
+            node.style.removeProperty('display');
+            node.style.removeProperty('order');
+            node.querySelectorAll('[' + EDITOR_DESC_ATTR + ']').forEach(el => el.remove());
+            node.querySelectorAll('[' + EDITOR_ORIG_TITLE + ']').forEach(el => el.removeAttribute(EDITOR_ORIG_TITLE));
             node.id = id;
             decorate(node, sc);
             if (!anchor.isConnected || anchor.parentNode !== parent) anchor = template;
@@ -1678,9 +1311,8 @@ function injectCreationShortcuts() {
 }
 
 function removeCreationShortcuts() {
+    // 只移除扩展自己的卡片，保留布局、隐藏样式和网站原生链接。
     document.querySelectorAll('a[data-pickcat-sc]').forEach(el => el.remove());
-    // 自定义入口 / 内置入口的 id 都在 pickcat-custom- 命名空间下，连历史遗留一起扫掉
-    document.querySelectorAll('[id^="pickcat-custom-"]').forEach(el => el.remove());
 }
 
 // 兼容旧调用名（别的地方还在用）
@@ -1689,22 +1321,30 @@ function injectKitten3() { /* 已并入 injectCreationShortcuts */ }
 function removeKitten4() { removeCreationShortcuts(); }
 function removeKitten3() { /* 已并入 removeCreationShortcuts */ }
 
+// 站点复用链接时以点击时的地址为准，只接管普通左键的外链。
 function processLinks() {
-    const currentHost = window.location.hostname;
-    document.querySelectorAll('a').forEach(link => {
-        const href = link.getAttribute('href');
-        if (!href || href.includes('/forum/category/')) return;
-        if (!href.startsWith('#') && !href.includes(currentHost) && !href.startsWith('javascript:') && !href.startsWith('/')) {
-            link.setAttribute('target', '_blank');
-            if (!link.dataset.externalHooked) {
-                link.dataset.externalHooked = 'true';
-                link.addEventListener('click', function(e) {
-                    if (e.button === 0) { e.preventDefault(); e.stopPropagation(); window.open(href, '_blank'); }
-                });
-            }
+    for (const link of document.querySelectorAll('a[href]')) {
+        if (!/^https?:$/.test(link.protocol) || link.origin === location.origin) {
+            if (assignedTargets.delete(link) && link.target === '_blank') link.removeAttribute('target');
+            continue;
         }
-    });
+        if (!link.hasAttribute('target')) {
+            link.target = '_blank';
+            assignedTargets.add(link);
+        }
+        if (externalLinks.has(link)) continue;
+        externalLinks.add(link);
+        link.addEventListener('click', e => {
+            if (e.button !== 0 || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+            if (!/^https?:$/.test(link.protocol) || link.origin === location.origin) return;
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(link.href, '_blank', 'noopener');
+        });
+    }
 }
+const externalLinks = new WeakSet();
+const assignedTargets = new WeakSet();
 
 // ==========================================
 // 模块 3：首页倒反天罡
@@ -1733,54 +1373,33 @@ function revertCreationCards() {
 const GRID_SIG_ATTR = 'data-pickcat-grid-sig';
 function creationGridSignature(container) {
     const keys = Array.from(container.querySelectorAll('a')).filter(isCreationLink)
-        .map(el => editorKeyOf(el)).filter(Boolean);
+        .map(el => [editorKeyOf(el), el.getAttribute('href'), editorTitleText(el), el.querySelector('img')?.getAttribute('src')]);
     return JSON.stringify([
         keys,
         editorPrefs().order,
         editorPrefs().prefs,
         (Array.isArray(config.customLinks) ? config.customLinks : [])
-            .map(l => [l.id, l.title, l.desc === undefined ? '' : l.desc, l.icon]),
+            .map(l => [l.id, l.title, l.url, l.desc === undefined ? '' : l.desc, l.icon]),
         config.kitten4 === true
     ]);
 }
 
 function revertCategoryList() {
     revertByKind('category', 'pickcat-category-listified');
-}
-
-// 一个元素「短名字」：优先第一段 span 的文字（创作入口的主标题就是它），
-// 其次 aria-label，最后才是整段 textContent。
-function shortLabelOf(el) {
-    const span = el.querySelector('span');
-    const fromSpan = span ? span.textContent.trim() : '';
-    const fromAria = (el.getAttribute('aria-label') || '').trim();
-    const fromAll = (el.textContent || '').trim();
-    return fromSpan || fromAria || fromAll;
+    document.querySelectorAll('[data-pickcat-category-sig]').forEach(box => box.removeAttribute('data-pickcat-category-sig'));
 }
 
 function isCreationLink(a) {
     // 「创作」区里那一列入口都是外链编辑器（codemao / dao3）
     // 或者我们注入的那几个 pickcat-custom-* 克隆。
     if (a.hasAttribute(CLONE_FLAG)) return false;
-    if (a.id && a.id.indexOf('pickcat-custom-') === 0) return true;
-    // 站点的创作入口只有一两个词的文字（KittenN / BOX 3 / CoCo编辑器…），
-    // 而帖子标题动辄几十个字 —— 用长度就能把它们分开。
-    // （注意：原生入口没有 aria-label，所以这里要看可见的主标题文字。）
-    const label = shortLabelOf(a);
-    if (!label || label.length > 24) return false;
-    const href = a.getAttribute('href') || '';
-    // 站内的帖子 / 搜索结果 / 作品详情一律不算 —— 这条排除掉的是
-    // 「搜索结果里只要标题带 KittenN 就被当成编辑器入口」那种误伤。
-    if (!href) return false;
-    if (href.indexOf('/forum') >= 0 || href.indexOf('/post') >= 0 || href.indexOf('/search') >= 0) return false;
-    if (href.indexOf('/profile') >= 0) return false;
-    if (href.indexOf('/docs') >= 0) return false;
-    // 页脚那些「用户服务协议 / 个人信息保护政策」也是 codemao / dao3 的外链、
-    // 文字也不长，只靠长度分不掉：真入口一定是「图标 + 标题格」两件套。
-    if (!a.querySelector('img, svg')) return false;
-    if (!a.querySelector('span.min-w-0.flex-1') && !a.querySelector('span.flex-1')) return false;
-    if (/codemao\.cn/i.test(href) || /dao3\.fun/i.test(href)) return true;
-    return false;
+    if (a.hasAttribute('data-pickcat-sc')) return true;
+    if (a.closest('article p,[contenteditable="true"],footer,[data-pickcat-suite]')) return false;
+    const href = a.getAttribute('href');
+    if (!href || /\/(forum|post|search|profile|docs)\b/.test(href)) return false;
+    if (!/(^|\.)(codemao\.cn|dao3\.fun)$/.test(editorHostOf(href))) return false;
+    if (!a.querySelector('img, svg') || !a.querySelector('span.flex-1')) return false;
+    return !!editorTitleText(a);
 }
 
 function transformCreationCards() {
@@ -1810,7 +1429,10 @@ function transformCreationCards() {
     // 于是网格永远停在旧样子；改成签名比对：内容或顺序真的变了才重建。
     const signature = creationGridSignature(listContainer);
     if (listContainer.classList.contains('pickcat-grid-layout') &&
-        listContainer.getAttribute(GRID_SIG_ATTR) === signature) return;
+        listContainer.getAttribute(GRID_SIG_ATTR) === signature &&
+        Array.from(listContainer.querySelectorAll('a')).filter(isCreationLink)
+            .every(a => (config.kitten4 && editorHidden(editorKeyOf(a))) ||
+                (a.getAttribute(HIDDEN_FLAG) === 'creation' && a.nextElementSibling?.getAttribute(CLONE_FLAG) === 'creation'))) return;
     revertCreationCards();
 
     const items = Array.from(listContainer.querySelectorAll('a')).filter(isCreationLink);
@@ -1826,7 +1448,7 @@ function transformCreationCards() {
     const seenKeys = {};
     items.forEach(item => {
         const key = editorKeyOf(item);
-        const ed = key ? editorResolve(key) : null;
+        const ed = config.kitten4 && key ? editorResolve(key) : null;
         if (ed && ed.hidden) return;
         if (key) seenKeys[key] = true;
         const href = (ed && ed.url) || item.getAttribute('href');
@@ -1908,17 +1530,16 @@ function transformCreationCards() {
 function transformCategoriesToList() {
     if (!config.categoryList) { revertCategoryList(); return; }
 
-    const firstCard = document.querySelector(`a[aria-label="创作与作品"]:not([${CLONE_FLAG}])`);
-    if (!firstCard) return;
-
-    const listContainer = firstCard.parentElement;
-    if (!listContainer) return;
-    if (listContainer.classList.contains('pickcat-category-listified')) return;
-
+    const firstCard = document.querySelector('a[aria-label="创作与作品"]:not([data-pickcat-clone]), a[href*="/forum/category/"][data-pickcat-hidden="category"]');
+    const listContainer = firstCard?.parentElement;
+    if (!listContainer) { revertCategoryList(); return; }
     const items = Array.from(listContainer.querySelectorAll('a')).filter(a => !a.hasAttribute(CLONE_FLAG));
-    if (items.length === 0) return;
-
+    const signature = JSON.stringify(items.map(a => [a.getAttribute('href'), a.getAttribute('aria-label'), a.textContent]));
+    if (listContainer.getAttribute('data-pickcat-category-sig') === signature &&
+        items.every(a => a.getAttribute(HIDDEN_FLAG) === 'category' && a.nextElementSibling?.getAttribute(CLONE_FLAG) === 'category')) return;
+    revertCategoryList();
     listContainer.classList.add('pickcat-category-listified');
+    listContainer.setAttribute('data-pickcat-category-sig', signature);
 
     items.forEach(item => {
         const titleText = item.querySelector('span.font-bold')?.textContent.trim() || item.getAttribute('aria-label') || '';
@@ -1943,12 +1564,12 @@ function transformCategoriesToList() {
             // 克隆一份再改，别动原节点
             const svgCopy = iconSvg.cloneNode(true);
             svgCopy.setAttribute('style', 'font-size: 26px;');
-            newHtml += `<div class="flex items-center justify-center size-12 shrink-0 rounded-xl ${iconBgClass}">${svgCopy.outerHTML}</div>`;
+            newHtml += `<div class="flex items-center justify-center size-12 shrink-0 rounded-xl ${escapeHtmlText(iconBgClass)}">${svgCopy.outerHTML}</div>`;
         }
 
         newHtml += `<div class="flex flex-col text-left">
-            <span class="text-[15px] font-bold">${titleText}</span>
-            <span class="text-[12px] text-muted mt-0.5">${descText}</span>
+            <span class="text-[15px] font-bold">${escapeHtmlText(titleText)}</span>
+            <span class="text-[12px] text-muted mt-0.5">${escapeHtmlText(descText)}</span>
         </div>`;
 
         newHtml += `<div class="ml-auto text-muted"><svg xmlns="http://www.w3.org/2000/svg" class="iconify iconify--mingcute" width="1em" height="1em" viewBox="0 0 24 24" style="font-size: 20px;"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.343 6.343L15 12l-5.657 5.657"></path></svg></div>`;
@@ -1975,7 +1596,6 @@ let isSuffixEnabled = false;
 let isConfigLoaded = false;  
 let isSuffixRandom = false;
 let isToastEnabled = true; 
-let suffixesList = [{ text: '喵', enabled: true }];
 let currentMode = 'line'; 
 let lastToastTime = 0; 
 
@@ -1992,12 +1612,12 @@ function ensurePageToastStyle() {
     st.id = PAGE_TOAST_STYLE_ID;
     st.textContent = `
         #${PAGE_TOAST_ID} {
-            position: fixed; right: 24px; bottom: 24px; z-index: 2147483004;
+            position: fixed; right: 24px; bottom: 24px; z-index: 2147483200;
             display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
             pointer-events: none;
         }
         #${PAGE_TOAST_ID} .pc-toast-card {
-            pointer-events: auto; display: flex; align-items: flex-start; gap: 10px;
+            pointer-events: none; display: flex; align-items: flex-start; gap: 10px;
             width: 344px; max-width: min(344px, calc(100vw - 48px)); padding: 16px 20px;
             border-radius: 14px; background: #ffffff; color: #1a1a1a;
             box-shadow: 0 8px 28px rgba(0, 0, 0, .13), 0 1px 2px rgba(0, 0, 0, .06);
@@ -2016,7 +1636,7 @@ function ensurePageToastStyle() {
         #${PAGE_TOAST_ID} .pc-toast-body { flex: 1 1 auto; min-width: 0; }
         #${PAGE_TOAST_ID} .pc-toast-text { font-weight: 500; word-break: break-word; }
         #${PAGE_TOAST_ID} .pc-toast-act {
-            display: inline-block; margin-top: 8px; padding: 0; border: 0; background: none;
+            pointer-events: auto; display: inline-block; margin-top: 8px; padding: 0; border: 0; background: none;
             font: 600 13px/1.4 inherit; font-family: inherit; color: inherit; opacity: .82;
             cursor: pointer; text-decoration: none;
         }
@@ -2025,7 +1645,7 @@ function ensurePageToastStyle() {
             #${PAGE_TOAST_ID} .pc-toast-card { transition: opacity .2s ease; transform: none; }
         }
     `;
-    (document.head || document.documentElement).appendChild(st);
+    (document.head || document.documentElement)?.appendChild(st);
 }
 
 const PC_TOAST_ICONS = {
@@ -2041,6 +1661,14 @@ function pageToast(text, opts) {
     if (!document.body) return;
     ensurePageToastStyle();
 
+    const notice = aiPetOpen && aiPetRoot?.getElementById('petNotice');
+    if (notice && !o.action) {
+        clearTimeout(notice.hideTimer);
+        notice.textContent = text;
+        notice.hidden = false;
+        notice.hideTimer = setTimeout(() => { notice.hidden = true; }, o.ms || 3200);
+        return;
+    }
     let host = document.getElementById(PAGE_TOAST_ID);
     if (!host) {
         host = document.createElement('div');
@@ -2049,8 +1677,7 @@ function pageToast(text, opts) {
     }
     host.classList.toggle('pc-dark', (function () { try { return isDarkMode(); } catch (err) { return false; } })());
 
-    // 提示框固定在右下角（站点同款位置）。设置面板也占右侧，所以层级必须比它高，
-    // 让提示浮在面板之上，而不是被挤到左边去。
+    // 抽屉内的操作提示已在上方处理，其他提示浮在设置面板之上。
     host.style.right = '24px';
 
     const tone = PC_TOAST_ICONS[o.tone] ? o.tone : 'info';
@@ -2074,6 +1701,7 @@ function pageToast(text, opts) {
         });
     }
 
+    clearTimeout(host.__remove);
     host.classList.remove('pc-in');
     void host.offsetHeight;
     host.classList.add('pc-in');
@@ -2097,429 +1725,242 @@ function showToast(text) {
     pageToast(text, { ms: 2600, tone: 'ok' });
 }
 
+// 明确记录插入位置。纯文本和带格式的编辑区共用同一套判重、断句和围栏规则。
+function suffixOffsets(text, words, mode, caret = null) {
+    const offsets = [];
+    if (!words.length) return offsets;
+    let fence = '', base = 0;
+    const end = caret == null ? text.length : caret;
+    for (const line of text.slice(0, end).split('\n')) {
+        const start = base;
+        base += line.length + 1;
+        const raw = line.replace(/^(?: {0,3}>[ \t]?)+/, '');
+        // 列表项也可以直接以围栏开始。只接受同类且足够长的结束标记。
+        const marker = /^ {0,3}(?:(?:[-+*]|\d+[.)])[ \t]+)?(\x60{3,}|~{3,})(.*)$/.exec(raw);
+        if (fence) {
+            if (marker && raw.trim() === marker[1] && marker[1].startsWith(fence)) fence = '';
+            continue;
+        }
+        if (marker) { fence = marker[1]; continue; }
+        if (caret != null && base <= caret) continue;
+        // 缩进代码、分隔线、表格，以及没有正文的列表标记保持原样。
+        if (/^(?: {4}|\t)|^\s*(?:\||[-=*_~# >]+$|(?:[-+*]|\d+[.)])\s*$)/.test(raw)) continue;
+        const candidate = pos => {
+            let i = pos;
+            while (i && /\s/.test(line[i - 1])) i--;
+            // Markdown 尾部闭合符之后的标点也要回看可见文本。
+            let visible = i;
+            while (visible && /[*_~]/.test(line[visible - 1])) visible--;
+            if (!visible || words.some(w => line.endsWith(w, i) || line.endsWith(w, visible))) return;
+            if (line[visible - 1] === '\x60') return;
+            offsets.push(start + i);
+        };
+        if (mode !== 'sentence') {
+            if (line.replace(/(\x60+).*?\1/g, '').includes('\x60')) continue;
+            candidate(line.length);
+            continue;
+        }
+        // 先吃掉完整词，再处理相邻的整组标点。后缀本身可以包含多个句号。
+        const punctuation = /(?:[。！？；]|……)+/y;
+        for (let i = 0; i < line.length;) {
+            if (line[i] === '\x60') {
+                let j = i + 1;
+                while (line[j] === '\x60') j++;
+                const close = line.indexOf(line.slice(i, j), j);
+                if (close === -1) break;
+                i = close + j - i;
+                continue;
+            }
+            const word = words.find(w => line.startsWith(w, i));
+            if (word) { i += word.length; continue; }
+            punctuation.lastIndex = i;
+            if (!punctuation.test(line)) { i++; continue; }
+            candidate(i);
+            i = punctuation.lastIndex;
+        }
+    }
+    return offsets;
+}
+
 function initSuffixModule() {
-    function loadConfig() {
-        chrome.storage.local.get([SUFFIX_ENABLED_KEY, SUFFIXES_KEY, RANDOM_KEY, MODE_KEY, TOAST_ENABLED_KEY], (result) => {
-            isSuffixEnabled = result[SUFFIX_ENABLED_KEY] === true;
-            isSuffixRandom = result[RANDOM_KEY] === true;
-            // 键不存在视为开：面板里那行「操作提示」就是它的开关，默认按文档承诺的「有提示」走
-            isToastEnabled = result[TOAST_ENABLED_KEY] !== false;
-            currentMode = result[MODE_KEY] || 'line';
-            if (Array.isArray(result[SUFFIXES_KEY])) suffixesList = result[SUFFIXES_KEY];
-            isConfigLoaded = true; 
-        });
+    let index = 0, words = [], matches = [];
+    const keys = [SUFFIX_ENABLED_KEY, SUFFIXES_KEY, RANDOM_KEY, MODE_KEY, TOAST_ENABLED_KEY];
+    function sync(values) {
+        if (SUFFIX_ENABLED_KEY in values) isSuffixEnabled = values[SUFFIX_ENABLED_KEY] === true;
+        if (RANDOM_KEY in values) isSuffixRandom = values[RANDOM_KEY] === true;
+        if (TOAST_ENABLED_KEY in values) isToastEnabled = values[TOAST_ENABLED_KEY] !== false;
+        if (MODE_KEY in values) currentMode = values[MODE_KEY] || 'line';
+        if (SUFFIXES_KEY in values) {
+            const list = Array.isArray(values[SUFFIXES_KEY]) ? values[SUFFIXES_KEY] : [{text: '喵'}];
+            words = list.filter(s => s && s.enabled !== false && typeof s.text === 'string' && s.text.trim() && !/[\r\n]/.test(s.text)).map(s => s.text);
+            matches = words.slice().sort((a, b) => b.length - a.length);
+            index = 0;
+        }
     }
-    loadConfig();
-    
+    const initial = Object.create(null);
+    chrome.storage.local.get(keys, result => {
+        sync({ [SUFFIXES_KEY]: undefined, ...result, ...initial });
+        isConfigLoaded = true;
+    });
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local') {
-            if (changes[SUFFIX_ENABLED_KEY]) isSuffixEnabled = changes[SUFFIX_ENABLED_KEY].newValue === true;
-            if (changes[TOAST_ENABLED_KEY]) isToastEnabled = changes[TOAST_ENABLED_KEY].newValue !== false;
-            if (changes[SUFFIXES_KEY]) suffixesList = changes[SUFFIXES_KEY].newValue || [];
-            if (changes[RANDOM_KEY]) isSuffixRandom = changes[RANDOM_KEY].newValue === true;
-            if (changes[MODE_KEY]) currentMode = changes[MODE_KEY].newValue || 'line';
+        if (area !== 'local') return;
+        for (const key of keys) {
+            if (!changes[key]) continue;
+            const value = changes[key].newValue;
+            if (!isConfigLoaded) initial[key] = value;
+            else sync({ [key]: value });
         }
     });
 
-    function getActiveSuffixes() { return suffixesList.filter(s => s.enabled).map(s => s.text); }
-    function getOneSuffix() {
-        const active = getActiveSuffixes();
-        if (active.length === 0) return '';
-        return isSuffixRandom ? active[Math.floor(Math.random() * active.length)] : active[0];
+    const skip = 'pre,code,script,style,[contenteditable="false"],[aria-readonly="true"],[aria-disabled="true"],[hidden],[inert]';
+    function editable(node) {
+        const el = node?.closest?.('textarea,input,[contenteditable]');
+        if (!el?.isConnected || el.closest(skip) || isPlusUI(el) || el.matches(':disabled,[readonly]')) return null;
+        if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') return null;
+        if (!el.isContentEditable && !(el instanceof HTMLTextAreaElement) &&
+            !(el instanceof HTMLInputElement && el.type === 'text')) return null;
+        const hint = [el.id, el.name, el.placeholder, el.getAttribute('aria-label')].join(' ');
+        if (/搜索|标题|网址|邮箱|search|title|email|url/i.test(hint) || el.closest('[role="search"],.search,#search')) return null;
+        if (el instanceof HTMLInputElement && location.pathname.includes('/editor') && !/comment|reply|message|评论|回复/i.test(hint)) return null;
+        return el;
     }
-    function endsWithAnySuffix(text) { return getActiveSuffixes().some(s => text.endsWith(s)); }
-    function setNativeValue(el, value) {
-        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
-    }
-    function isSearchPage() { return location.pathname.startsWith('/search'); }
-    function isSearchInput(el) {
-        if (el.tagName !== 'INPUT') return false;
-        if (el.type === 'search') return true;
-        const placeholder = (el.getAttribute('placeholder') || '').toLowerCase();
-        if (placeholder.includes('搜索') || placeholder.includes('search')) return true;
-        let parent = el.parentElement;
-        for (let i = 0; i < 3 && parent; i++) {
-            if ((parent.id + ' ' + parent.className).toLowerCase().includes('search')) return true;
-            parent = parent.parentElement;
-        }
-        return false;
-    }
-    function findEditable(node) {
-        let n = node;
-        while (n && n !== document.body) {
-            if (n.nodeType === 1) {
-                if (n.isContentEditable) return n;
-                if (n.tagName === 'TEXTAREA') return n;
-                if (n.tagName === 'INPUT' && /^(text|url|email)$/i.test(n.type)) {
-                    if (isSearchInput(n)) return null;
-                    return n;
-                }
+
+    // 建立可见文字与文本节点的映射。按块和 br 换行，保留链接、图片及所有行内样式。
+    function richText(root) {
+        const runs = [];
+        let text = '';
+        const br = () => { if (text && !text.endsWith('\n')) text += '\n'; };
+        function visit(node) {
+            if (node.nodeType === Node.TEXT_NODE) {
+                if (node.length) runs.push({ node, start: text.length });
+                text += node.data;
+                return;
             }
-            n = n.parentNode;
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            if (node.matches('br,pre')) { br(); return; }
+            if (node.matches(skip)) { text += '\x60x\x60'; return; }
+            const block = node.matches('div,p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th,dd,figcaption,section');
+            if (block) br();
+            node.childNodes.forEach(visit);
+            if (block) br();
         }
-        return null;
+        visit(root);
+        return { runs, text };
     }
-    function processText(text) {
-        if (!text) return text;
-        const suffix = getOneSuffix();
-        if (!suffix) return text;
-        if (currentMode === 'sentence') {
-            return text.replace(/([。！？；])/g, (match, p1, offset, string) => {
-                const before = string.slice(0, offset);
-                if (endsWithAnySuffix(before)) return match;
-                return suffix + match;
-            });
+    function apply(el, atCursor = false) {
+        if (!el || !words.length || (atCursor && currentMode === 'sentence')) return;
+        const suffix = words[isSuffixRandom ? Math.floor(Math.random() * words.length) : index % words.length];
+        if (el.isContentEditable) {
+            const selection = window.getSelection();
+            const { runs, text } = richText(el);
+            let caret = null;
+            if (atCursor) {
+                // 非折叠选区由浏览器先替换，失焦时再补，不能把选中内容折叠回原稿。
+                if (!selection?.isCollapsed || !selection.rangeCount) return;
+                const run = runs.find(r => r.node === selection.anchorNode);
+                if (!run) return;
+                caret = run.start + selection.anchorOffset;
+            }
+            const positions = suffixOffsets(text, matches, currentMode, caret);
+            if (!positions.length) return;
+            let i = runs.length - 1;
+            for (const pos of positions.reverse()) {
+                while (i >= 0 && runs[i].start >= pos) i--;
+                if (i < 0 || pos - runs[i].start > runs[i].node.length) continue;
+                const { node, start } = runs[i];
+                node.insertData(pos - start, suffix);
+                if (atCursor) selection.collapse(node, caret - start + suffix.length);
+            }
         } else {
-            const lines = text.split('\n');
-            return lines.map(line => {
-                const trimmed = line.replace(/[\s\r]+$/, '');
-                if (!trimmed || endsWithAnySuffix(trimmed)) return line;
-                return trimmed + suffix + line.slice(trimmed.length);
-            }).join('\n');
-        }
-    }
-    // ---------------------------------------------------------------
-    // 富文本编辑器里的「加喵」
-    // PickScribe 的编辑区（.pcr-editor）也是 contenteditable，但它里面是 <p>/<ul>/<strong> 这些
-    // 真 DOM。整段 innerText 重写会把加粗、颜色、列表、表格全压成纯文本，所以这里改成
-    // 「找到每个叶子块，往它的最后一个文本节点尾巴上补后缀」，格式一点不动。
-    // ---------------------------------------------------------------
-    const RICH_EDITOR_SEL = '.pcr-root, .pcr-editor, .ProseMirror';
-    const RICH_BLOCK_SEL = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th, dd, figcaption';
-    const RICH_SKIP_SEL = 'pre, code, script, style';
-
-    // 这个 contenteditable 是不是富文本编辑器（需要保格式）
-    function isRichEditor(el) {
-        try { return !!(el && el.closest && el.closest(RICH_EDITOR_SEL)); } catch (e) { return false; }
-    }
-
-    // 叶子块 = 块级元素，且内部没有别的块级元素（<li><p>x</p></li> 只算 <p>）
-    function richLeafBlocks(root) {
-        const blocks = Array.from(root.querySelectorAll(RICH_BLOCK_SEL));
-        const leaves = blocks.filter(b => !b.querySelector(RICH_BLOCK_SEL));
-        return leaves.length ? leaves : [root];
-    }
-
-    // 块里「最后一个有内容的文本节点」，后缀就补在它尾巴上（跳过代码块）
-    function richTailTextNode(block) {
-        if (block.closest(RICH_SKIP_SEL)) return null;
-        const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
-        let node = null, last = null;
-        while ((node = walker.nextNode())) { if (node.parentNode && node.parentNode.closest(RICH_SKIP_SEL)) continue; if (node.nodeValue && node.nodeValue.trim()) last = node; }
-        return last;
-    }
-
-    // 往一个文本节点尾巴补后缀，保留它原有的尾部空白
-    function appendSuffixToTextNode(node, suffix) {
-        const tail = /[\s\u00a0]*$/.exec(node.nodeValue)[0];
-        node.nodeValue = node.nodeValue.slice(0, node.nodeValue.length - tail.length) + suffix + tail;
-    }
-
-    // 按句模式下，纯文本级替换：标点前的字符就在同一个文本节点里，替换不会拆坏格式
-    function insertSuffixBySentence(root, suffix) {
-        let changed = false;
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
-        let node = null;
-        while ((node = walker.nextNode())) {
-            if (!node.parentNode || node.parentNode.closest(RICH_SKIP_SEL)) continue;
-            const text = node.nodeValue;
-            if (!text || !/[。！？；]/.test(text)) continue;
-            const next = text.replace(/([。！？；])/g, (match, p1, offset, str) => {
-                if (offset > 0 && endsWithAnySuffix(str.slice(0, offset))) return match;
-                return suffix + match;
-            });
-            if (next !== text) { node.nodeValue = next; changed = true; }
-        }
-        return changed;
-    }
-
-    // 把后缀补进富文本编辑区，返回是否真的改了东西
-    function ensureRichEditor(el) {
-        const suffix = getOneSuffix();
-        if (!suffix) return false;
-        let changed = false;
-        if (currentMode === 'sentence') {
-            changed = insertSuffixBySentence(el, suffix);
-        } else {
-            richLeafBlocks(el).forEach(block => {
-                const node = richTailTextNode(block);
-                if (!node) return;                                  // 空行
-                const trimmed = node.nodeValue.replace(/[\s\u00a0]+$/, '');
-                if (!trimmed || endsWithAnySuffix(trimmed)) return;  // 已经带后缀了
-                appendSuffixToTextNode(node, suffix);
-                changed = true;
-            });
-        }
-        if (changed) el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '' }));
-        return changed;
-    }
-
-    function insertAtCursor(el) {
-        if (currentMode === 'sentence') return;
-        const suffix = getOneSuffix();
-        if (!suffix) return;
-        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-            const pos = el.selectionStart ?? el.value.length;
-            const before = el.value.slice(0, pos);
-            const currentLine = before.split('\n').pop() || '';
-            const trimmed = currentLine.replace(/[\s\r]+$/, '');
-            if (!trimmed || endsWithAnySuffix(trimmed)) return;
-            setNativeValue(el, before + suffix + el.value.slice(pos));
-            el.selectionStart = el.selectionEnd = pos + suffix.length;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-        } else if (el.isContentEditable) {
-            const sel = window.getSelection();
-            if (!sel || !sel.rangeCount) return;
-            const range = sel.getRangeAt(0);
-            const container = range.startContainer;
-            const before = container.nodeType === 3 ? container.textContent.slice(0, range.startOffset) : '';
-            const trimmed = before.replace(/[\s\r]+$/, '');
-            if (!trimmed || endsWithAnySuffix(trimmed)) return;
-            const node = document.createTextNode(suffix);
-            try { range.insertNode(node); } catch (e) { return; }
-            range.setStartAfter(node);
-            range.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(range);
-            el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: suffix }));
-        }
-    }
-    function ensureAllText(el) {
-        if (!el) return false;
-        let changed = false;
-        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-            const newText = processText(el.value);
-            if (newText !== el.value) {
-                setNativeValue(el, newText);
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                changed = true;
+            const before = el.value;
+            const start = el.selectionStart, end = el.selectionEnd;
+            const positions = suffixOffsets(before, matches, currentMode, atCursor ? start : null);
+            if (!positions.length) return;
+            const reserve = atCursor && el.tagName === 'TEXTAREA' ? 1 : 0;
+            if (el.maxLength >= 0 && before.length + suffix.length * positions.length + reserve > el.maxLength) {
+                if (isToastEnabled) pageToast('已达到字数限制，未添加后缀。', { tone: 'warn' });
+                return;
             }
-        } else if (el.isContentEditable) {
-            // 富文本编辑器走保格式那条路，别用 innerText 一把抹平
-            if (isRichEditor(el)) {
-                changed = ensureRichEditor(el);
-            } else {
-                const newText = processText(el.innerText);
-                if (newText !== el.innerText) {
-                    el.innerText = newText;
-                    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '' }));
-                    changed = true;
-                }
+            let next = '', last = 0;
+            for (const pos of positions) {
+                next += before.slice(last, pos) + suffix;
+                last = pos;
             }
+            const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, next + before.slice(last));
+            const shift = n => n + positions.filter(pos => pos <= n).length * suffix.length;
+            el.setSelectionRange(shift(start), shift(end));
         }
-        return changed;
+        index = (index + 1) % words.length;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: suffix }));
+        if (!atCursor && isToastEnabled) showToast('已添加后缀');
     }
-    // 只处理「用户刚才真正在写的那一个编辑器」，不再全页重写。
-    // 之前点任意空白就把页面上所有可见编辑器都 innerText 重写一遍，在编辑页点一下
-    // 就等于触发一轮全页 input 事件，跟富文本的双向同步叠加起来会互相打架。
-    let lastEditable = null;
-    function pickScanTarget() {
-        if (lastEditable && lastEditable.isConnected) return lastEditable;
-        // 没记到焦点（比如带草稿进来直接点发布）：挑内容最多的那个可见编辑器当正文
-        const cand = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]'))
-            .filter(el => el.offsetHeight > 0 && el.offsetWidth > 0);
-        if (!cand.length) return null;
-        return cand.reduce((best, el) => {
-            const len = (el.value != null ? el.value : el.innerText || '').length;
-            const bestLen = (best.value != null ? best.value : best.innerText || '').length;
-            return len > bestLen ? el : best;
-        }, cand[0]);
+
+    const active = () => isConfigLoaded && isSuffixEnabled && !location.pathname.startsWith('/search');
+    let lastEditable = null, pointerInPanel = false;
+    document.addEventListener('pointerdown', e => {
+        pointerInPanel = e.composedPath().some(isPlusUI);
+        if (pointerInPanel) setTimeout(() => { pointerInPanel = false; }, 0);
+    }, true);
+    document.addEventListener('keydown', e => {
+        if (!active() || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+        apply(editable(e.target), true);
+    }, true);
+    document.addEventListener('focusin', e => {
+        const el = editable(e.target);
+        if (el && el.tagName !== 'INPUT') lastEditable = el;
+    }, true);
+    document.addEventListener('blur', e => {
+        if (active() && !pointerInPanel && !isPlusUI(e.relatedTarget)) apply(editable(e.target));
+    }, true);
+
+    function publish(button) {
+        const form = button.form || button.closest('form');
+        const scope = form || button.closest('[role="dialog"],[role="form"],article') || document;
+        const targets = [...scope.querySelectorAll('textarea,[contenteditable]')]
+            .filter(el => editable(el) === el && (el.form || el.closest('form')) === form);
+        const body = targets.filter(el => el.matches('#post-content,[name="content"],.ProseMirror,.pcr-editor'));
+        const candidates = body.length ? body : targets;
+        if (candidates.length === 1) apply(candidates[0]);
+        else if (candidates.includes(lastEditable)) apply(lastEditable);
     }
-    function doScanAndToast() {
-        const target = pickScanTarget();
-        const changed = target ? ensureAllText(target) : false;
-        if (isToastEnabled) showToast(changed ? '✅ 已自动加喵' : '✅ 内容已经是后缀结尾了');
-    }
-    document.addEventListener('keydown', (e) => {
-        if (!isConfigLoaded || !isSuffixEnabled || e.key !== 'Enter' || e.shiftKey || isSearchPage()) return;
-        // 输入法选词时按 Enter 也会冒泡到 document：isComposing 为 true，或者 keyCode 是 229
-        // （部分中文/日文输入法在 Safari、旧版 Chromium 里连 key 都是 'Process'）。
-        // 这时候绝对不能插「喵」，否则用户一选词就多个字。
-        if (e.isComposing || e.keyCode === 229 || e.key === 'Process') return;
-        const el = findEditable(e.target);
-        if (el) insertAtCursor(el);
+    document.addEventListener('click', e => {
+        if (!active() || e.composedPath().some(isPlusUI)) return;
+        const button = e.target.closest?.('button,[type="submit"],[role="button"]');
+        if (!button) return;
+        const label = (button.textContent || button.value || button.getAttribute('aria-label') || '').trim();
+        if (label.length <= 10 && /^(?:确认|立即)?(?:发布|发送|回复|发表|提交)/.test(label)) publish(button);
     }, true);
-    // 记住用户最近在写哪个框，点「发布」时只补它
-    document.addEventListener('focusin', (e) => {
-        const el = findEditable(e.target);
-        if (el) lastEditable = el;
-    }, true);
-    document.addEventListener('blur', (e) => {
-        if (!isConfigLoaded || !isSuffixEnabled || isSearchPage()) return;
-        const el = findEditable(e.target);
-        if (el) { lastEditable = el; ensureAllText(el); }
-    }, true);
-    document.addEventListener('click', (e) => {
-        if (!isConfigLoaded || !isSuffixEnabled || isSearchPage()) return;
-        let isPublishBtn = false;
-        const btn = e.target.closest('button, [type="submit"], [role="button"]');
-        if (btn) {
-            const btnText = (btn.textContent || '').trim();
-            if (/(发布|发送|回复|发表|提交)/.test(btnText) && btnText.length <= 10) isPublishBtn = true;
-        }
-        const isEditorPage = location.pathname.includes('/editor') || document.querySelector('textarea:focus, [contenteditable="true"]:focus');
-        const isInteractive = e.target.closest('button, a, input, textarea, [contenteditable="true"], [role="button"]');
-        if (isPublishBtn || (isEditorPage && !isInteractive)) doScanAndToast();
+    document.addEventListener('submit', e => {
+        if (active() && !isPlusUI(e.target)) publish(e.target);
     }, true);
 }
 
 // ==========================================
-// 模块 5：沉浸式内嵌设置面板 (Shadow DOM)
-// ==========================================
-let shadowRootInstance = null; 
-let panelRefreshHook = null;   // 设置面板的刷新函数（工坊安装/卸载插件后要重绘锁定状态）
-
-
-// 把原生 select 换成站点风格的下拉（系统那个蓝底高亮太出戏）。
-// 用「隐藏原生 select + 自绘按钮/菜单」的方式，事件仍然派发到 select 上，原有逻辑一行不用改。
-function enhanceSelectBox(sel, scope) {
-    if (!sel || sel.dataset.dd === "1") return;
-    sel.dataset.dd = "1";
-
-    const wrap = document.createElement("div");
-    wrap.className = "dd";
-    sel.parentNode.insertBefore(wrap, sel);
-    wrap.appendChild(sel);
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "dd-btn";
-    wrap.appendChild(btn);
-
-    const menu = document.createElement("div");
-    menu.className = "dd-menu";
-    const rootNode = sel.getRootNode ? sel.getRootNode() : document;
-    (rootNode && rootNode !== document ? rootNode : document.body).appendChild(menu);
-
-    const sync = () => {
-        const opt = sel.options[sel.selectedIndex];
-        btn.textContent = opt ? opt.textContent : "";
-        menu.innerHTML = Array.prototype.map.call(sel.options, (o, i) =>
-            "<div class=\"dd-item\" data-i=\"" + i + "\" aria-selected=\"" + (i === sel.selectedIndex) + "\">" +
-            "<span>" + o.textContent + "</span>" +
-            (i === sel.selectedIndex ? "<span class=\"tick\">✓</span>" : "") +
-            "</div>").join("");
-    };
-
-    const close = () => {
-        wrap.classList.remove("open");
-        menu.classList.remove("show");
-        document.removeEventListener("mousedown", onDocDown, true);
-        document.removeEventListener("keydown", onKey, true);
-        document.removeEventListener("scroll", onScroll, true);
-    };
-    let ddOpenedAt = 0;
-    const onDocDown = (e) => {
-        if (Date.now() - ddOpenedAt < 160) return;
-        const path = e.composedPath ? e.composedPath() : [];
-        if (path.indexOf(wrap) >= 0) return;
-        if (wrap.contains(e.target)) return;
-        // 菜单挂在 wrap 之外（Shadow Root / body），漏了这句就会「点选项瞬间关掉、选不中」
-        if (path.indexOf(menu) >= 0 || menu.contains(e.target)) return;
-        close();
-    };
-    const onKey = (e) => {
-        if (e.key === "Escape") { close(); btn.focus(); }
-    };
-    const onScroll = () => close();
-
-    btn.addEventListener("click", () => {
-        const willOpen = !wrap.classList.contains("open");
-        document.querySelectorAll(".dd.open").forEach((d) => d.classList.remove("open"));
-        if (!willOpen) return;
-        sync();
-        ddOpenedAt = Date.now();
-        const r = btn.getBoundingClientRect();
-        menu.style.position = "fixed";
-        menu.style.minWidth = r.width + "px";
-        menu.style.visibility = "hidden";
-        menu.style.display = "block";
-        // 先量一下菜单真实尺寸，再夹进视口（面板靠右时不能让它跑出屏幕）
-        const mw = menu.offsetWidth || r.width;
-        const mh = menu.offsetHeight || 120;
-        const vw = window.innerWidth, vh = window.innerHeight;
-        let left = Math.min(r.left, vw - mw - 8);
-        if (left < 8) left = 8;
-        let top = r.bottom + 6;
-        if (top + mh > vh - 8) top = Math.max(8, r.top - mh - 6);   // 下面放不下就往上翻
-        menu.style.left = left + "px";
-        menu.style.top = top + "px";
-        menu.style.display = "";
-        menu.style.visibility = "";
-        wrap.classList.add("open");
-        menu.classList.add("show");
-        document.addEventListener("mousedown", onDocDown, true);
-        document.addEventListener("keydown", onKey, true);
-        document.addEventListener("scroll", onScroll, true);
-    });
-
-    menu.addEventListener("click", (e) => {
-        const row = e.target.closest(".dd-item");
-        if (!row) return;
-        sel.selectedIndex = Number(row.dataset.i);
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-        sync();
-        close();
-    });
-
-    sel.addEventListener("change", sync);
-    sync();
+// 模块 5：设置入口与主程序桥。设置表单统一由 ui/panel.js 提供。
+function isPlusUI(el) {
+    return !!el?.closest?.('#pickcat-settings-host,#pickcat-pet-host,#pickcat-edit-host,#pickcat-panel-host,[data-pc-ai-dock]');
 }
 
-function enhanceSelectBoxes(scope) {
-    if (!scope) return;
-    scope.querySelectorAll("select").forEach((sel) => {
-        try { enhanceSelectBox(sel, scope); } catch (e) { /* 单个失败不影响别的 */ }
-    });
+function openSettingsEntry(tab) {
+    aiPetClose();
+    if (window.PC?.openPanel) window.PC.openPanel(tab);
+    else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => openSettingsEntry(tab), { once: true });
+    } else pageToast('设置尚未加载，请稍后重试。');
 }
 
-function createSettingsPanel() {
-    if (document.getElementById('pickcat-settings-host')) return;
+function createSettingsEntry() {
+    if (!document.body || document.getElementById('pickcat-settings-host')) return;
 
     const host = document.createElement('div');
     host.id = 'pickcat-settings-host';
     document.body.appendChild(host);
     const shadow = host.attachShadow({ mode: 'open' });
-    shadowRootInstance = shadow;
 
     shadow.innerHTML = `
         <style>
-            :host {
-                all: initial;
-                /* 和站点同一套 token：中性灰阶 + brand-500 红，见 shequ.pickcat.com 的 --ui-* */
-                --primary: #fa322d;
-                --primary-weak: rgba(250, 50, 45, 0.12);
-                --bg-glass: rgba(255, 255, 255, 0.96);
-                --bg-card: #f4f4f4;
-                --bg-sunken: #fafafa;
-                --text-main: #1a1a1a;
-                --text-muted: #8a8a8a;
-                --border: #e6e6e6;
-                --switch-bg: #d4d4d4;
-                --danger: #d92d20;
-                --radius: 8px;
-                --radius-ctl: 6px;
-                --panel-width: min(520px, 96vw);
-                --scroll-thumb: rgba(0, 0, 0, 0.16);
-                --scroll-thumb-hover: rgba(0, 0, 0, 0.32);
-                font-family: system-ui, -apple-system, sans-serif;
-            }
-            :host(.pickcat-dark) {
-                --bg-glass: rgba(26, 26, 26, 0.96);
-                --bg-card: #2b2b2b;
-                --bg-sunken: #1f1f1f;
-                --text-main: #ebebeb;
-                --text-muted: #a8a8a8;
-                --text-dimmed: #8f8f8f;
-                --border: #2b2b2b;
-                --switch-bg: #4a4a4a;
-                --danger: #ff6b6b;
-                --scroll-thumb: rgba(255, 255, 255, 0.14);
-                --scroll-thumb-hover: rgba(255, 255, 255, 0.30);
-            }
-
-            * { box-sizing: border-box; }
+            ${PickcatAssistantUI.tokens}
 
             /* ★ 可拖动悬浮球：整块 50×50 就是抓手，位置由 JS 写 left/top */
             #hover-zone {
@@ -2606,9 +2047,18 @@ function createSettingsPanel() {
                 background: #111; color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.24);
                 opacity: 0; transition: opacity .3s;
             }
-            #floating-ball:hover::after { opacity: 1; }
+            #floating-ball:hover::after, #floating-ball:focus-visible::after { opacity: 1; }
             #hover-zone[data-side="left"] #floating-ball::after { right: auto; left: calc(100% + 8px); }
             :host(.pickcat-dark) #floating-ball::after { background: #f4f4f4; color: #111; }
+            /* 首次进入社区时原位展开。气泡跟着悬浮球移动，不查找或遮挡站点节点。 */
+            #hover-zone[data-side][data-hint], #hover-zone[data-side]:focus-within { --ball-tuck: 0px; }
+            #hover-zone[data-hint] #floating-ball, #hover-zone:focus-within #floating-ball { opacity: 1; }
+            #hover-zone[data-hint] #floating-ball::after {
+                content: "点齿轮打开扩展设置"; opacity: 1;
+                padding: 4px 12px; font-size: 13px; line-height: 1.6;
+                background: var(--text-main); color: var(--bg-sunken); box-shadow: none;
+            }
+            #floating-ball:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
             /* 悬停转 180°，学 BewlyBewly 的 group-hover:rotate-180 transition="all 2000 ease-out" */
             #floating-ball svg { transition: transform 2s ease-out; }
             #hover-zone[data-state="open"] #floating-ball svg { transform: rotate(180deg); }
@@ -2625,554 +2075,9 @@ function createSettingsPanel() {
                 transition: none; opacity: 1; transform: scale(1.02);
                 box-shadow: 0 10px 26px rgba(0,0,0,0.28); cursor: grabbing;
             }
-
-            #settings-panel {
-                position: fixed; top: 0; right: calc(var(--panel-width) * -1); 
-                width: var(--panel-width); height: 100vh;
-                background: var(--bg-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
-                box-shadow: -10px 0 30px rgba(0,0,0,0.1); border-left: 1px solid var(--border);
-                z-index: 2147483002; display: flex; flex-direction: column;
-                transition: right 0.4s cubic-bezier(0.4, 0, 0.2, 1), left 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-                overflow: hidden;
+            @media (prefers-reduced-motion: reduce) {
+                #hover-zone, #floating-ball, #theme-ball, svg { transition: none; animation: none; }
             }
-            #settings-panel.open { right: 0; }
-
-            /* 球被拖到屏幕左半边时，面板改成从左滑出 */
-            #settings-panel.panel-left {
-                right: auto; left: calc(var(--panel-width) * -1);
-                border-left: none; border-right: 1px solid var(--border);
-                box-shadow: 10px 0 30px rgba(0,0,0,0.1);
-            }
-            #settings-panel.panel-left.open { left: 0; right: auto; }
-
-            .panel-header {
-                display: flex; justify-content: space-between; align-items: center;
-                padding: 20px 24px; border-bottom: 1px solid var(--border); flex-shrink: 0;
-            }
-            .panel-header h2 { margin: 0; font-size: 20px; font-weight: bold; color: var(--text-main); }
-            .close-btn {
-                background: transparent; border: none; cursor: pointer; padding: 6px;
-                border-radius: 50%; display: flex; transition: background 0.2s;
-            }
-            .close-btn:hover { background: var(--bg-card); }
-            .close-btn svg { width: 24px; height: 24px; fill: var(--text-main); }
-
-            .panel-body { display: flex; flex: 1; overflow: hidden; }
-            
-            /* 侧栏：常驻只占 72px，展开时「浮」在内容上方 ——
-               以前展开会真的把宽度撑到 180px，正文被挤窄、文字当场重排，很晃。 */
-            .nav-sidebar {
-                width: 72px; flex: 0 0 72px; position: relative;
-                border-right: 1px solid var(--border);
-            }
-            .nav-inner {
-                position: absolute; top: 0; left: 0; bottom: 0; width: 72px; z-index: 8;
-                display: flex; flex-direction: column; align-items: flex-start;
-                padding: 16px 12px; gap: 12px; overflow: hidden; white-space: nowrap;
-                background: transparent; border-radius: 0 14px 14px 0;
-                transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s, box-shadow 0.25s;
-            }
-            .nav-inner:hover {
-                width: 172px;
-                background: var(--bg-card);
-                box-shadow: 12px 0 28px rgba(0, 0, 0, 0.22);
-            }
-
-            .nav-item {
-                display: flex; align-items: center; height: 48px; width: 48px;
-                border-radius: 12px; cursor: pointer; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-                color: var(--text-main); overflow: hidden;
-            }
-            .nav-inner:hover .nav-item { width: 100%; }
-            .nav-item svg { width: 24px; height: 24px; fill: currentColor; flex-shrink: 0; margin-left: 12px; }
-            .nav-item .nav-text {
-                margin-left: 12px; font-size: 14px; font-weight: 500;
-                opacity: 0; transition: opacity 0.2s 0.1s;
-            }
-            .nav-inner:hover .nav-text { opacity: 1; }
-            .nav-item:hover { background: var(--bg-card); }
-            .nav-item.active {
-                background: var(--bg-card);
-                color: var(--text-main);
-                box-shadow: inset 2px 0 0 var(--primary);
-                border-radius: 0 var(--radius-ctl) var(--radius-ctl) 0;
-            }
-            .nav-item.active svg { color: var(--primary); }
-            .nav-item.active .nav-text { color: var(--primary); }
-
-            .content-area { flex: 1; min-width: 0; padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 24px; }
-            @media (max-width: 720px) {
-                .content-area { padding: 16px 14px; gap: 16px; }
-                .row-card { padding: 12px 14px; }
-                .about-logo img { max-width: 200px; }
-            }
-            .nav-item .nav-fig {
-            width: 24px; height: 24px; margin-left: 12px; flex-shrink: 0;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 18px; line-height: 1;
-        }
-        .nav-item .nav-fig img { width: 22px; height: 22px; border-radius: 5px; object-fit: cover; display: block; }
-
-        .plug-head { display: flex; align-items: center; gap: 10px; }
-        .plug-head .plug-name { font-size: 15px; font-weight: 600; color: var(--text-main); }
-        .plug-head .plug-meta { font-size: 12px; color: var(--text-muted); }
-        .plug-note { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.6; }
-        .plug-form { display: flex; flex-direction: column; gap: 10px; }
-        .plug-form label { font-size: 12px; color: var(--text-muted); }
-        .plug-form input, .plug-form select {
-            padding: 8px 10px; font-size: 13px; border-radius: var(--radius-ctl);
-            border: 1px solid var(--border); background: var(--bg-sunken); color: var(--text-main);
-        }
-        .plug-form .plug-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-main); cursor: pointer; }
-        .plug-form .plug-switch input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); }
-        .plug-form .plug-hint { font-size: 11px; color: var(--text-muted); line-height: 1.55; margin-top: -4px; }
-        .plug-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-        .tab-content { display: none; flex-direction: column; gap: 12px; }
-            .tab-content.active { display: flex; }
-
-            /* ★ 面板滚动条：细、圆角、不抢视线，hover 时才变亮（替代系统原生滚动条）
-               注意：Chrome 里一旦写了 scrollbar-width / scrollbar-color（标准属性），
-               ::-webkit-scrollbar 的定制就会被忽略，所以这里只能用 webkit 伪元素。 */
-            .content-area {
-                scrollbar-gutter: stable;
-                overscroll-behavior: contain;
-            }
-            .content-area::-webkit-scrollbar { width: 10px; height: 10px; }
-            .content-area::-webkit-scrollbar-track { background: transparent; }
-            .content-area::-webkit-scrollbar-thumb {
-                background-color: var(--scroll-thumb);
-                border-radius: 999px;
-                border: 3px solid transparent;
-                background-clip: content-box;
-                transition: background-color 0.18s ease;
-            }
-            .content-area:hover::-webkit-scrollbar-thumb {
-                background-color: var(--scroll-thumb-hover);
-                background-clip: content-box;
-            }
-            .content-area::-webkit-scrollbar-thumb:active {
-                background-color: var(--primary);
-                background-clip: content-box;
-            }
-            .content-area::-webkit-scrollbar-corner { background: transparent; }
-
-            .section-title { font-size: 14px; font-weight: bold; color: var(--text-main); margin-bottom: 4px; }
-
-            .row-card {
-                background: var(--bg-card); border: 1px solid var(--border);
-                border-radius: 12px; padding: 16px; display: flex; justify-content: space-between; align-items: center;
-            }
-            .row-info { display: flex; flex-direction: column; gap: 4px; }
-            .row-title { font-size: 14px; font-weight: 600; color: var(--text-main); }
-            .row-desc { font-size: 12px; color: var(--text-muted); }
-            /* 第三方来源署名：比说明字更轻，但要让「谁做的」看得见 */
-            .row-credit { font-size: 11px; color: var(--text-muted); opacity: .8; margin-top: 3px; line-height: 1.5; }
-            .row-credit a { color: var(--primary); text-decoration: none; }
-            .row-credit a:hover { text-decoration: underline; }
-            .row-credit b { font-weight: 600; }
-            /* 关于页：LOGO + 贡献者 */
-            .about-logo { display: flex; justify-content: center; align-items: center; padding: 4px 0 16px; }
-            .about-logo img { width: 100%; max-width: 260px; height: auto; display: none; }
-            .about-logo .logo-light { display: block; }
-            :host(.pickcat-dark) .about-logo .logo-light { display: none; }
-            :host(.pickcat-dark) .about-logo .logo-dark { display: block; }
-            .about-contrib { flex-direction: column; align-items: flex-start; gap: 8px; }
-            .about-contrib-title { margin: 0; color: var(--text-main); font-size: 14px; }
-            .about-contrib-sub { margin: 0; font-size: 12px; color: var(--text-muted); }
-            .about-contrib-list { list-style: none; margin: 6px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 10px; }
-            .about-contrib-list li { font-size: 12.5px; color: var(--text-main); line-height: 1.5; }
-            .about-contrib-list li span { display: block; margin-top: 3px; font-size: 12px; color: var(--text-muted); line-height: 1.6; }
-            .about-contrib-foot { margin: 4px 0 0; font-size: 11.5px; color: var(--text-muted); }
-
-        .link-card { flex-direction: column; align-items: flex-start; gap: 8px; }
-        .link-card .link-title { margin: 0; color: var(--text-main); font-size: 14px; }
-        .link-card .link-status { margin: 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.55; }
-        .link-card .link-status.on { color: var(--primary); }
-        .link-card .link-btn {
-            padding: 8px 14px; border-radius: var(--radius-ctl); cursor: pointer; font: inherit;
-            font-size: 12.5px; background: var(--bg-sunken); color: var(--text-main);
-            border: 1px solid var(--border);
-        }
-        .link-card .link-btn:hover { border-color: var(--primary); color: var(--primary); }
-        .link-note { margin: 10px 2px 0; font-size: 12px; line-height: 1.6; color: var(--text-dimmed, var(--text-muted)); }
-        .link-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-        .link-chip {
-            padding: 2px 8px; border-radius: 999px; font-size: 11px; line-height: 1.6;
-            background: var(--bg-sunken); color: var(--text-muted);
-            border: 1px solid var(--border-ctl, var(--border));
-        }
-        .link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-        .link-actions .link-btn { flex: 0 0 auto; }
-        .link-actions .link-btn[disabled] { opacity: .45; cursor: not-allowed; }
-        .link-card .link-status.link-ok { color: var(--primary); }
-        .link-card .link-status.link-err { color: #e5484d; }
-        .link-raw { width: 100%; }
-        .link-raw summary { font-size: 12px; color: var(--text-muted); cursor: pointer; }
-        .link-raw pre {
-            margin: 6px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto;
-            background: var(--bg-sunken); border-radius: 8px;
-            font-size: 11.5px; line-height: 1.5; color: var(--text-muted);
-            white-space: pre-wrap; word-break: break-all;
-        }
-        .link-src { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.6; color: var(--text-main); cursor: pointer; }
-        .link-src input { margin-top: 2px; accent-color: var(--primary); }
-        .seg { display: inline-flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--bg-sunken); border: 1px solid var(--border-ctl, var(--border)); }
-        .seg-btn {
-            padding: 6px 14px; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
-            font-size: 12.5px; color: var(--text-muted); transition: background .15s, color .15s;
-        }
-        .seg-btn:hover { color: var(--text-main); }
-        .seg-btn.on { background: var(--primary); color: #fff; }
-            .about-link { color: var(--primary); text-decoration: none; }
-            .about-link:hover { text-decoration: underline; }
-            /* 关于页：检查更新 */
-            .dev-row {
-                width: 100%; display: flex; align-items: center; gap: 12px;
-                padding: 10px 12px; background: var(--bg-sunken);
-                border: 1px solid var(--border); border-radius: var(--radius-ctl);
-            }
-            .dev-row-info { flex: 1; min-width: 0; }
-            .dev-row-title { font-size: 13px; color: var(--text-main); }
-            .dev-row-desc { font-size: 12px; line-height: 1.55; color: var(--text-muted); margin-top: 3px; }
-            .update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -2px 0 2px; }
-            .update-status { font-size: 12px; color: var(--text-muted); }
-            .update-status.new { color: var(--primary); font-weight: 600; }
-            .update-status.err { color: #b45309; }
-            .update-btn {
-                padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer;
-                color: var(--text-main); background: transparent;
-                border: 1px solid var(--border); border-radius: 999px;
-                transition: background .2s, border-color .2s;
-            }
-            .update-btn:hover { background: var(--bg-card); border-color: var(--primary); }
-            .update-btn:disabled { opacity: .55; cursor: default; }
-            .update-btn.primary { color: #fff; background: var(--primary); border-color: var(--primary); }
-
-            .toggle-switch { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
-            .toggle-switch input { opacity: 0; width: 0; height: 0; }
-            .toggle-slider {
-                position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
-                background-color: var(--switch-bg); transition: .3s; border-radius: 24px;
-            }
-            .toggle-slider:before {
-                position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px;
-                background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-            }
-            input:checked + .toggle-slider { background-color: var(--primary); }
-            input:checked + .toggle-slider:before { transform: translateX(20px); }
-
-            .input-group { display: flex; gap: 8px; width: 100%; margin-top: 8px; }
-            .input-group input {
-                flex: 1; min-width: 0; padding: 8px 12px; border-radius: 8px;
-                border: 1px solid var(--border-ctl, var(--border));
-                background: var(--bg-sunken); color: var(--text-main);
-                font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s;
-            }
-            .input-group input::placeholder { color: var(--text-muted); }
-            .input-group input:focus {
-                border-color: var(--primary);
-                box-shadow: 0 0 0 3px var(--primary-weak);
-            }
-            .input-group button {
-                padding: 8px 16px; background: var(--primary); color: white; border: none;
-                border-radius: 8px; cursor: pointer; font-weight: bold;
-            }
-
-            .btn-secondary, .btn-danger {
-                flex: 1; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 13px;
-                transition: all 0.2s; text-align: center;
-            }
-            .btn-secondary { background: transparent; color: var(--text-main); border: 1px solid var(--border-ctl); }
-            .btn-secondary:hover { background: var(--bg-sunken); border-color: var(--text-muted); }
-            .btn-danger { background: transparent; color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); }
-            .btn-danger:hover { background: rgba(239, 68, 68, 0.08); }
-
-            .cursor-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
-            .cursor-item {
-                padding: 10px; background: var(--bg-card); border: 1px solid var(--border);
-                border-radius: 8px; text-align: center; font-size: 13px; color: var(--text-main); cursor: pointer;
-            }
-            .cursor-item.active { border-color: var(--primary); background: rgba(79,70,229,0.1); color: var(--primary); font-weight: bold; }
-
-            .suffix-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-            .suffix-item { display: flex; justify-content: space-between; padding: 8px; background: var(--bg-card); border-radius: 8px; color: var(--text-main); }
-
-            /* ---------- 外观：编辑器顺序与显示 ---------- */
-            .sr-only {
-                position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-                overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-            }
-            .ed-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-            .ed-row {
-                border: 1px solid var(--border); border-radius: var(--radius-ctl);
-                background: var(--bg-sunken);
-                transition: border-color .15s, background .15s, opacity .15s;
-            }
-            .ed-row:hover { border-color: var(--border-ctl); }
-            .ed-row.is-off { opacity: .55; }
-            .ed-row.is-open { border-color: var(--primary); }
-            .ed-row.is-dragging {
-                opacity: .92; border-color: var(--primary);
-                box-shadow: 0 8px 20px rgba(0, 0, 0, .18);
-            }
-            .ed-line { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
-            .ed-handle {
-                flex-shrink: 0; color: var(--text-muted); font-size: 12px;
-                letter-spacing: -2px; cursor: grab; user-select: none;
-            }
-            .ed-handle:active { cursor: grabbing; }
-            .ed-icon { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; flex-shrink: 0; }
-            .ed-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-            .ed-name {
-                font-size: var(--fs-sm); font-weight: 600; color: var(--text-main);
-                overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            }
-            .ed-sub {
-                font-size: 11px; color: var(--text-muted);
-                overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            }
-            .ed-actions { display: flex; gap: 4px; flex-shrink: 0; }
-            .ed-mini {
-                height: 24px; min-width: 24px; padding: 0 4px; border-radius: 6px; cursor: pointer;
-                border: 1px solid var(--border-ctl); background: transparent;
-                color: var(--text-main); font-size: 12px; line-height: 1;
-            }
-            .ed-mini:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
-            .ed-mini:disabled { opacity: .3; cursor: default; }
-            .ed-mini-wide { padding: 0 8px; }
-            .ed-switch { flex-shrink: 0; transform: scale(.85); transform-origin: right center; }
-            .ed-edit {
-                display: flex; flex-direction: column; gap: 8px;
-                padding: 10px 10px 10px; border-top: 1px dashed var(--border); margin-top: 2px;
-            }
-            .ed-edit input {
-                width: 100%; padding: 7px 10px; border-radius: 8px; font-size: 13px;
-                border: 1px solid var(--border-ctl, var(--border));
-                background: var(--bg-card); color: var(--text-main); outline: none;
-            }
-            .ed-edit input:focus {
-                border-color: var(--primary);
-                box-shadow: 0 0 0 3px var(--primary-weak);
-            }
-            .ed-edit-iconline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-            .ed-edit-iconline button { flex: 0 0 auto; padding: 6px 10px; font-size: 12px; }
-            
-            .disabled-area { opacity: 0.4; pointer-events: none; filter: grayscale(1); transition: all 0.3s ease; }
-            input[type="file"] { display: none; }
-
-            /* ================= P2：向原站（shequ.pickcat.com）靠拢 =================
-               原站的语言：左侧「图标 + 文字」导航、选中是半透明红底、
-               卡片 1px 边框 + 14px 圆角、控件 40px 高、正文 14px。
-               这里全部用覆盖的方式写在最后，不改上面的旧规则，方便回滚。 */
-            :host {
-                --fs-body: 14px;
-                --fs-sm: 13px;
-                --fs-xs: 12px;
-                --fs-title: 15px;
-                --h-ctl: 40px;
-                --h-btn: 38px;
-                --radius: 10px;
-                --radius-ctl: 8px;
-                --radius-card: 14px;
-                --active-bg: rgba(250, 50, 45, 0.12);
-                --border-ctl: rgba(0, 0, 0, 0.14);
-                --panel-width: min(620px, 96vw);
-            }
-            :host(.pickcat-dark) {
-                --active-bg: rgba(250, 50, 45, 0.18);
-                --border-ctl: rgba(255, 255, 255, 0.12);
-                --switch-bg: rgba(255,255,255,0.16);
-            }
-
-            .panel-header { padding: 18px 22px; }
-            .panel-header h2 { font-size: 17px; font-weight: 600; }
-
-            /* 侧栏：176px 常驻，不再「悬停展开 / 浮在内容上」 */
-            .nav-sidebar {
-                width: 176px; flex: 0 0 176px; padding: 10px 8px;
-                border-right: 1px solid var(--border);
-            }
-            .nav-inner {
-                position: static; inset: auto; width: auto; height: auto;
-                padding: 0; gap: 2px; overflow: visible;
-                background: transparent; box-shadow: none; border-radius: 0;
-                transition: none;
-            }
-            .nav-inner:hover { width: auto; background: transparent; box-shadow: none; }
-            .nav-item {
-                width: 100%; height: 42px; padding: 0 10px; gap: 10px;
-                border-radius: var(--radius-ctl);
-                transition: background 0.15s, color 0.15s;
-            }
-            .nav-item svg { width: 20px; height: 20px; margin-left: 0; }
-            .nav-item .nav-fig { margin-left: 0; width: 20px; height: 20px; font-size: 16px; }
-            .nav-item .nav-text { margin-left: 0; opacity: 1; font-size: 14px; font-weight: 500; }
-            .nav-inner:hover .nav-text { opacity: 1; }
-            .nav-item:hover { background: var(--bg-sunken); }
-            .nav-item.active {
-                background: var(--active-bg); color: var(--primary);
-                box-shadow: none; border-radius: var(--radius-ctl);
-            }
-            .nav-item.active svg { color: var(--primary); }
-            .nav-item.active .nav-text { color: var(--primary); font-weight: 600; }
-
-            .content-area { padding: 22px 24px 30px; gap: 18px; }
-            .section-title {
-                font-size: var(--fs-title); font-weight: 600;
-                letter-spacing: .01em; margin-bottom: 2px;
-            }
-            .row-card {
-                border-radius: var(--radius-card); padding: 16px 18px;
-                box-shadow: none;
-            }
-            .row-title { font-size: var(--fs-body); font-weight: 600; }
-            .row-desc { font-size: 12.5px; line-height: 1.6; color: var(--text-muted); }
-
-            .input-group input,
-            .input-group select {
-                height: var(--h-ctl); border-radius: var(--radius-ctl); font-size: var(--fs-body);
-            }
-            .btn-danger, .btn-secondary { height: var(--h-btn); border-radius: var(--radius-ctl); font-size: var(--fs-body); font-weight: 500; }
-            .cursor-item { border-radius: var(--radius-ctl); }
-
-            /* 开关：40×22，选中主色实心 */
-            .toggle-switch { width: 40px; height: 22px; }
-            .toggle-slider { border-radius: 22px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
-
-            .input-group input::placeholder { font-size: 13px; color: var(--text-muted); }
-
-            /* 窄屏：塌回纯图标，别把正文挤没 */
-            @media (max-width: 640px) {
-                .nav-sidebar { width: 60px; flex: 0 0 60px; padding: 10px 6px; }
-                .nav-item { padding: 0; justify-content: center; }
-                .nav-item .nav-text { display: none; }
-                .content-area { padding: 16px 14px 22px; }
-            }
-        /* ---------- 自定义下拉：原生 select 的系统蓝高亮跟站点不搭 ---------- */
-        .dd { position: relative; display: inline-block; }
-        .dd > select { display: none; }
-        .dd-btn {
-            height: 38px; min-width: 132px; padding: 0 30px 0 12px;
-            border-radius: var(--radius-ctl);
-            border: 1px solid var(--border-ctl, var(--border));
-            background: var(--bg-sunken, var(--bg-card));
-            color: var(--text-main);
-            font: inherit; font-size: 13px; text-align: left; white-space: nowrap;
-            cursor: pointer; transition: border-color .14s, background .14s;
-        }
-        .dd-btn:hover { border-color: var(--text-muted); }
-        .dd-btn::after {
-            content: ""; position: absolute; right: 12px; top: 50%;
-            width: 6px; height: 6px; margin-top: -4px;
-            border-right: 1.5px solid var(--text-muted);
-            border-bottom: 1.5px solid var(--text-muted);
-            transform: rotate(45deg); pointer-events: none;
-        }
-        .dd.open .dd-btn { border-color: var(--primary); }
-        .dd-menu {
-            position: absolute; top: calc(100% + 6px); left: 0; z-index: 2147483005;
-            min-width: 100%; padding: 6px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            box-shadow: 0 18px 44px rgba(0, 0, 0, .45);
-            display: none;
-        }
-        .dd-menu.show { display: block; }
-        .dd-item {
-            display: flex; align-items: center; gap: 8px;
-            height: 34px; padding: 0 10px; border-radius: 8px;
-            font-size: 13px; color: var(--text-main);
-            white-space: nowrap; cursor: pointer;
-        }
-        .dd-item:hover { background: var(--primary-weak, rgba(250,50,45,.12)); }
-        .dd-item[aria-selected="true"] { color: var(--primary); font-weight: 500; }
-        .dd-item .tick { margin-left: auto; font-size: 12px; }
-
-        /* ---------- AI 助手：外观 / 接口表单对齐（2026-11-22） ----------
-           角色外观的 .row-line 以前一条样式都没有，label 和控件直接贴着挤在一起，
-           input 还是原生高度，所以看着又碎又不对齐。这里统一成「左标签 + 右控件」。 */
-        .row-line { display: flex; align-items: center; gap: 12px; min-height: 36px; }
-        .row-line .rl-label {
-            flex: 0 0 auto; min-width: 84px;
-            font-size: 13px; color: var(--text-main); letter-spacing: .01em;
-        }
-        .row-line .rl-val {
-            flex: 0 0 52px; text-align: right;
-            font-size: 12.5px; color: var(--text-muted);
-            font-variant-numeric: tabular-nums;
-        }
-        .row-line input[type="text"],
-        .row-line input[type="number"],
-        .row-line select {
-            flex: 1 1 auto; min-width: 0; height: var(--h-ctl); padding: 0 10px;
-            border: 1px solid var(--border-ctl); border-radius: var(--radius-ctl);
-            background: var(--bg-sunken); color: var(--text-main);
-            font: inherit; font-size: var(--fs-sm); outline: none;
-            transition: border-color .15s;
-        }
-        .row-line input:focus,
-        .row-line select:focus { border-color: var(--primary); }
-        /* 下拉会被 enhanceSelectBox() 换成自绘按钮，宽度得跟上同一行的控件 */
-        .row-line .dd { flex: 1 1 auto; min-width: 0; display: block; }
-        .row-line .dd-btn { width: 100%; height: var(--h-ctl); font-size: var(--fs-sm); }
-        /* 滑动条：轨道用 --fill 画「已选」段，明暗两套主题都不用再写规则 */
-        .row-line input[type="range"] {
-            flex: 1 1 auto; min-width: 0; height: 20px; margin: 0; padding: 0;
-            -webkit-appearance: none; appearance: none;
-            background: transparent; outline: none; cursor: pointer;
-        }
-        .row-line input[type="range"]::-webkit-slider-runnable-track {
-            height: 4px; border-radius: 999px;
-            background: linear-gradient(to right,
-                var(--primary) 0 var(--fill, 50%),
-                var(--border-ctl, var(--border)) var(--fill, 50%) 100%);
-        }
-        .row-line input[type="range"]::-webkit-slider-thumb {
-            -webkit-appearance: none; appearance: none;
-            width: 14px; height: 14px; margin-top: -5px;
-            border-radius: 50%; background: #fff;
-            border: 2px solid var(--primary);
-            box-shadow: 0 1px 3px rgba(0, 0, 0, .22);
-        }
-        .row-line input[type="range"]::-moz-range-track {
-            height: 4px; border-radius: 999px;
-            background: var(--border-ctl, var(--border));
-        }
-        .row-line input[type="range"]::-moz-range-progress {
-            height: 4px; border-radius: 999px; background: var(--primary);
-        }
-        .row-line input[type="range"]::-moz-range-thumb {
-            width: 12px; height: 12px; border-radius: 50%; background: #fff;
-            border: 2px solid var(--primary); box-shadow: 0 1px 3px rgba(0, 0, 0, .22);
-        }
-
-        /* 接口区：.input-group 自带 margin-top:8px，和 row-card 的 gap 叠起来就是双倍留白 */
-        .row-card > .input-group { margin-top: 0; }
-        /* 模型下拉塞进 .input-group 后会吃到 .input-group button 的红底样式（那就是截图里
-           那个红块的真身 —— 自绘按钮也是 button 元素），这里按更高优先级抢回普通控件外观 */
-        .input-group .dd { flex: 1 1 auto; min-width: 0; display: block; }
-        .input-group .dd-btn {
-            width: 100%; height: var(--h-ctl);
-            padding: 0 34px 0 12px; font-weight: 400;
-            background: var(--bg-sunken);
-            border: 1px solid var(--border-ctl);
-            color: var(--text-main);
-        }
-        .input-group .dd-btn:hover { background: var(--bg-card); border-color: var(--text-muted); }
-
-        /* 主按钮：以前 .btn-primary 根本没定义，「保存」掉回浏览器默认灰按钮，
-           跟旁边的「清空 Key」不是一套。这里跟 .btn-secondary 同高同圆角，只差主色。 */
-        .btn-primary {
-            flex: 1; height: var(--h-btn); padding: 0 12px;
-            border-radius: var(--radius-ctl); border: 1px solid var(--primary);
-            background: var(--primary); color: #fff;
-            font: inherit; font-size: var(--fs-body); font-weight: 500;
-            text-align: center; cursor: pointer;
-            transition: filter .18s;
-        }
-        .btn-primary:hover { filter: brightness(1.06); }
-        .btn-primary:active { filter: brightness(.94); }
 </style>
 
         <div id="hover-zone">
@@ -3181,365 +2086,39 @@ function createSettingsPanel() {
                     <svg class="ico-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path stroke-dasharray="34" d="M12 7c2.76 0 5 2.24 5 5c0 2.76 -2.24 5 -5 5c-2.76 0 -5 -2.24 -5 -5c0 -2.76 2.24 -5 5 -5Z"><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.4s" values="34;0"/></path><path d="M12 21v1M21 12h1M12 3v-1M3 12h-1" opacity="0"><set fill="freeze" attributeName="opacity" begin="0.5s" to="1"/><animate fill="freeze" attributeName="d" begin="0.5s" dur="0.2s" values="M12 19v1M19 12h1M12 5v-1M5 12h-1;M12 21v1M21 12h1M12 3v-1M3 12h-1"/></path><path d="M18.5 18.5l0.5 0.5M18.5 5.5l0.5 -0.5M5.5 5.5l-0.5 -0.5M5.5 18.5l-0.5 0.5" opacity="0"><set fill="freeze" attributeName="opacity" begin="0.7s" to="1"/><animate fill="freeze" attributeName="d" begin="0.7s" dur="0.2s" values="M17 17l0.5 0.5M17 7l0.5 -0.5M7 7l-0.5 -0.5M7 17l-0.5 0.5;M18.5 18.5l0.5 0.5M18.5 5.5l0.5 -0.5M5.5 5.5l-0.5 -0.5M5.5 18.5l-0.5 0.5"/></path></g></svg>
                     <svg class="ico-moon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-dasharray="56" stroke-width="2" d="M7 6c0 6.08 4.92 11 11 11c0.53 0 1.05 -0.04 1.56 -0.11c-1.61 2.47 -4.39 4.11 -7.56 4.11c-4.97 0 -9 -4.03 -9 -9c0 -3.17 1.64 -5.95 4.11 -7.56c-0.07 0.51 -0.11 1.03 -0.11 1.56Z"><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.6s" values="56;0"/></path><g stroke-dasharray="4" stroke-dashoffset="4"><path d="M12 5h1.5M12 5h-1.5M12 5v1.5M12 5v-1.5"><animate fill="freeze" attributeName="stroke-dashoffset" begin="0.7s" dur="0.2s" to="0"/></path><path d="M17 11h1.5M17 11h-1.5M17 11v1.5M17 11v-1.5"><animate fill="freeze" attributeName="stroke-dashoffset" begin="1s" dur="0.2s" to="0"/></path><path d="M20 5h1.5M20 5h-1.5M20 5v1.5M20 5v-1.5"><animate fill="freeze" attributeName="stroke-dashoffset" begin="1.3s" dur="0.2s" to="0"/></path></g></g></svg>
                 </div>
-                <div id="floating-ball" data-tip="设置">
+                <div id="floating-ball" data-tip="设置" role="button" tabindex="0" aria-label="打开 PICKCAT Plus 设置">
                     <svg viewBox="0 0 24 24"><path d="M12.474 8.03a3.9 3.9 0 0 1 2.02.845c3.12 2.54 1.029 7.522-2.968 7.096a3.9 3.9 0 0 1-2.02-.845c-3.12-2.54-1.029-7.522 2.968-7.096m-.747 1.991c-.43.058-.833.26-1.14.567c-1.345 1.345-.195 3.646 1.686 3.392c.43-.058.833-.26 1.14-.567c1.345-1.345.195-3.646-1.686-3.392m3.375-7.488c.414.054.809.251 1.178.429c.526.254.938.493 1.42.823c.36.246.813.538 1.046.937c.245.421.18.833.177 1.296a3.4 3.4 0 0 0 .44 1.732c.241.418.576.773.97 1.051c.605.427 1.234.519 1.474 1.309c.258.851.281 3.12-.057 3.938c-.083.2-.217.387-.379.532c-.213.189-.484.286-.728.425a3.4 3.4 0 0 0-1.28 1.247a3.4 3.4 0 0 0-.44 1.732c.002.28.053.563-.005.842a1.5 1.5 0 0 1-.269.592c-.542.707-2.515 1.821-3.384 2.023c-.803.187-1.198-.313-1.87-.623A3.3 3.3 0 0 0 12 20.503c-.482 0-.958.113-1.395.315c-.792.366-1.134.895-2.082.561c-.789-.279-1.535-.69-2.223-1.161c-.484-.331-.987-.668-1.176-1.244c-.108-.331-.049-.648-.047-.99a3.4 3.4 0 0 0-.44-1.732a3.3 3.3 0 0 0-.97-1.05c-.605-.427-1.234-.52-1.474-1.309c-.263-.868-.263-2.916 0-3.784c.067-.219.176-.404.329-.574c.232-.261.537-.368.834-.537c.42-.239.795-.556 1.083-.945a3.3 3.3 0 0 0 .623-1.667c.058-.637-.132-1.252.289-1.802c.252-.328.614-.57.949-.799c.482-.33.894-.569 1.42-.823c.396-.191.88-.442 1.347-.444c.487-.002.812.261 1.212.495A3.4 3.4 0 0 0 12 3.5c.482 0 .958-.114 1.395-.316c.581-.268 1.019-.741 1.707-.651M7.064 5.715c.119 2.215-.998 4.151-2.977 5.155a8.7 8.7 0 0 0 0 2.263c1.979 1.003 3.096 2.939 2.977 5.154c.61.468 1.248.838 1.958 1.133c1.86-1.212 4.096-1.212 5.956 0a8.6 8.6 0 0 0 1.958-1.133c-.119-2.215.998-4.15 2.977-5.154a8.7 8.7 0 0 0 0-2.263c-1.979-1.004-3.096-2.94-2.977-5.155a8.6 8.6 0 0 0-1.959-1.133c-1.859 1.212-4.095 1.212-5.954 0a8.6 8.6 0 0 0-1.959 1.133"/></svg>
-                </div>
-            </div>
-        </div>
-
-        <div id="settings-panel">
-            <div class="panel-header">
-                <h2>PICKCAT Plus 设置</h2>
-                <button class="close-btn" id="close-panel">
-                    <svg viewBox="0 0 24 24"><path d="M6.225 4.811a1 1 0 0 0-1.414 1.414L10.586 12l-5.775 5.775a1 1 0 1 0 1.414 1.414L12 13.414l5.775 5.775a1 1 0 0 0 1.414-1.414L13.414 12l5.775-5.775a1 1 0 0 0-1.414-1.414L12 10.586 6.225 4.811z"/></svg>
-                </button>
-            </div>
-            
-            <div class="panel-body">
-                <div class="nav-sidebar">
-                    <div class="nav-inner">
-                    <div class="nav-item active" data-tab="tab-appearance">
-                        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.66 0 3-1.34 3-3 0-.55-.45-1-1-1s-1 .45-1 1c0 .55-.45 1-1 1-3.86 0-7-3.14-7-7s3.14-7 7-7 7 3.14 7 7c0 1.1-.9 2-2 2h-1.5c-1.38 0-2.5 1.12-2.5 2.5S14.62 19 16 19h2c1.66 0 3-1.34 3-3a9 9 0 0 0-9-9z"/></svg>
-                        <span class="nav-text">外观设置</span>
-                    </div>
-                    <div class="nav-item" data-tab="tab-typing">
-                        <svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H4V7h16v10zm-9-2h2V9h-2v6zm-4 0h2v-4H7v4zm8 0h2v-2h-2v2z"/></svg>
-                        <span class="nav-text">输入增强</span>
-                    </div>
-                    <div class="nav-item" data-tab="tab-sitetheme">
-                        <svg viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 3.58-9 8 0 4.42 4.03 8 9 8 1.1 0 2-.9 2-2 0-.5-.2-.95-.5-1.3-.3-.35-.5-.8-.5-1.3 0-1.1.9-2 2-2h1.5c2.49 0 4.5-2.01 4.5-4.5C21 5.02 17.03 3 12 3zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
-                        <span class="nav-text">整站</span>
-                    </div>
-                    <div class="nav-item" data-tab="tab-ai">
-                        <svg viewBox="0 0 24 24"><path d="M12 2l1.9 5.1L19 9l-5.1 1.9L12 16l-1.9-5.1L5 9l5.1-1.9L12 2zm6.5 11l.95 2.55L22 16.5l-2.55.95L18.5 20l-.95-2.55L15 16.5l2.55-.95L18.5 13zM5.5 14l.8 2.2L8.5 17l-2.2.8L5.5 20l-.8-2.2L2.5 17l2.2-.8L5.5 14z"/></svg>
-                        <span class="nav-text">AI 助手</span>
-                    </div>
-                    <div class="nav-item" data-tab="tab-link">
-                        <svg viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
-                        <span class="nav-text">联动</span>
-                    </div>
-                    <div class="nav-item" data-tab="tab-about">
-                        <svg viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
-                        <span class="nav-text">关于</span>
-                    </div>
-                    </div>
-                </div>
-
-                <div class="content-area">
-                    <div class="tab-content active" id="tab-appearance">
-                        <div class="section-title">自定义背景图</div>
-                        <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                            <div class="input-group">
-                                <input type="text" id="bgInput" placeholder="图片直链 / 站内图片 ID / ![图片ID] ...">
-                                <button id="saveBgBtn">保存</button>
-                            </div>
-                            <div style="display:flex; gap:8px; margin-top:8px;">
-                                <input type="file" id="bgFileUpload" accept="image/*">
-                                <button id="uploadBgBtn" class="btn-secondary">📁 上传本地图片</button>
-                                <button id="clearBgBtn" class="btn-danger">🗑️ 恢复默认</button>
-                            </div>
-                        </div>
-
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">开启背景遮罩</div>
-                                <div class="row-desc">保护文字清晰度，背景变暗</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="maskToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-
-
-                        <div class="section-title" style="margin-top: 12px;">站点 Logo</div>
-                        <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                            <div class="input-group">
-                                <input type="text" id="logoInput" placeholder="图片直链 / 站内图片 ID / ![图片ID] ...">
-                                <button id="saveLogoBtn">保存</button>
-                            </div>
-                            <div style="display:flex; gap:8px; margin-top:8px;">
-                                <input type="file" id="logoFileUpload" accept="image/*">
-                                <button id="uploadLogoBtn" class="btn-secondary">📁 上传本地图片</button>
-                                <button id="clearLogoBtn" class="btn-danger">🗑️ 恢复默认</button>
-                            </div>
-                        </div>
-
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">替换左上角 PICKCAT logo</div>
-                                <div class="row-desc">支持站内图床（<code>/api/v1/files/图片ID</code>，也可以只贴那串 ID）、任意 https 直链，或上传本地图片。几秒内生效；恢复默认即还原</div>
-                                <div class="row-credit">🪐 由社区衍生版 Pickcat Plus Pro 提供 · 作者 <b>Helen.S</b>（@Helencpu）</div>
-                            </div>
-                        </div>
-
-
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">明暗分别设置</div>
-                                <div class="row-desc">站点亮/暗是两张 logo。打开后可以各传一张；只传一张时两边都用它</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="logoSplitToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-
-                        <div id="logoSplitArea" style="display: none; flex-direction: column; gap: 10px;">
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title" style="margin-bottom: 8px;">☀️ 亮色模式</div>
-                                <div class="input-group" style="margin-bottom: 8px;">
-                                    <input type="text" id="logoLightInput" placeholder="图片 ID / ![图片ID] / 直链...">
-                                    <button id="saveLogoLightBtn">保存</button>
-                                </div>
-                                <div style="display:flex; gap:8px; align-items:center;">
-                                    <input type="file" id="logoLightFile" accept="image/*">
-                                    <button id="uploadLogoLightBtn" class="btn-secondary">📁 上传</button>
-                                    <button id="clearLogoLightBtn" class="btn-danger">🗑️ 清除</button>
-                                </div>
-                                <div class="row-desc" id="logoLightState" style="margin-top: 6px;">未设置</div>
-                            </div>
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title" style="margin-bottom: 8px;">🌙 暗色模式</div>
-                                <div class="input-group" style="margin-bottom: 8px;">
-                                    <input type="text" id="logoDarkInput" placeholder="图片 ID / ![图片ID] / 直链...">
-                                    <button id="saveLogoDarkBtn">保存</button>
-                                </div>
-                                <div style="display:flex; gap:8px; align-items:center;">
-                                    <input type="file" id="logoDarkFile" accept="image/*">
-                                    <button id="uploadLogoDarkBtn" class="btn-secondary">📁 上传</button>
-                                    <button id="clearLogoDarkBtn" class="btn-danger">🗑️ 清除</button>
-                                </div>
-                                <div class="row-desc" id="logoDarkState" style="margin-top: 6px;">未设置</div>
-                            </div>
-                        </div>
-
-                        <div class="section-title" style="margin-top: 12px;">个性化组件</div>
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">隐藏站点装饰图</div>
-                                <div class="row-desc">干掉站点自带的装饰插画（发帖页顶部那条等）</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="hideCatToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">创作快捷入口</div>
-                                <div class="row-desc">在创作栏追加编辑器入口，关掉即消失</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="kitten4Toggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        <div id="shortcut-settings-area" class="disabled-area" style="display: flex; flex-direction: column; gap: 12px;">
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title">编辑器顺序与显示</div>
-                                <div class="row-desc">拖动手柄或点上下箭头调整先后；关掉就不再出现在创作栏，站点自带的和自己加的都在这里管</div>
-                                <div class="ed-list" id="editorList"></div>
-                                <div class="row-desc" id="editorHint" style="margin-top: 8px;">打开首页的创作栏后回到这里，站点自带的入口会列出来</div>
-                                <div class="sr-only" id="editorLive" aria-live="polite"></div>
-                            </div>
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title">自定义创作入口</div>
-                                <div class="row-desc">名称、链接、简介，图标可选；加完会出现在上面的列表里，可以继续排序</div>
-                                <div class="input-group">
-                                    <input type="text" id="newLinkTitle" placeholder="名称，如 我的工坊" maxlength="24">
-                                    <input type="text" id="newLinkUrl" placeholder="https://…">
-                                </div>
-                                <div class="input-group">
-                                    <input type="text" id="newLinkDesc" placeholder="简介（可选，一句话）" maxlength="60">
-                                </div>
-                                <div class="input-group">
-                                    <button id="pickLinkIconBtn" class="btn-secondary">选择图标（可选）</button>
-                                    <button id="addLinkBtn">添加</button>
-                                </div>
-                                <input type="file" id="linkIconFile" accept="image/*">
-                                <input type="file" id="editorIconFile" accept="image/*">
-                                <div class="row-desc" id="linkIconState" style="margin-top: 6px;">未选择图标，默认用扩展图标</div>
-                            </div>
-                        </div>
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">倒反天罡：分区改列表</div>
-                                <div class="row-desc">让方块分区变成横条</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="categoryListToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">倒反天罡：创作改网格</div>
-                                <div class="row-desc">让编辑器列表变成方块</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="creationGridToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-
-                        <div class="section-title" style="margin-top: 12px;">鼠标指针</div>
-                        <div class="cursor-grid" id="cursorGrid">
-                            <div class="cursor-item" data-val="default">默认</div>
-                            <div class="cursor-item" data-val="style1">款式1</div>
-                            <div class="cursor-item" data-val="style2">款式2</div>
-                            <div class="cursor-item" data-val="style3">款式3</div>
-                            <div class="cursor-item" data-val="style6">万圣</div>
-                            <div class="cursor-item" data-val="custom">✨ 自定义</div>
-                        </div>
-                        <input type="file" id="customCursorFile" accept="image/png">
-                    </div>
-
-                    <div class="tab-content" id="tab-typing">
-                        <div class="row-card">
-                            <div class="row-info">
-                                <div class="row-title">启用自动加后缀</div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="suffixEnableToggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        
-                        <div id="suffix-settings-area" style="display: flex; flex-direction: column; gap: 12px;">
-                            <div class="row-card" style="flex-direction: column; align-items: stretch;">
-                                <div class="row-title">当前后缀列表</div>
-                                <div class="suffix-list" id="suffixList"></div>
-                                <div class="input-group">
-                                    <input type="text" id="newSuffixInput" placeholder="输入新后缀 (如: 喵~)">
-                                    <button id="addSuffixBtn">添加</button>
-                                </div>
-                            </div>
-
-                            <div class="row-card">
-                                <div class="row-info">
-                                    <div class="row-title">加后缀模式</div>
-                                </div>
-                                <select id="suffixMode" style="padding:6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main);">
-                                    <option value="line">按行加 (换行时)</option>
-                                    <option value="sentence">按句加 (标点前)</option>
-                                </select>
-                            </div>
-
-                            <div class="row-card">
-                                <div class="row-info">
-                                    <div class="row-title">随机选一个</div>
-                                </div>
-                                <label class="toggle-switch">
-                                    <input type="checkbox" id="randomToggle">
-                                    <span class="toggle-slider"></span>
-                                </label>
-                            </div>
-
-                            <div class="row-card">
-                                <div class="row-info">
-                                    <div class="row-title">操作提示</div>
-                                    <div class="row-desc">加喵完成后在右下角提示一次，10 秒内不重复弹</div>
-                                </div>
-                                <label class="toggle-switch">
-                                    <input type="checkbox" id="toastToggle">
-                                    <span class="toggle-slider"></span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="tab-content" id="tab-sitetheme"></div>
-
-                    <div class="tab-content" id="tab-ai"></div>
-
-                    <div class="tab-content" id="tab-link">
-                        <div class="section-title">联动</div>
-
-                        <div class="row-card link-card">
-                            <h3 class="link-title">PickScribe · 开发者接入</h3>
-                            <p class="link-status" id="linkStatus">正在找 PickScribe…</p>
-                            <div class="link-chips" id="linkChips"></div>
-                            <button class="link-btn" id="linkBtn" type="button">了解 PickScribe</button>
-                        </div>
-
-                        <p class="link-note">连上之后，读正文 / 读编辑器 / 写编辑器 / 唤起对方助手这些动作都在右下角角色的面板里；「AI 总结用哪边的正文」在「AI 助手」设置里选。</p>
-                        <p class="link-note">两个扩展各自独立运行，只通过页面消息互相打招呼，不共享账号、Cookie 或输入内容。读取与写入都由 PickScribe 自己的确认窗把关。</p>
-                    </div>
-
-                    <div class="tab-content" id="tab-about">
-                        <div class="about-logo">
-                            <img class="logo-light" src="${safeGetURL('icons/black_logo_about.png')}" alt="PICKCAT Plus">
-                            <img class="logo-dark" src="${safeGetURL('icons/white_logo_about.png')}" alt="PICKCAT Plus">
-                        </div>
-                        <div class="row-card" style="flex-direction: column; align-items: flex-start; gap: 12px;">
-                            <h3 style="margin:0; color:var(--text-main);">PICKCAT Plus v2.99.2 <span style="font-size:11px;font-weight:600;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--primary-weak,rgba(250,50,45,.12));color:var(--primary);vertical-align:middle;">BETA</span></h3>
-                            <div class="update-row">
-                                <span id="updateStatus" class="update-status">检查中…</span>
-                                <button id="updateBtn" class="update-btn" type="button">检查更新</button>
-                            </div>
-                            <div class="dev-row">
-                                <div class="dev-row-info">
-                                    <div class="dev-row-title">开发者模式</div>
-                                    <div class="dev-row-desc">在控制台输出详细信息，排查问题时再开</div>
-                                </div>
-                                <label class="toggle-switch">
-                                    <input type="checkbox" id="devModeToggle">
-                                    <span class="toggle-slider"></span>
-                                </label>
-                            </div>
-                            <p style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.6;">
-                                一个由社区开发者手搓的非官方 PICKCAT 增强插件。<br>
-                                旨在提供更顺手、更沉浸的社区体验。
-                            </p>
-                            <div style="display:flex; flex-direction:column; gap:6px;">
-                                <a href="https://github.com/lszh2012/Pickcat-Plus" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">👉 访问 GitHub 仓库</a>
-                                <a href="https://shequ.pickcat.com/profile/01a0d3af-d524-7801-a9df-dea9be93072a" target="_blank" rel="noopener" style="color:var(--primary); font-size:13px; text-decoration:none;">🐾 我的 PICKCAT 主页</a>
-                                <button id="onboardReplay" type="button" style="align-self:flex-start; background:none; border:none; padding:0; color:var(--primary); font-size:13px; cursor:pointer;">🎓 再看一次新手引导</button>
-                                <button id="openUi2" type="button" style="align-self:flex-start; background:none; border:none; padding:0; color:var(--primary); font-size:13px; cursor:pointer;">🎛 打开新版设置面板（实验）</button>
-                            </div>
-                            <div style="margin-top:16px; width:100%; display:flex; gap:8px;">
-                                <button id="resetAllBtn" style="flex:1; padding:10px; background:#ef4444; color:white; border:none; border-radius:8px; cursor:pointer; font:inherit;">🔄 重置所有设置</button>
-                                <button id="resetCancelBtn" style="display:none; padding:10px 14px; background:transparent; color:var(--text-muted); border:1px solid var(--border); border-radius:8px; cursor:pointer; font:inherit;">取消</button>
-                            </div>
-                        </div>
-
-                        <div class="row-card about-contrib">
-                            <h3 class="about-contrib-title">🐾 贡献者</h3>
-                            <p class="about-contrib-sub">没有他们，这个扩展会少一大半东西。</p>
-                            <ul class="about-contrib-list">
-                                <li>
-                                    <b>Grant</b>（石榴 · <a class="about-link" href="https://github.com/GrantPome" target="_blank" rel="noopener">@GrantPome</a>）
-                                    <span>PickScribe 的作者。本扩展与 PickScribe 的联动接口来自他的项目。</span>
-                                </li>
-                                <li>
-                                    <b>Helen.S</b>（<a class="about-link" href="https://github.com/Helencpu" target="_blank" rel="noopener">@Helencpu</a>）
-                                    <span>「万圣夜惊魂」主题作者；蛛网装饰件的形态也来自她的实现。</span>
-                                </li>
-                                <li>
-                                    <b>Bli-Hus × Xuzho</b>
-                                    <span>类 WinUI 的社区概念设计，工坊和面板的视觉方向参考了这份设计。</span>
-                                </li>
-                                <li>
-                                    <b>lszh2012</b>（<a class="about-link" href="https://github.com/lszh2012" target="_blank" rel="noopener">@lszh2012</a>）
-                                    <span>扩展本体、创意工坊与工具链；「加喵」源自同为本人开发的 pickcat-miao。</span>
-                                </li>
-                            </ul>
-                            <p class="about-contrib-foot">想把自己写进来？欢迎来 GitHub 投稿主题或插件喵～</p>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
     `;
 
-    const floatingBall = shadow.getElementById('floating-ball');
     const themeBall = shadow.getElementById('theme-ball');
-    const panel = shadow.getElementById('settings-panel');
-    const closeBtn = shadow.getElementById('close-panel');
     const hoverZone = shadow.getElementById('hover-zone');
-    
+
+    const gear = shadow.getElementById('floating-ball');
+    const dismissHint = () => hoverZone.removeAttribute('data-hint');
+    gear.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        if (e.repeat) return;
+        dismissHint();
+        openSettingsEntry();
+    });
+    function showFirstHint() {
+        if (!chrome.runtime?.id || !host.isConnected) return;
+        if (document.hidden) {
+            document.addEventListener('visibilitychange', showFirstHint, { once: true });
+            return;
+        }
+        chrome.runtime.sendMessage({ type: 'pickcat-gear-hint' }, granted => {
+            if (chrome.runtime.lastError || !granted || document.hidden || !host.isConnected ||
+                aiPetOpen || window.PC?.getPanel()?.isOpen() || dragState) return;
+            hoverZone.setAttribute('data-hint', '');
+            setTimeout(dismissHint, 8000);
+        });
+    }
+
     /* ---------- 悬浮球：可拖动 + 位置记忆 ---------- */
     const BALL_KEY = 'pickcatBallPos';
     const BALL_SIZE = 50;
@@ -3557,18 +2136,12 @@ function createSettingsPanel() {
         };
     }
 
-    function updatePanelSide() {
-        const cx = (ballPos ? ballPos.x : window.innerWidth) + BALL_SIZE / 2;
-        panel.classList.toggle('panel-left', cx < window.innerWidth / 2);
-    }
-
     function applyBallPos(p) {
         hoverZone.style.left = p.x + 'px';
         hoverZone.style.top = p.y + 'px';
         hoverZone.style.right = 'auto';
         /* 不要写 transform：贴边三态的位移就靠 CSS 的 --ball-tuck */
         hoverZone.style.transform = '';
-        updatePanelSide();
         setBallSide(p.x + BALL_SIZE / 2 < window.innerWidth / 2 ? 'left' : 'right');
     }
 
@@ -3628,48 +2201,8 @@ function createSettingsPanel() {
         return clampBall(window.innerWidth - BALL_SIZE - BALL_GAP, window.innerHeight / 2 - BALL_STACK_H / 2);
     }
 
-    function openPanel() {
-        updatePanelSide();
-        panel.classList.add('open');
-        hoverZone.style.display = 'none';
-    }
-
-    /* 默认走新版面板（ui/panel.js）；用户把「使用新版设置面板」关掉、
-       或者新版脚本没加载时，回退旧面板。 */
-    let uiV2On = true;
-    try {
-        chrome.storage.local.get(['pickcat_ui_v2'], function (res) {
-            if (res && res.pickcat_ui_v2 === false) uiV2On = false;
-        });
-        chrome.storage.onChanged.addListener(function (ch, area) {
-            if (area === 'local' && ch && ch.pickcat_ui_v2) uiV2On = ch.pickcat_ui_v2.newValue !== false;
-        });
-    } catch (e) {}
-
-    function openSettingsEntry() {
-        if (uiV2On && window.PC && typeof window.PC.openPanel === 'function') {
-            try {
-                window.PC.openPanel();
-                return;
-            } catch (e) {
-                console.warn('[pickcat] 新版设置面板打不开，回退旧面板：' + ((e && e.message) || e));
-            }
-        }
-        openPanel();
-    }
-
     /* ---------- 站点明暗切换：View Transition 圆形扩散（照 Bewly 的做法） ---------- */
-    function siteDarkNow() {
-        const h = document.documentElement;
-        if (!h) return false;
-        const c = (h.className || '').toLowerCase();
-        if (/(^|\s)dark(\s|$)/.test(c)) return true;
-        if (/(^|\s)light(\s|$)/.test(c)) return false;
-        const dt = (h.getAttribute('data-theme') || '').toLowerCase();
-        if (dt === 'dark') return true;
-        if (dt === 'light') return false;
-        try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return false; }
-    }
+    function siteDarkNow() { return isDarkMode(); }
 
     function setSiteThemeClass(dark) {
         const h = document.documentElement;
@@ -3728,7 +2261,7 @@ function createSettingsPanel() {
             };
             try { window.addEventListener('message', onMsg, false); } catch (e) {}
             try {
-                window.postMessage({ __pickcatTheme: 1, id: id, want: dark ? 'dark' : 'light' }, '*');
+                window.postMessage({ __pickcatTheme: 1, id, want: dark ? 'dark' : 'light', expires: Date.now() + 1200 }, '*');
             } catch (e) { finish(false); return; }
             /* 主世界没装（老版本浏览器 / 桥没加载）时不要干等 */
             setTimeout(function () { finish(false); }, 1200);
@@ -3788,12 +2321,12 @@ function createSettingsPanel() {
         const waitTheme = function () {
             const want = dark ? 'dark' : 'light';
             const re = new RegExp('(^|\\s)' + want + '(\\s|$)');
-            const hit = function () { return re.test(document.documentElement.className || ''); };
+            const hit = function () { return re.test(document.documentElement?.className || ''); };
             return new Promise(function (res) {
                 let done = false;
                 const finish = function () { if (!done) { done = true; try { mo.disconnect(); } catch (e) {} res(); } };
                 const mo = new MutationObserver(function () { if (hit()) finish(); });
-                try { mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
+                try { if (document.documentElement) mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
                 if (hit()) finish();
                 setTimeout(finish, 180);
             });
@@ -3819,7 +2352,7 @@ function createSettingsPanel() {
                     Math.max(y, window.innerHeight - y)
                 );
                 const at = ' at ' + x + 'px ' + y + 'px';
-                document.documentElement.animate(
+                document.documentElement?.animate(
                     { clipPath: ['circle(0px' + at + ')', 'circle(' + r + 'px' + at + ')'] },
                     {
                         duration: 460,
@@ -3843,37 +2376,16 @@ function createSettingsPanel() {
         syncThemeBallIcon();
     }
 
-    /* 给「新手引导」（另一个 content script，同一隔离环境共享 window）留的桥 */
-    try {
-        window.__pickcatUi = {
-            isOpen: function () { return !!(panel && panel.classList.contains('open')); },
-            openPanel: function () {
-                try { if (!panel.classList.contains('open')) openPanel(); } catch (e) {}
-            },
-            openTab: function (tabId) {
-                try {
-                    if (!panel.classList.contains('open')) openPanel();
-                    const nav = shadow.querySelector('.nav-item[data-tab="' + tabId + '"]');
-                    if (nav && !nav.classList.contains('active')) nav.click();
-                } catch (e) {}
-            }
-        };
-    } catch (e) {}
-
-    /* 给「首页右侧胶囊」（dock.js，同一隔离环境共享 window）留的桥 */
-    try {
-        window.__pickcatDock = {
-            toggleTheme: function () { try { flipSiteTheme(null); } catch (e) {} },
-            openSettings: function () {
-                try {
-                    if (window.PC && typeof window.PC.openPanel === 'function' && uiV2On !== false) window.PC.openPanel();
-                    else openPanel();
-                } catch (e) {}
-            }
-        };
-    } catch (e) {}
+    window.__pickcatUi = {
+        isOpen: () => !!window.PC?.getPanel()?.isOpen(),
+        openPanel: () => openSettingsEntry(),
+        openTab: openSettingsEntry,
+        closePanel: () => window.PC?.closePanel()
+    };
+    window.__pickcatDock = { toggleTheme: () => flipSiteTheme(null), openSettings: () => openSettingsEntry() };
 
     hoverZone.addEventListener('pointerdown', (e) => {
+        dismissHint();
         /* 明暗球是独立按钮，别让它启动拖拽 */
         if (e.target && e.target.closest && e.target.closest('#theme-ball')) return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -3937,852 +2449,117 @@ function createSettingsPanel() {
 
     // 恢复上次拖到的位置；第一次用就贴右边中间（和以前一样的位置）
     try {
-        chrome.storage.local.get([BALL_KEY], (res) => {
+        chrome.storage.local.get([BALL_KEY, 'pickcat_gear_hint_v1'], (res) => {
             if (dragState) return; // 用户已经开始拖了，别用旧坐标覆盖
             const saved = res && res[BALL_KEY];
             ballPos = (saved && typeof saved.x === 'number' && typeof saved.y === 'number')
                 ? clampBall(saved.x, saved.y)
                 : defaultBallPos();
             applyBallPos(ballPos);
+            if (res?.pickcat_gear_hint_v1 === true) {
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', showFirstHint, { once: true });
+                } else showFirstHint();
+            }
         });
     } catch (err) {
         ballPos = defaultBallPos();
         applyBallPos(ballPos);
     }
 
-    closeBtn.addEventListener('click', () => {
-        panel.classList.remove('open');
-        setTimeout(() => { hoverZone.style.display = 'flex'; }, 300); 
-    });
-
-    /* 新版设置面板（ui/panel.js）用：写存储 + 立刻重跑一遍应用逻辑。
-       只做「落盘 + 重新应用」，不暴露任何内部函数，面板坏了也不影响主程序。 */
-    try {
-        window.__pickcatHost = {
-            apply: function (patch, done) {
-                try {
-                    chrome.storage.local.set(patch, function () {
-                        try { loadAllConfigs(done); } catch (e) { if (done) done(); }
-                    });
-                } catch (e) {
-                    if (done) done();
-                }
-            },
-            refresh: function (done) {
-                try { loadAllConfigs(done); } catch (e) { if (done) done(); }
-            },
-            /* 回退通道：打开旧版面板并切到指定 tab */
-            openOldPanel: function (tabId) {
-                try {
-                    if (window.__pickcatUi) window.__pickcatUi.openTab(tabId || 'tab-appearance');
-                } catch (e) {}
-            },
-            /* AI 配置：面板写部分字段，这里合并进当前值再应用（会落盘 + 重挂角色） */
-            setAiCfg: function (patch) {
-                try {
-                    aiApplyCfg(Object.assign({}, aiCfg, patch || {}));
-                } catch (e) {}
-            },
-            checkUpdate: function () {
-                return checkUpdate(true).then(function () {
-                    try {
-                        return { latest: latestVersion || '', current: localVersion() };
-                    } catch (e) {
-                        return { latest: '', current: '' };
-                    }
-                });
-            },
-            resetAll: function (done) {
-                try {
-                    chrome.storage.local.get(null, function (items) {
-                        const keys = Object.keys(items || {}).filter(function (k) { return k.indexOf('pickcat') === 0; });
-                        chrome.storage.local.remove(keys, function () {
-                            try { loadAllConfigs(); } catch (e) {}
-                            if (done) done();
-                        });
-                    });
-                } catch (e) {
-                    if (done) done();
-                }
-            },
-            /* ---- 联动：把旧面板的四个动作暴露给新面板 ---- */
-            linkAction: function (name) {
-                try {
-                    if (name === 'post.context') linkApiDoContext();
-                    else if (name === 'editor.read') linkApiDoReadEditor();
-                    else if (name === 'editor.write') linkApiDoWrite();
-                    else if (name === 'post.summarize') linkApiDoSummarize();
-                } catch (e) {}
-            },
-            /* 新版面板右侧胶囊用：切站点明暗（走扩散动画） */
-            toggleSiteTheme: function () {
-                try { flipSiteTheme(null); } catch (e) {}
-            },
-            /* PickScribe 开放接口的快照，供新版面板「联动」页展示 */
-            linkStatus: function () {
-                try {
-                    const info = linkApi && linkApi.info;
-                    const page = typeof linkApiPageType === 'function' ? linkApiPageType() : 'unknown';
-                    return {
-                        ready: !!(linkApi && linkApi.ready),
-                        version: (info && info.version) || '',
-                        page: page,
-                        permissions: (info && info.perms) || {},
-                        actions: (info && info.actions) || []
-                    };
-                } catch (e) {
-                    return null;
-                }
-            }
-        };
-    } catch (e) {}
-
-    /* 新手引导用：把面板关掉（球要重新露出来） */
-    try {
-        if (window.__pickcatUi) {
-            window.__pickcatUi.closePanel = function () {
-                try {
-                    panel.classList.remove('open');
-                    hoverZone.style.display = 'flex';
-                } catch (e) {}
-            };
-        }
-    } catch (e) {}
-
-    // 导航用事件委托：插件专属 Tab 是运行时插进来的，不能一次性绑定
-    const navBox = shadow.querySelector('.nav-inner') || shadow.querySelector('.nav-sidebar');
-    if (navBox) {
-        navBox.addEventListener('click', (ev) => {
-            const item = ev.target.closest ? ev.target.closest('.nav-item') : null;
-            if (!item || !item.dataset.tab) return;
-            const pane = shadow.getElementById(item.dataset.tab);
-            if (!pane) return;
-            shadow.querySelectorAll('.nav-item').forEach((i) => i.classList.remove('active'));
-            shadow.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
-            item.classList.add('active');
-            pane.classList.add('active');
-        });
-    }
-
-    const bgInput = shadow.getElementById('bgInput');
-    const saveBgBtn = shadow.getElementById('saveBgBtn');
-    const bgFileUpload = shadow.getElementById('bgFileUpload');
-    const uploadBgBtn = shadow.getElementById('uploadBgBtn');
-    const clearBgBtn = shadow.getElementById('clearBgBtn');
-    const logoInput = shadow.getElementById('logoInput');
-    const saveLogoBtn = shadow.getElementById('saveLogoBtn');
-    const logoFileUpload = shadow.getElementById('logoFileUpload');
-    const uploadLogoBtn = shadow.getElementById('uploadLogoBtn');
-    const clearLogoBtn = shadow.getElementById('clearLogoBtn');
-    const logoSplitToggle = shadow.getElementById('logoSplitToggle');
-    const logoSplitArea = shadow.getElementById('logoSplitArea');
-    const logoLightFile = shadow.getElementById('logoLightFile');
-    const uploadLogoLightBtn = shadow.getElementById('uploadLogoLightBtn');
-    const clearLogoLightBtn = shadow.getElementById('clearLogoLightBtn');
-    const logoDarkFile = shadow.getElementById('logoDarkFile');
-    const uploadLogoDarkBtn = shadow.getElementById('uploadLogoDarkBtn');
-    const clearLogoDarkBtn = shadow.getElementById('clearLogoDarkBtn');
-    const logoLightState = shadow.getElementById('logoLightState');
-    const logoLightInput = shadow.getElementById('logoLightInput');
-    const saveLogoLightBtn = shadow.getElementById('saveLogoLightBtn');
-    const logoDarkInput = shadow.getElementById('logoDarkInput');
-    const saveLogoDarkBtn = shadow.getElementById('saveLogoDarkBtn');
-    const logoDarkState = shadow.getElementById('logoDarkState');
-    const siteThemeTab = buildSiteThemeTab(shadow);
-    // 整站设置跨标签页同步：别的标签改了，这里跟着改；自己刚写进去的那次跳过，
-    // 否则拖动滑块时会被 onChanged 回声把控件回填、手感一顿一顿
-    chrome.storage.onChanged.addListener(function (changes, area) {
-        if (area !== 'local' || !changes.pickcatSiteTheme) return;
-        const next = changes.pickcatSiteTheme.newValue || null;
-        if (SITE_THEME_RECENT_WRITES.indexOf(JSON.stringify(next)) >= 0) return;
-        config.siteTheme = next;
-        if (siteThemeTab && siteThemeTab.fill) siteThemeTab.fill(next);
-        applySiteTheme();
-    });
-    const aiTab = buildAiTab(shadow);
-    const maskToggle = shadow.getElementById('maskToggle');
-    
-    const hideCatToggle = shadow.getElementById('hideCatToggle');
-    const kitten4Toggle = shadow.getElementById('kitten4Toggle');
-    const categoryListToggle = shadow.getElementById('categoryListToggle');
-    const creationGridToggle = shadow.getElementById('creationGridToggle');
-
-    // 创作入口：顺序 / 显示 / 改名改简介（站点自带 + 扩展自带 + 自定义统一一个列表）
-    const shortcutSettingsArea = shadow.getElementById('shortcut-settings-area');
-    const editorList = shadow.getElementById('editorList');
-    const editorHint = shadow.getElementById('editorHint');
-    const editorLive = shadow.getElementById('editorLive');
-    const newLinkTitle = shadow.getElementById('newLinkTitle');
-    const newLinkUrl = shadow.getElementById('newLinkUrl');
-    const newLinkDesc = shadow.getElementById('newLinkDesc');
-    const addLinkBtn = shadow.getElementById('addLinkBtn');
-    const pickLinkIconBtn = shadow.getElementById('pickLinkIconBtn');
-    const linkIconFile = shadow.getElementById('linkIconFile');
-    const linkIconState = shadow.getElementById('linkIconState');
-    const editorIconFile = shadow.getElementById('editorIconFile');
-    let pendingLinkIcon = '';
-    let pendingEditorIconKey = '';
-    let openEditorKey = '';
-    let draggingEditorKey = '';
-
-    const cursorItems = shadow.querySelectorAll('.cursor-item');
-    const customCursorFile = shadow.getElementById('customCursorFile');
-
-    const suffixEnableToggle = shadow.getElementById('suffixEnableToggle');
-    const suffixSettingsArea = shadow.getElementById('suffix-settings-area');
-    const suffixListEl = shadow.getElementById('suffixList');
-    const newSuffixInput = shadow.getElementById('newSuffixInput');
-    const addSuffixBtn = shadow.getElementById('addSuffixBtn');
-    const suffixMode = shadow.getElementById('suffixMode');
-    const randomToggle = shadow.getElementById('randomToggle');
-    const toastToggle = shadow.getElementById('toastToggle');
-    const resetAllBtn = shadow.getElementById('resetAllBtn');
-
-    function refreshPanelUI() {
-        chrome.storage.local.get(null, (res) => {
-            if (res.pickcatBgBase64) {
-                bgInput.value = '已加载本地图片';
-                bgInput.disabled = true;
-            } else if (res.pickcatBgUrl) {
-                bgInput.value = res.pickcatBgUrl;
-                bgInput.disabled = false;
-            } else {
-                bgInput.value = '';
-                bgInput.disabled = false;
-            }
-
-    if (logoSplitToggle) {
-        const on = res.pickcatLogoSplit === true;
-        logoSplitToggle.checked = on;
-        logoSplitArea.style.display = on ? 'flex' : 'none';
-        logoLightInput.value = String(res.pickcatLogoLight || '').startsWith('data:') ? '已加载本地图片' : (res.pickcatLogoLight || '');
-        logoDarkInput.value = String(res.pickcatLogoDark || '').startsWith('data:') ? '已加载本地图片' : (res.pickcatLogoDark || '');
-        logoLightState.textContent = logoValueText(res.pickcatLogoLight);
-        logoDarkState.textContent = logoValueText(res.pickcatLogoDark);
-    }
-
-    if (logoInput) {
-        const raw = res.pickcatLogo || '';
-        if (String(raw).startsWith('data:')) {
-            logoInput.value = '已加载本地图片';
-            logoInput.disabled = true;
-            saveLogoBtn.disabled = true;
-        } else {
-            logoInput.value = raw;
-            logoInput.disabled = false;
-            saveLogoBtn.disabled = false;
-        }
-    }
-            maskToggle.checked = res.pickcatMaskEnabled === true;
-            hideCatToggle.checked = res.pickcatHideCat === true;
-            kitten4Toggle.checked = res.pickcatKitten4 === true;
-            categoryListToggle.checked = res.pickcatCategoryList === true;
-            creationGridToggle.checked = res.pickcatCreationGrid === true;
-
-            // ---- 创作入口：统一列表（站点自带 + 扩展自带 + 自定义） ----
-            config.shortcutOn = (res.pickcatShortcutOn && typeof res.pickcatShortcutOn === 'object') ? res.pickcatShortcutOn : {};
-            config.customLinks = Array.isArray(res.pickcatCustomLinks) ? res.pickcatCustomLinks : [];
-            config.editors = sanitizeEditors(res.pickcatEditors);
-            shortcutSettingsArea.classList.toggle('disabled-area', res.pickcatKitten4 !== true);
-            renderEditorList();
-
-            let currentCursor = res.pickcatCursor || 'default';
-            cursorItems.forEach(item => {
-                if (item.dataset.val === currentCursor) item.classList.add('active');
-                else item.classList.remove('active');
-            });
-
-            const isSuffixOn = res.pickcat_enabled === true;
-            suffixEnableToggle.checked = isSuffixOn;
-            if (isSuffixOn) {
-                suffixSettingsArea.classList.remove('disabled-area');
-            } else {
-                suffixSettingsArea.classList.add('disabled-area');
-            }
-
-            suffixMode.value = res.pickcat_suffix_mode || 'line';
-            randomToggle.checked = res.pickcat_random === true;
-            // 操作提示同样默认开（键不存在 = 开），跟加喵配置里那条判断保持一致
-            toastToggle.checked = res.pickcat_toast_enabled !== false;
-            
-            const suffixes = res.pickcat_suffixes_v2 || [{ text: '喵', enabled: true }];
-            suffixListEl.innerHTML = '';
-            suffixes.forEach((item, index) => {
-                const div = document.createElement('div');
-                div.className = 'suffix-item';
-                
-                const label = document.createElement('label');
-                const cb = document.createElement('input');
-                cb.type = 'checkbox';
-                cb.checked = item.enabled;
-                cb.addEventListener('change', (e) => {
-                    const isRandom = randomToggle.checked;
-                    const isChecked = e.target.checked;
-                    if (isChecked && !isRandom) suffixes.forEach((s, i) => { if (i !== index) s.enabled = false; });
-                    else if (!isChecked) {
-                        if (!suffixes.some((s, i) => i !== index && s.enabled)) { e.target.checked = true; return alert('请至少保留一个后缀'); }
-                    }
-                    suffixes[index].enabled = isChecked;
-                    chrome.storage.local.set({ [SUFFIXES_KEY]: suffixes });
-                    refreshPanelUI();
-                });
-                
-                const span = document.createElement('span');
-                span.textContent = item.text;
-                label.appendChild(cb);
-                label.appendChild(span);
-                
-                const delBtn = document.createElement('button');
-                delBtn.textContent = '×';
-                delBtn.style.cssText = 'background:none; border:none; color:#ef4444; font-size:16px; cursor:pointer;';
-                delBtn.onclick = () => {
-                    const wasEnabled = suffixes[index].enabled;
-                    suffixes.splice(index, 1);
-                    if (wasEnabled && suffixes.length > 0 && !suffixes.some(s => s.enabled)) suffixes[0].enabled = true;
-                    chrome.storage.local.set({ [SUFFIXES_KEY]: suffixes });
-                    refreshPanelUI();
-                };
-                
-                div.appendChild(label);
-                div.appendChild(delBtn);
-                suffixListEl.appendChild(div);
-            });
-
-        if (aiTab && aiTab.fill) { try { aiTab.fill(); } catch (e) {} }
-            try { enhanceSelectBoxes(shadow); } catch (e) {}
-        });
-    }
-    try { enhanceSelectBoxes(shadow); } catch (e) {}
-    panelRefreshHook = refreshPanelUI;
-
-    function saveState(key, val, needsReload = false) {
-        chrome.storage.local.set({ [key]: val }, () => {
-            if (needsReload) loadAllConfigs();
-        });
-    }
-
-    maskToggle.addEventListener('change', (e) => saveState('pickcatMaskEnabled', e.target.checked, true));
-    hideCatToggle.addEventListener('change', (e) => saveState('pickcatHideCat', e.target.checked, true));
-    kitten4Toggle.addEventListener('change', (e) => saveState('pickcatKitten4', e.target.checked, true));
-    categoryListToggle.addEventListener('change', (e) => saveState('pickcatCategoryList', e.target.checked, true));
-    creationGridToggle.addEventListener('change', (e) => saveState('pickcatCreationGrid', e.target.checked, true));
-
-    function saveCustomLinks(arr) {
-        const list = (Array.isArray(arr) ? arr : []).slice(0, 24);
-        config.customLinks = list;
-        chrome.storage.local.set({ pickcatCustomLinks: list }, () => loadAllConfigs());
-    }
-
-    // ---- 自定义创作入口 ----
-    pickLinkIconBtn.addEventListener('click', () => linkIconFile.click());
-    linkIconFile.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        compressImageFile(file, 64, (url) => {
-            pendingLinkIcon = url || '';
-            linkIconState.textContent = url ? '已选择图标（64×64）' : '图片读取失败，改用默认图标';
-        });
-        e.target.value = '';
-    });
-    addLinkBtn.addEventListener('click', () => {
-        const title = String(newLinkTitle.value || '').trim().slice(0, 24);
-        let url = String(newLinkUrl.value || '').trim();
-        if (!title) { newLinkTitle.focus(); pageToast('先给这个入口起个名字喵', { ms: 2600, tone: 'warn' }); return; }
-        if (!url) { newLinkUrl.focus(); pageToast('还要填个链接喵', { ms: 2600, tone: 'warn' }); return; }
-        if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
-        let ok = false;
-        try { const u = new URL(url); ok = /^https?:$/.test(u.protocol); } catch (err) { ok = false; }
-        if (!ok) { pageToast('链接格式不对，要 http(s) 地址喵', { ms: 2800, tone: 'warn' }); return; }
-        const list = (config.customLinks || []).slice();
-        if (list.length >= 24) { pageToast('最多只能加 24 个自定义入口', { ms: 2600, tone: 'warn' }); return; }
-        list.push({
-            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-            title: title,
-            url: url,
-            icon: pendingLinkIcon || '',
-            desc: String(newLinkDesc.value || '').replace(/\s+/g, ' ').trim().slice(0, 60)
-        });
-        pendingLinkIcon = '';
-        newLinkTitle.value = '';
-        newLinkUrl.value = '';
-        newLinkDesc.value = '';
-        linkIconState.textContent = '未选择图标，默认用扩展图标';
-        saveCustomLinks(list);
-    });
-
-    // ---- 编辑器列表：顺序、显示、改名、改简介、换图标 ----
-    function editorPanelEntries() {
-        const eds = editorPrefs();
-        // 先按页面上的真实顺序排：面板与站点必须是同一套顺序，
-        // 否则用户看到的列表位置和创作栏对不上。
-        const keys = liveEditorKeyOrder();
-        Object.keys(eds.meta || {}).forEach(k => keys.push(k));
-        // 用户排过序/改过名的站点入口也要留下，哪怕这次没抓到 meta
-        (eds.order || []).forEach(k => { if (/^site:/.test(k)) keys.push(k); });
-        Object.keys(eds.prefs || {}).forEach(k => { if (/^site:/.test(k)) keys.push(k); });
-        CREATION_SHORTCUTS.forEach(sc => keys.push('sc:' + sc.key));
-        (config.customLinks || []).forEach(l => { if (l && l.id) keys.push('custom:' + l.id); });
-        return orderedEditorKeys(keys).map(k => editorResolve(k)).filter(Boolean);
-    }
-
-    function announceEditor(msg) {
-        if (!editorLive) return;
-        editorLive.textContent = '';
-        setTimeout(() => { editorLive.textContent = msg; }, 30);
-    }
-
-    function editorIconFor(entry) {
-        if (entry.icon) return iconSrc(entry.icon);
-        if (entry.kind === 'site') {
-            const m = (editorPrefs().meta || {})[entry.key] || {};
-            if (m.icon) {
-                try { return new URL(m.icon, location.origin).href; } catch (e) { }
-            }
-        }
-        return safeGetURL('icons/icon32.png');
-    }
-
-    function editorKindText(entry) {
-        if (entry.kind === 'site') return '站点自带';
-        if (entry.kind === 'custom') return '自定义';
-        return '扩展自带';
-    }
-
-    function saveEditorField(key, patch) {
-        if (/^custom:/.test(key)) {
-            const id = key.slice(7);
-            const list = (config.customLinks || []).map(l =>
-                String(l.id) === id ? Object.assign({}, l, patch) : l);
-            saveCustomLinks(list);
-        } else {
-            setEditorPatch(key, patch);
-        }
-    }
-
-    function moveEditor(index, delta) {
-        const keys = editorPanelEntries().map(e => e.key);
-        const to = index + delta;
-        if (to < 0 || to >= keys.length) return;
-        const tmp = keys[index];
-        keys[index] = keys[to];
-        keys[to] = tmp;
-        commitEditorOrder(keys);
-        announceEditor('已移到第 ' + (to + 1) + ' 位');
-    }
-
-    function deleteEditor(key) {
-        if (!/^custom:/.test(key)) return;
-        const id = key.slice(7);
-        saveCustomLinks((config.customLinks || []).filter(l => String(l.id) !== id));
-    }
-
-    function buildEditorEdit(entry) {
-        const box = document.createElement('div');
-        box.className = 'ed-edit';
-
-        const nameInput = document.createElement('input');
-        nameInput.type = 'text';
-        nameInput.maxLength = 24;
-        nameInput.placeholder = '名称';
-        nameInput.value = entry.title || '';
-        nameInput.addEventListener('change', () => {
-            const v = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 24);
-            if (!v) { nameInput.value = entry.title || ''; return; }
-            saveEditorField(entry.key, { title: v });
-        });
-
-        const descInput = document.createElement('input');
-        descInput.type = 'text';
-        descInput.maxLength = 60;
-        descInput.placeholder = '简介（留空表示不显示）';
-        descInput.value = entry.desc || '';
-        descInput.addEventListener('change', () => {
-            saveEditorField(entry.key, { desc: descInput.value.replace(/\s+/g, ' ').trim().slice(0, 60) });
-        });
-
-        const iconLine = document.createElement('div');
-        iconLine.className = 'ed-edit-iconline';
-        const preview = document.createElement('img');
-        preview.className = 'ed-icon';
-        preview.alt = '';
-        preview.src = editorIconFor(entry);
-        const pickIcon = document.createElement('button');
-        pickIcon.type = 'button';
-        pickIcon.className = 'btn-secondary';
-        pickIcon.textContent = '换图标';
-        pickIcon.addEventListener('click', () => {
-            pendingEditorIconKey = entry.key;
-            editorIconFile.click();
-        });
-        const clearIcon = document.createElement('button');
-        clearIcon.type = 'button';
-        clearIcon.className = 'btn-secondary';
-        clearIcon.textContent = '清除图标';
-        clearIcon.addEventListener('click', () => saveEditorField(entry.key, { icon: '' }));
-
-        const resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.className = 'btn-secondary';
-        resetBtn.textContent = '恢复默认';
-        resetBtn.addEventListener('click', () => {
-            if (/^custom:/.test(entry.key)) {
-                saveEditorField(entry.key, { title: entry.title, desc: '', icon: '' });
-            } else {
-                resetEditor(entry.key);
-            }
-            announceEditor('已恢复默认');
-        });
-
-        if (entry.kind === 'custom') {
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.className = 'btn-danger';
-            delBtn.textContent = '删除入口';
-            delBtn.addEventListener('click', () => deleteEditor(entry.key));
-            iconLine.appendChild(delBtn);
-        }
-
-        box.appendChild(nameInput);
-        box.appendChild(descInput);
-        iconLine.insertBefore(preview, iconLine.firstChild);
-        iconLine.appendChild(pickIcon);
-        iconLine.appendChild(clearIcon);
-        iconLine.appendChild(resetBtn);
-        box.appendChild(iconLine);
-        return box;
-    }
-
-    function bindEditorDrag(row, keys) {
-        row.addEventListener('dragstart', (e) => {
-            draggingEditorKey = row.getAttribute('data-key');
-            row.classList.add('is-dragging');
+    // 设置和 AI 抽屉互斥，收起任一界面时不清空会话。
+    window.__pickcatHost = {
+        apply: function (patch, done) {
             try {
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', draggingEditorKey);
-            } catch (err) { }
-        });
-        row.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            const dragging = editorList.querySelector('.ed-row.is-dragging');
-            if (!dragging || dragging === row) return;
-            const rect = row.getBoundingClientRect();
-            const after = (e.clientY - rect.top) > rect.height / 2;
-            editorList.insertBefore(dragging, after ? row.nextSibling : row);
-        });
-        row.addEventListener('drop', (e) => e.preventDefault());
-        row.addEventListener('dragend', () => {
-            row.classList.remove('is-dragging');
-            const next = Array.prototype.slice.call(editorList.querySelectorAll('.ed-row'))
-                .map(el => el.getAttribute('data-key')).filter(Boolean);
-            draggingEditorKey = '';
-            if (next.join('|') === keys.join('|')) return;
-            commitEditorOrder(next);
-            announceEditor('顺序已保存');
-        });
-    }
-
-    function renderEditorList() {
-        if (!editorList) return;
-        editorList.innerHTML = '';
-        const entries = editorPanelEntries();
-        if (!entries.length) {
-            const empty = document.createElement('div');
-            empty.className = 'row-desc';
-            empty.textContent = '还没有可管理的入口';
-            editorList.appendChild(empty);
-        }
-        const keys = entries.map(e => e.key);
-        entries.forEach((entry, index) => {
-            const row = document.createElement('div');
-            row.className = 'ed-row' + (entry.hidden ? ' is-off' : '') +
-                (entry.key === openEditorKey ? ' is-open' : '');
-            row.setAttribute('data-key', entry.key);
-            row.setAttribute('draggable', 'true');
-
-            const line = document.createElement('div');
-            line.className = 'ed-line';
-
-            const handle = document.createElement('span');
-            handle.className = 'ed-handle';
-            handle.setAttribute('aria-hidden', 'true');
-            handle.textContent = '⋮⋮';
-
-            const icon = document.createElement('img');
-            icon.className = 'ed-icon';
-            icon.alt = '';
-            icon.src = editorIconFor(entry);
-            icon.addEventListener('error', () => { icon.src = safeGetURL('icons/icon32.png'); }, { once: true });
-
-            const meta = document.createElement('div');
-            meta.className = 'ed-meta';
-            const name = document.createElement('div');
-            name.className = 'ed-name';
-            name.textContent = entry.title ||
-                (entry.kind === 'site' ? entry.key.slice(5) : entry.key.replace(/^sc:/, ''));
-            const sub = document.createElement('div');
-            sub.className = 'ed-sub';
-            sub.textContent = editorKindText(entry) + ' · ' + (entry.desc || entry.url || '');
-            meta.appendChild(name);
-            meta.appendChild(sub);
-
-            const actions = document.createElement('div');
-            actions.className = 'ed-actions';
-            const up = document.createElement('button');
-            up.type = 'button';
-            up.className = 'ed-mini';
-            up.textContent = '↑';
-            up.title = '上移';
-            up.setAttribute('aria-label', '上移 ' + (entry.title || ''));
-            up.disabled = index === 0;
-            up.addEventListener('click', () => moveEditor(index, -1));
-            const down = document.createElement('button');
-            down.type = 'button';
-            down.className = 'ed-mini';
-            down.textContent = '↓';
-            down.title = '下移';
-            down.setAttribute('aria-label', '下移 ' + (entry.title || ''));
-            down.disabled = index === entries.length - 1;
-            down.addEventListener('click', () => moveEditor(index, 1));
-            const edit = document.createElement('button');
-            edit.type = 'button';
-            edit.className = 'ed-mini ed-mini-wide';
-            edit.textContent = entry.key === openEditorKey ? '收起' : '编辑';
-            edit.setAttribute('aria-label', '编辑 ' + (entry.title || '') + ' 的名称和简介');
-            edit.addEventListener('click', () => {
-                openEditorKey = (entry.key === openEditorKey) ? '' : entry.key;
-                renderEditorList();
-            });
-            actions.appendChild(up);
-            actions.appendChild(down);
-            actions.appendChild(edit);
-
-            const lock = document.createElement('label');
-            lock.className = 'toggle-switch ed-switch';
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.checked = !entry.hidden;
-            cb.setAttribute('aria-label', '显示 ' + (entry.title || entry.key));
-            cb.addEventListener('change', () => {
-                setEditorPatch(entry.key, { hidden: !cb.checked });
-                announceEditor((cb.checked ? '已显示 ' : '已隐藏 ') + (entry.title || ''));
-            });
-            const slider = document.createElement('span');
-            slider.className = 'toggle-slider';
-            lock.appendChild(cb);
-            lock.appendChild(slider);
-
-            line.appendChild(handle);
-            line.appendChild(icon);
-            line.appendChild(meta);
-            line.appendChild(actions);
-            line.appendChild(lock);
-            row.appendChild(line);
-            if (entry.key === openEditorKey) row.appendChild(buildEditorEdit(entry));
-
-            bindEditorDrag(row, keys);
-            editorList.appendChild(row);
-        });
-
-        if (editorHint) {
-            const hasSite = Object.keys(editorPrefs().meta || {}).length > 0;
-            editorHint.style.display = hasSite ? 'none' : '';
-        }
-    }
-
-    editorIconFile.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        const key = pendingEditorIconKey;
-        compressImageFile(file, 64, (url) => {
-            if (key && url) saveEditorField(key, { icon: url });
-        });
-        pendingEditorIconKey = '';
-        e.target.value = '';
-    });
-    suffixEnableToggle.addEventListener('change', (e) => {
-        const isChecked = e.target.checked;
-        if (isChecked) {
-            suffixSettingsArea.classList.remove('disabled-area');
-        } else {
-            suffixSettingsArea.classList.add('disabled-area');
-        }
-        saveState('pickcat_enabled', isChecked);
-    });
-    
-    randomToggle.addEventListener('change', (e) => saveState('pickcat_random', e.target.checked));
-    toastToggle.addEventListener('change', (e) => saveState('pickcat_toast_enabled', e.target.checked));
-    suffixMode.addEventListener('change', (e) => saveState('pickcat_suffix_mode', e.target.value));
-
-    saveBgBtn.addEventListener('click', () => {
-        if (bgInput.disabled) return alert('当前为本地图片，如需更换请先恢复默认');
-        const v = normalizeImgInput(bgInput.value);
-        chrome.storage.local.set({ pickcatBgUrl: v, pickcatBgBase64: '' }, () => loadAllConfigs());
-    });
-    uploadBgBtn.addEventListener('click', () => bgFileUpload.click());
-    bgFileUpload.addEventListener('change', (e) => {
-        const file = e.target.files[0]; if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                const MAX_WIDTH = 1920;
-                let width = img.width, height = img.height;
-                if (width > MAX_WIDTH) { height = Math.round((height * MAX_WIDTH) / width); width = MAX_WIDTH; }
-                canvas.width = width; canvas.height = height;
-                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-                chrome.storage.local.set({ pickcatBgBase64: canvas.toDataURL('image/jpeg', 0.85), pickcatBgUrl: '' }, () => loadAllConfigs());
-            };
-            img.src = ev.target.result;
-        };
-        reader.readAsDataURL(file);
-    });
-    clearBgBtn.addEventListener('click', () => {
-        chrome.storage.local.set({ pickcatBgUrl: '', pickcatBgBase64: '' }, () => loadAllConfigs());
-    });
-
-    saveLogoBtn.addEventListener('click', () => {
-        if (logoInput.disabled) return alert('当前为本地图片，如需更换请先恢复默认');
-        const v = normalizeImgInput(logoInput.value);
-        if (!v) { pageToast('先贴一个图片链接或 ID 喵', { ms: 2600, tone: 'warn' }); return; }
-        chrome.storage.local.set({ pickcatLogo: v }, () => loadAllConfigs());
-    });
-    uploadLogoBtn.addEventListener('click', () => logoFileUpload.click());
-    logoFileUpload.addEventListener('change', (e) => {
-        const file = e.target.files[0]; if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                const MAX_WIDTH = 512;
-                let width = img.width, height = img.height;
-                if (width > MAX_WIDTH) { height = Math.round((height * MAX_WIDTH) / width); width = MAX_WIDTH; }
-                canvas.width = width; canvas.height = height;
-                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-                chrome.storage.local.set({ pickcatLogo: canvas.toDataURL('image/png') }, () => loadAllConfigs());
-            };
-            img.src = ev.target.result;
-        };
-        reader.readAsDataURL(file);
-    });
-    clearLogoBtn.addEventListener('click', () => {
-        chrome.storage.local.set({ pickcatLogo: '' }, () => loadAllConfigs());
-    });
-
-    // 把一张本地图压到 512px 宽再存（data URI），避免撑爆 chrome.storage.local
-    function pickLogoImage(fileInput, storageKey) {
-        const file = fileInput.files && fileInput.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                const MAX_WIDTH = 512;
-                let width = img.width, height = img.height;
-                if (width > MAX_WIDTH) { height = Math.round((height * MAX_WIDTH) / width); width = MAX_WIDTH; }
-                canvas.width = width; canvas.height = height;
-                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-                const payload = {}; payload[storageKey] = canvas.toDataURL('image/png');
-                chrome.storage.local.set(payload, () => loadAllConfigs());
-            };
-            img.src = ev.target.result;
-        };
-        reader.readAsDataURL(file);
-        fileInput.value = '';
-    }
-
-    logoSplitToggle.addEventListener('change', (e) => {
-        const on = e.target.checked === true;
-        logoSplitArea.style.display = on ? 'flex' : 'none';
-        chrome.storage.local.set({ pickcatLogoSplit: on }, () => loadAllConfigs());
-    });
-    saveLogoLightBtn.addEventListener('click', () => {
-        const v = normalizeImgInput(logoLightInput.value);
-        if (!v) { pageToast('先贴一个图片链接或 ID 喵', { ms: 2600, tone: 'warn' }); return; }
-        chrome.storage.local.set({ pickcatLogoLight: v }, () => loadAllConfigs());
-    });
-    saveLogoDarkBtn.addEventListener('click', () => {
-        const v = normalizeImgInput(logoDarkInput.value);
-        if (!v) { pageToast('先贴一个图片链接或 ID 喵', { ms: 2600, tone: 'warn' }); return; }
-        chrome.storage.local.set({ pickcatLogoDark: v }, () => loadAllConfigs());
-    });
-    uploadLogoLightBtn.addEventListener('click', () => logoLightFile.click());
-    logoLightFile.addEventListener('change', () => pickLogoImage(logoLightFile, 'pickcatLogoLight'));
-    uploadLogoDarkBtn.addEventListener('click', () => logoDarkFile.click());
-    logoDarkFile.addEventListener('change', () => pickLogoImage(logoDarkFile, 'pickcatLogoDark'));
-    clearLogoLightBtn.addEventListener('click', () => chrome.storage.local.set({ pickcatLogoLight: '' }, () => loadAllConfigs()));
-    clearLogoDarkBtn.addEventListener('click', () => chrome.storage.local.set({ pickcatLogoDark: '' }, () => loadAllConfigs()));
-
-
-
-    cursorItems.forEach(item => {
-        item.addEventListener('click', () => {
-            const val = item.dataset.val;
-            if (val === 'custom') {
-                customCursorFile.click();
-            } else {
-                saveState('pickcatCursor', val, true);
-                cursorItems.forEach(i => i.classList.remove('active'));
-                item.classList.add('active');
-            }
-        });
-    });
-    
-    customCursorFile.addEventListener('change', (e) => {
-        const file = e.target.files[0]; 
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                canvas.width = 32; canvas.height = 32;
-                canvas.getContext('2d').drawImage(img, 0, 0, 32, 32);
-                chrome.storage.local.set({ pickcatCustomCursor: canvas.toDataURL('image/png'), pickcatCursor: 'custom' }, () => {
-                    loadAllConfigs(); 
-                    refreshPanelUI();
+                chrome.storage.local.set(patch, function () {
+                    try { loadAllConfigs(done); } catch (e) { if (done) done(); }
                 });
-            };
-            img.src = ev.target.result;
-        };
-        reader.readAsDataURL(file);
-    });
+            } catch (e) {
+                if (done) done();
+            }
+        },
+        editorKeys: liveEditorKeyOrder,
+        saveSiteTheme(delta) {
+            const fail = () => pageToast('站点定制保存失败，请刷新页面后重试。', { tone: 'warn' });
+            try {
+                chrome.runtime.sendMessage({ type: 'pickcat-theme-patch', delta }, ok => {
+                    if (chrome.runtime.lastError || !ok) fail();
+                });
+            } catch { fail(); }
+        },
+        refresh: function (done) {
+            try { loadAllConfigs(done); } catch (e) { if (done) done(); }
+        },
+        openAssistant: function (tab) {
+            aiPetOpenPanel(tab === 'usage' ? 'usage' : 'chat');
+        },
+        clearSummaryCache: aiSumCacheClear,
+        replayTour: function () {
+            // 从后台打开扩展内页，保留「关于」页和所在社区的浏览位置。
+            const failed = () => pageToast('欢迎页未能打开，请刷新社区页面后重试。', { tone: 'warn' });
+            try {
+                chrome.runtime.sendMessage({ type: 'pickcat-welcome' }, ok => {
+                    if (chrome.runtime.lastError || !ok) failed();
+                });
+            } catch { failed(); }
+        },
+        isDarkMode,
+        /* AI 配置：面板写部分字段，这里合并进当前值再应用（会落盘 + 重挂角色） */
+        setAiCfg: function (patch) {
+            try {
+                aiApplyCfg(Object.assign({}, aiCfg, patch || {}));
+            } catch (e) {}
+        },
+        checkUpdate: async function () {
+            const current = localVersion();
+            const latest = await fetchRemoteVersion();
+            return { current, latest: latest || '', newer: !!latest && verCmp(latest, current) > 0 };
+        },
+        resetAll: function (done) {
+            try {
+                chrome.storage.local.get(null, function (items) {
+                    const keys = Object.keys(items || {}).filter(k => k.startsWith('pickcat') && k !== PickcatUsage.key);
+                    chrome.storage.local.remove(keys, function () {
+                        try { loadAllConfigs(); } catch (e) {}
+                        if (done) done();
+                    });
+                });
+            } catch (e) {
+                if (done) done();
+            }
+        },
+        linkAction: linkApiAction,
+        /* 新版面板右侧胶囊用：切站点明暗（走扩散动画） */
+        toggleSiteTheme: function () {
+            try { flipSiteTheme(null); } catch (e) {}
+        },
+        /* PickScribe 开放接口的快照，供新版面板「联动」页展示 */
+        linkStatus: function () {
+            try {
+                const info = linkApi && linkApi.info;
+                const page = typeof linkApiPageType === 'function' ? linkApiPageType() : 'unknown';
+                return {
+                    message: linkApi.message,
+                    confirming: !!linkApi.confirmWrite,
+                    ready: !!(linkApi && linkApi.ready),
+                    version: (info && info.version) || '',
+                    page: page,
+                    permissions: (info && info.perms) || {},
+                    actions: (info && info.actions) || []
+                };
+            } catch (e) {
+                return null;
+            }
+        }
+    };
+    // 只在用户点击检查更新时查远端。
 
-    addSuffixBtn.addEventListener('click', () => {
-        const text = newSuffixInput.value.trim();
-        if (!text) return;
-        chrome.storage.local.get([SUFFIXES_KEY, RANDOM_KEY], (res) => {
-            let suffixes = res[SUFFIXES_KEY] || [{ text: '喵', enabled: true }];
-            if (suffixes.some(s => s.text === text)) return alert('已存在该后缀');
-            if (!res[RANDOM_KEY]) suffixes.forEach(s => s.enabled = false);
-            suffixes.push({ text, enabled: true });
-            chrome.storage.local.set({ [SUFFIXES_KEY]: suffixes }, () => {
-                newSuffixInput.value = '';
-                refreshPanelUI();
-            });
-        });
-    });
-
-    // 重置：用面板内二次确认代替原生 confirm（原生对话框被浏览器「阻止此页面创建更多对话框」拦掉后就点不动了）
-    let resetTimer = 0;
-    const resetCancelBtn = shadow.getElementById('resetCancelBtn');
-    /* ---------- 检查更新 ----------
-       解压加载的扩展没有自动更新通道（Chrome 只管商店版本），所以只能自己查：
-       拿远端仓库根目录的 manifest.json 比版本号。零服务器、零新权限。
-       失败一律静默 —— 离线不该打扰人。 */
-    const UPDATE_CACHE_KEY = 'pickcat_update_check';
-    const UPDATE_TTL = 6 * 60 * 60 * 1000;
     const UPDATE_SOURCES = [
         'https://raw.githubusercontent.com/lszh2012/Pickcat-Plus/main/manifest.json',
         'https://cdn.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/manifest.json',
         'https://fastly.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/manifest.json',
         'https://gcore.jsdelivr.net/gh/lszh2012/Pickcat-Plus@main/manifest.json'
     ];
-    const RELEASE_URL = 'https://github.com/lszh2012/Pickcat-Plus/releases/latest';
-    const updateStatus = shadow.getElementById('updateStatus');
-    const updateBtn = shadow.getElementById('updateBtn');
-    let latestVersion = null;
-
     function localVersion() {
         try { return chrome.runtime.getManifest().version; } catch (e) { return ''; }
     }
@@ -4798,30 +2575,6 @@ function createSettingsPanel() {
             if (x !== y) return x > y ? 1 : -1;
         }
         return 0;
-    }
-
-    function paintUpdate(state, ver) {
-        if (!updateStatus || !updateBtn) return;
-        updateStatus.className = 'update-status';
-        updateBtn.className = 'update-btn';
-        updateBtn.disabled = false;
-        if (state === 'checking') {
-            updateStatus.textContent = '正在检查…';
-            updateBtn.textContent = '检查更新';
-            updateBtn.disabled = true;
-        } else if (state === 'new') {
-            updateStatus.textContent = '🎉 有新版本 v' + ver + ' 可用';
-            updateStatus.className += ' new';
-            updateBtn.textContent = '去下载';
-            updateBtn.className += ' primary';
-        } else if (state === 'latest') {
-            updateStatus.textContent = '已是最新版本（v' + localVersion() + '）';
-            updateBtn.textContent = '再检查一次';
-        } else if (state === 'error') {
-            updateStatus.textContent = '检查失败，网络不太顺，稍后再试喵';
-            updateStatus.className += ' err';
-            updateBtn.textContent = '重试';
-        }
     }
 
     async function fetchRemoteVersion() {
@@ -4842,78 +2595,6 @@ function createSettingsPanel() {
         return null;
     }
 
-    async function checkUpdate(force) {
-        const local = localVersion();
-        if (!local) return;
-        // 6 小时内的结果直接用，避免每次开面板都发一次请求
-        if (!force) {
-            const cached = await new Promise((done) => {
-                try { chrome.storage.local.get([UPDATE_CACHE_KEY], (r) => done((r && r[UPDATE_CACHE_KEY]) || null)); }
-                catch (e) { done(null); }
-            });
-            if (cached && cached.at && Date.now() - cached.at < UPDATE_TTL && cached.version) {
-                latestVersion = cached.version;
-                paintUpdate(verCmp(cached.version, local) > 0 ? 'new' : 'latest', cached.version);
-                return;
-            }
-        }
-        paintUpdate('checking');
-        const ver = await fetchRemoteVersion();
-        if (!ver) { paintUpdate('error'); return; }
-        latestVersion = ver;
-        try { chrome.storage.local.set({ [UPDATE_CACHE_KEY]: { version: ver, at: Date.now() } }); } catch (e) { /* ignore */ }
-        paintUpdate(verCmp(ver, local) > 0 ? 'new' : 'latest', ver);
-    }
-
-    if (updateBtn) {
-        updateBtn.addEventListener('click', () => {
-            const local = localVersion();
-            if (latestVersion && verCmp(latestVersion, local) > 0) {
-                window.open(RELEASE_URL, '_blank', 'noopener');
-                return;
-            }
-            checkUpdate(true);
-        });
-    }
-
-    // 打开面板时先看缓存，没有就查一次（不阻塞面板渲染）
-    setTimeout(() => { try { checkUpdate(false); } catch (e) { /* ignore */ } }, 800);
-
-
-    function disarmReset() {
-        clearTimeout(resetTimer);
-        resetTimer = 0;
-        resetAllBtn.textContent = '🔄 重置所有设置';
-        resetAllBtn.style.background = '#ef4444';
-        if (resetCancelBtn) resetCancelBtn.style.display = 'none';
-    }
-
-    resetAllBtn.addEventListener('click', () => {
-        if (!resetTimer) {
-            // 第一次点：进入待确认状态，5 秒内没确认就自动撤回
-            resetAllBtn.textContent = '⚠️ 再点一次，确认清空所有设置';
-            resetAllBtn.style.background = '#b91c1c';
-            if (resetCancelBtn) resetCancelBtn.style.display = 'inline-block';
-            resetTimer = setTimeout(disarmReset, 5000);
-            return;
-        }
-
-        disarmReset();
-        chrome.storage.local.get(null, (items) => {
-            const keysToRemove = Object.keys(items).filter(k => k.startsWith('pickcat'));
-            chrome.storage.local.remove(keysToRemove, () => {
-                refreshPanelUI();
-                loadAllConfigs();
-                panel.classList.remove('open');
-                setTimeout(() => { hoverZone.style.display = 'flex'; }, 300);
-            });
-        });
-    });
-
-    if (resetCancelBtn) {
-        resetCancelBtn.addEventListener('click', disarmReset);
-    }
-
     /* ---------------- 联动（PickScribe） ----------------
      *
      * 两个扩展各自注入 content script，彼此看不到对方。
@@ -4926,8 +2607,6 @@ function createSettingsPanel() {
      *   请求：{ source:'pickcat-plus', type:'pickcat:open-ai' } —— 请对方把 AI 面板打开
      */
     const LINK_PEER = 'pickscribe';
-    const linkState = { peer: null, at: 0 };
-    let linkPaint = null;
     let linkInited = false;
 
     function linksend(obj) {
@@ -4943,12 +2622,7 @@ function createSettingsPanel() {
             if (!d || typeof d !== 'object') return;
 
             if (d.source === LINK_PEER && d.type === 'pickscribe:hello') {
-                linkState.peer = {
-                    version: String(d.version || '?').slice(0, 20),
-                    features: Array.isArray(d.features) ? d.features.slice(0, 8).map(String) : []
-                };
-                linkState.at = Date.now();
-                if (linkPaint) { try { linkPaint(); } catch (e) { } }
+                if (!linkApi.ready) linkApiPing().then(linkApiPaint);
                 return;
             }
 
@@ -4963,72 +2637,8 @@ function createSettingsPanel() {
         });
     }
 
-    const devModeToggle = shadow.getElementById('devModeToggle');
-    const linkStatusEl = shadow.getElementById('linkStatus');
-    const linkBtn = shadow.getElementById('linkBtn');
-    if (linkBtn) {
-        // v0 打招呼只用于「对方是不是装了」的粗判；具体能力走 v1（linkApi）。
-        linkPaint = function () {
-            if (linkApi.ready) return;          // v1 已连上就以 v1 的渲染为准
-            if (!linkStatusEl) return;
-            if (linkState.peer) {
-                linkStatusEl.textContent = '已连接 PickScribe v' + linkState.peer.version +
-                    '（它这个版本还没开放「开发者接入」，只能打招呼）';
-                linkStatusEl.classList.add('on');
-            }
-            linkPaintPeer();
-        };
-        linkBtn.addEventListener('click', function () {
-            window.open('https://github.com/GrantPome/PickScribe', '_blank', 'noopener');
-        });
-        initLinkBridge();
-        linkApiMount(shadow);
-    }
-
-    if (devModeToggle) {
-        chrome.storage.local.get(['pickcat_dev_mode'], (res) => {
-            devModeToggle.checked = res.pickcat_dev_mode === true;
-        });
-        devModeToggle.addEventListener('change', (e) => {
-            chrome.storage.local.set({ pickcat_dev_mode: e.target.checked === true });
-        });
-        const onboardReplay = shadow.getElementById('onboardReplay');
-        if (onboardReplay) {
-            onboardReplay.addEventListener('click', () => {
-                // onboarding.js 监听这个键：done:false 时从第一步重播
-                chrome.storage.local.set({ pickcat_onboard_v1: { step: 0, done: false, at: Date.now() } });
-            });
-        }
-        // 新版设置面板（ui/panel.js）：先作为独立入口共存，旧面板不动
-        const openUi2 = shadow.getElementById('openUi2');
-        if (openUi2) {
-            openUi2.addEventListener('click', () => {
-                try {
-                    if (window.PC && typeof window.PC.openPanel === 'function') {
-                        window.PC.openPanel();
-                    } else {
-                        console.warn('[pickcat-ui2] ui/panel.js 没加载，检查 manifest 里那条 content script');
-                    }
-                } catch (e) {
-                    console.warn('[pickcat-ui2] 打开失败：', e);
-                }
-            });
-        }
-        chrome.storage.onChanged.addListener((ch, area) => {
-            if (area === 'local' && ch.pickcat_dev_mode) devModeToggle.checked = ch.pickcat_dev_mode.newValue === true;
-        });
-
-        // 顺序/显示/简介改动后，列表要立刻跟着重排（refreshPanelUI 自己会重读 storage）
-        chrome.storage.onChanged.addListener((ch, area) => {
-            if (area !== 'local') return;
-            if (!ch.pickcatEditors && !ch.pickcatShortcutOn && !ch.pickcatCustomLinks && !ch.pickcatKitten4) return;
-            if (!panel || !panel.classList.contains('open')) return;
-            refreshPanelUI();
-        });
-    }
-
-    refreshPanelUI();
-
+    initLinkBridge();
+    linkApiStart();
 }
 
 // ==========================================
@@ -5072,13 +2682,14 @@ const linkApi = {
     at: 0,
     lastAt: 0,
     inflight: new Map(),
-    coolUntil: 0,
     inited: false,
-    lastPost: null,
+    message: '',
     lastResult: '',
-    confirmWrite: false
+    confirmWrite: null,
+    nextSlot: 0,
+    revision: 0,
+    writing: false
 };
-let linkApiShadow = null;
 
 function linkApiId(prefix) {
     return String(prefix || 'pc') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -5143,38 +2754,49 @@ function linkApiPost(action, payload, timeoutMs) {
     });
 }
 
-/* 对外发送：限流 + ready 检查 */
-function linkApiSend(action, payload, timeoutMs) {
-    return new Promise(function (resolve, reject) {
-        if (!linkApi.ready) {
-            reject({ code: 'NOT_READY', message: '还没连上 PickScribe' });
-            return;
-        }
-        const gap = 1200 - (Date.now() - linkApi.lastAt);
-        setTimeout(function () {
-            linkApiPost(action, payload, timeoutMs).then(resolve, reject);
-        }, gap > 0 ? gap : 0);
+// 入队就预留发送时隙。换页或修改了待写内容时，旧操作不得发到新目标。
+function linkApiSend(action, payload, timeoutMs, valid = () => true) {
+    const page = location.href;
+    const target = JSON.stringify(linkApi.info?.page);
+    const current = () => page === location.href && target === JSON.stringify(linkApi.info?.page) && valid();
+    return new Promise((resolve, reject) => {
+        if (!linkApi.ready) return reject({ code: 'NOT_READY' });
+        const now = Date.now();
+        const at = Math.max(now, linkApi.nextSlot, linkApi.lastAt + 1200);
+        linkApi.nextSlot = at + 1200;
+        const stale = { message: '页面或内容已变化，请重新操作。' };
+        setTimeout(() => {
+            if (!linkApi.ready || !current()) return reject(stale);
+            linkApiPost(action, payload, timeoutMs).then(data => {
+                if (action !== 'editor.write' && !current()) reject(stale);
+                else resolve(data);
+            }, reject);
+        }, at - now);
     });
 }
 
+let linkProbe;
 function linkApiPing() {
-    return new Promise(function (resolve) {
-        const delays = [0, 500, 1500, 4000, 8000];
-        let i = 0;
-        (function next() {
-            if (i >= delays.length) { linkApi.ready = false; resolve(false); return; }
-            linkApiPost('ping', {}, 300).then(function (data) {
-                linkApi.ready = true;
-                linkApi.info = data || {};
-                linkApi.at = Date.now();
-                resolve(true);
-            }).catch(function () {
-                i += 1;
-                if (i >= delays.length) { linkApi.ready = false; resolve(false); return; }
-                setTimeout(next, delays[i]);
-            });
-        })();
-    });
+    if (linkApi.ready) return Promise.resolve(true);
+    if (linkProbe) return linkProbe;
+    linkProbe = (async () => {
+        for (const delay of [0, 500, 1500, 4000, 8000]) {
+            if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+            if (linkApi.ready) return true;
+            try {
+                const data = await linkApiPost('ping', {}, 800);
+                // 握手期间可能已收到包含更新页面信息的 hello。
+                if (!linkApi.ready) {
+                    linkApi.ready = true;
+                    linkApi.info = data || {};
+                    linkApi.at = Date.now();
+                }
+                return true;
+            } catch { /* 对方可能还没加载。 */ }
+        }
+        return linkApi.ready;
+    })().finally(() => { linkProbe = null; });
+    return linkProbe;
 }
 
 function linkApiHandleAck(d) {
@@ -5209,6 +2831,7 @@ function linkApiStart() {
         if (!d || typeof d !== 'object') return;
         if (d.source !== 'pickscribe' || d.v !== LINK_API_VERSION) return;
         if (d.action === 'hello') {
+            if (JSON.stringify(linkApi.info?.page) !== JSON.stringify(d.payload?.page)) linkInvalidate();
             linkApi.info = d.payload || {};
             linkApi.ready = true;
             linkApi.at = Date.now();
@@ -5224,158 +2847,36 @@ function linkApiStart() {
     }, 600);
 }
 
-function linkApiCancelAll() {
-    linkApi.inflight.forEach(function (item) {
-        clearTimeout(item.timer);
-        try { item.reject({ code: 'CANCELLED', message: '面板关闭' }); } catch (e) { }
-    });
-    linkApi.inflight.clear();
-}
-
-/* ---------------- 联动页渲染 ---------------- */
-
-const LINK_ACTION_LABELS = {
-    'post.context': '读取当前帖子',
-    'editor.read': '读取编辑器',
-    'editor.write': '把 AI 结果写进编辑器',
-    'post.summarize': 'AI 总结本帖',
-    'ai.open': '唤起 PickScribe 助手',
-    'post.open': '在浮层里打开帖子'
-};
-
-function linkApiPageLabel() {
-    const t = linkApiPageType();
-    const map = { editor: '编辑页', post: '帖子详情', feed: '信息流', search: '搜索页', profile: '个人主页', other: '其他页面' };
-    return map[t] || (t ? t : '未知页面');
-}
-
-function linkApiActionsHtml() {
-    if (!linkApi.info) return '';
-    const list = ['post.context', 'editor.read', 'editor.write', 'post.summarize'];
-    const rows = [];
-    list.forEach(function (action) {
-        const has = linkApiHas(action);
-        let disabled = !has;
-        let hint = '';
-        if (has && action === 'post.context' && !linkApiPermOk('readPost')) { disabled = true; hint = '对方关了「允许第三方读取正文」'; }
-        if (has && action === 'editor.read' && !linkApiPermOk('readEditor')) { disabled = true; hint = '对方关了「允许第三方读取编辑器」'; }
-        if (has && action === 'editor.write' && !linkApiPermOk('writeEditor')) { disabled = true; hint = '对方关了「允许第三方写入编辑器」'; }
-        if (has && action === 'post.summarize' && !linkApiPermOk('aiQuota')) { disabled = true; hint = '对方关了「允许消耗 AI 额度」'; }
-        if (has && action === 'editor.write') {
-            if (!linkApi.lastResult) { disabled = true; hint = '先让 AI 出一段结果（总结或润色）'; }
-            else if (linkApi.confirmWrite) { hint = '再点一次确认插入 ' + linkApi.lastResult.length + ' 字'; }
-        }
-        rows.push(
-            '<button class="link-btn" type="button" data-act="' + action + '"' +
-            (disabled ? ' disabled' : '') +
-            (hint ? ' title="' + escapeHtmlText(hint) + '"' : '') + '>' +
-            escapeHtmlText((linkApi.confirmWrite && action === 'editor.write' ? '确认插入 ' + linkApi.lastResult.length + ' 字' : LINK_ACTION_LABELS[action])) +
-            '</button>'
-        );
-    });
-    return rows.join('');
-}
-
 function linkApiPaint() {
-    const host = linkApiShadow;
-    if (!host) return;
-    const status = host.getElementById('linkStatus');
-    const chips = host.getElementById('linkChips');
-    const card = host.getElementById('linkApiCard');
-    const pageEl = host.getElementById('linkApiPage');
-    const acts = host.getElementById('linkActions');
-    const srcCard = host.getElementById('linkSrcCard');
-    const srcNow = host.getElementById('linkSrcNow');
-    const btn = host.getElementById('linkBtn');
-    if (!status) return;
-
-    const info = linkApi.info;
-    if (!info) {
-        status.textContent = '还没检测到 PickScribe。它的可视化编辑器和 AI 助手和本扩展互补，装上就会自动发现，不需要配置。';
-        status.classList.remove('on');
-        if (chips) chips.innerHTML = '';
-        if (card) card.hidden = true;
-        if (srcCard) srcCard.hidden = true;
-        if (btn) {
-            btn.hidden = false;
-            btn.textContent = '了解 PickScribe';
-            btn.dataset.mode = 'repo';
-        }
-        linkPaintPeer();
-        return;
-    }
-
-    status.textContent = '已连接 PickScribe v' + escapeHtmlText(String(info.version || '?')) +
-        ' · 协议 v' + String((info.protocol && info.protocol.v) || 1) +
-        ' · 当前在' + linkApiPageLabel();
-    status.classList.add('on');
-    if (btn) btn.hidden = true;
-    if (chips) {
-        const acts2 = Array.isArray(info.actions) ? info.actions.slice(0, 8) : [];
-        chips.innerHTML = acts2.map(function (a) {
-            return '<span class="link-chip">' + escapeHtmlText(a) + '</span>';
-        }).join('');
-    }
-    if (card) card.hidden = false;
-    if (pageEl) {
-        pageEl.textContent = (info.editor && info.editor.available)
-            ? '它的编辑器已就绪（' + String(info.editor.mode || 'rich') + '），读写都在编辑页生效。'
-            : '能力按当前页面变化：帖子页能读正文，编辑页能读写编辑器。';
-    }
-    if (acts) acts.innerHTML = linkApiActionsHtml();
-    if (srcCard) srcCard.hidden = false;
-    if (srcNow) {
-        if (!linkApiHas('post.context')) srcNow.textContent = '当前：对方不支持读正文，用本扩展直接读页面';
-        else if (aiCfg.preferPeer === false) srcNow.textContent = '当前：本扩展直接读页面（你可以随时改回优先 PickScribe）';
-        else srcNow.textContent = '当前：优先用 PickScribe 读正文，读不到再回落';
-    }
     linkPaintPeer();
+    window.PC?.refreshLink?.();
 }
 
+function linkInvalidate() {
+    linkApi.revision++;
+    linkApi.confirmWrite = null;
+    linkApi.message = '';
+}
+function linkSetResult(text) {
+    linkInvalidate();
+    linkApi.lastResult = text;
+    linkApiPaint();
+}
 function linkApiShowMsg(text, ok) {
-    const host = linkApiShadow;
-    const el = host && host.getElementById('linkApiMsg');
-    if (el) {
-        el.textContent = text;
-        el.classList.remove('link-ok', 'link-err');
-        el.classList.add(ok ? 'link-ok' : 'link-err');
-        return;
-    }
-    // 联动页不再放动作卡：结果直接说到角色面板的对话里
-    try {
-        if (aiPetRoot) {
-            if (ok) aiPetBubble('ai', text);
-            else aiPetBubble('err', text);
-        }
-    } catch (e) { }
+    linkApi.message = text;
+    linkApiPaint();
+    if (aiPetOpen) aiPetBubble(ok ? 'ai' : 'err', text, { plain: true, title: 'PickScribe' });
 }
-
-function linkApiShowRaw(data) {
-    const host = linkApiShadow;
-    if (!host) return;
-    const wrap = host.getElementById('linkRaw');
-    const pre = host.getElementById('linkRawPre');
-    if (!wrap || !pre) return;
-    let text = '';
-    try { text = JSON.stringify(data, null, 2).slice(0, 4000); } catch (e) { text = String(data); }
-    pre.textContent = text;
-    wrap.hidden = false;
-}
-
-/* ---------------- 动作 ---------------- */
 
 async function linkApiDoContext() {
     try {
         const data = await linkApiSend('post.context', {}, 70000);
-        linkApi.lastPost = data || null;
-        linkApi.lastResult = String((data && data.body) || '');
+        linkInvalidate();
         const title = String((data && data.title) || '(无标题)');
         const author = data && data.author ? String(data.author.username || data.author.id || '') : '';
-        const len = Number((data && data.bodyLength) || linkApi.lastResult.length || 0);
+        const len = Number(data?.bodyLength || data?.body?.length || 0);
         linkApiShowMsg('已读到《' + title.slice(0, 40) + '》' + (author ? ' · ' + author : '') + ' · ' + len + ' 字' +
             (data && data.bodyTruncated ? '（太长，对方只给了开头）' : ''), true);
-        linkApiShowRaw(data);
-        linkApiPaint();
     } catch (e) {
         linkApiShowMsg(linkApiErrText(e), false);
     }
@@ -5384,48 +2885,69 @@ async function linkApiDoContext() {
 async function linkApiDoReadEditor() {
     try {
         const data = await linkApiSend('editor.read', { format: 'markdown' }, 70000);
-        linkApi.lastResult = String((data && data.content) || '');
+        linkInvalidate();
         linkApiShowMsg('编辑器：' + Number(data.length || 0) + ' 字 · revision ' +
             String(data.revision || '').slice(0, 8) +
             (data.isEmpty ? ' · 空的' : '') + (data.dirty ? ' · 有未保存改动' : ''), true);
-        linkApiShowRaw(data);
-        linkApiPaint();
     } catch (e) {
         linkApiShowMsg(linkApiErrText(e), false);
     }
 }
 
 async function linkApiDoWrite() {
-    const text = String(linkApi.lastResult || '');
-    if (!text) { linkApiShowMsg('先让 AI 出一段结果，再写进去', false); return; }
-    if (!linkApi.confirmWrite) {
-        linkApi.confirmWrite = true;
-        linkApiShowMsg('要往 PickScribe 的编辑器里插入 ' + text.length + ' 个字符（只插入，不会清空原文），再点一次确认', true);
-        linkApiPaint();
+    if (linkApi.writing) return;
+    const text = linkApi.lastResult;
+    if (!text) return linkApiShowMsg('请先生成一份完整的总结或润色结果。', false);
+    if (!linkApi.ready || !linkApiHas('editor.write') || !linkApiPermOk('writeEditor') || linkApiPageType() !== 'editor') {
+        return linkApiShowMsg('当前页面无法写入，请打开编辑器并检查 PickScribe 授权。', false);
+    }
+    const ticket = linkApi.confirmWrite;
+    if (!ticket?.valid()) {
+        const revision = linkApi.revision;
+        const target = aiFullTextEl();
+        const before = aiReadText(target);
+        const page = location.href;
+        const expires = Date.now() + 30000;
+        linkApi.confirmWrite = {
+            valid: () => revision === linkApi.revision && text === linkApi.lastResult &&
+                page === location.href && Date.now() < expires && linkApiPermOk('writeEditor') &&
+                linkApiHas('editor.write') && linkApiPageType() === 'editor' &&
+                target === aiFullTextEl() && before === aiReadText(target)
+        };
+        linkApiShowMsg('将插入 ' + text.length + ' 字「' + text.slice(0, 60) + (text.length > 60 ? '…' : '') + '」。请在 30 秒内再次确认。', true);
         return;
     }
-    linkApi.confirmWrite = false;
+    linkApi.confirmWrite = null;
+    linkApi.writing = true;
+    linkApiShowMsg('正在写入…', true);
     try {
-        const data = await linkApiSend('editor.write', { text: text, mode: 'insert' }, 70000);
-        linkApiShowMsg('已插入 ' + Number(data.insertedLength || text.length) + ' 字，编辑器现在 ' + Number(data.length || 0) + ' 字', true);
-        linkApiShowRaw(data);
+        const data = await linkApiSend('editor.write', { text, mode: 'insert' }, 70000, ticket.valid);
+        linkApiShowMsg('已插入 ' + Number(data.insertedLength ?? text.length) + ' 字。', true);
     } catch (e) {
         linkApiShowMsg(linkApiErrText(e), false);
+    } finally {
+        linkApi.writing = false;
+        linkApiPaint();
     }
-    linkApiPaint();
 }
 
 async function linkApiDoSummarize() {
-    linkApiShowMsg('正在让 PickScribe 总结，可能要等一会儿…', true);
+    if (linkApi.summarizing || linkApiPageType() !== 'post') return;
+    linkApi.summarizing = true;
+    linkSetResult('');
+    const revision = linkApi.revision;
+    const current = () => revision === linkApi.revision;
+    linkApiShowMsg('正在让 PickScribe 总结…', true);
     try {
-        const data = await linkApiSend('post.summarize', {}, 165000);
+        const data = await linkApiSend('post.summarize', {}, 165000, current);
+        if (!current()) return;
         const text = String((data && data.summary) || '');
-        linkApi.lastResult = text;
+        linkSetResult(text);
         linkApiShowMsg((data && data.cached ? '命中缓存：' : '总结完成：') + text.slice(0, 300) + (text.length > 300 ? '…' : ''), true);
-        linkApiShowRaw(data);
-        linkApiPaint();
     } catch (e) {
-        linkApiShowMsg(linkApiErrText(e), false);
+        if (current()) linkApiShowMsg(linkApiErrText(e), false);
+    } finally {
+        linkApi.summarizing = false;
     }
 }
 
@@ -5434,53 +2956,6 @@ function linkApiAction(action) {
     if (action === 'editor.read') { linkApiDoReadEditor(); return; }
     if (action === 'editor.write') { linkApiDoWrite(); return; }
     if (action === 'post.summarize') { linkApiDoSummarize(); return; }
-}
-
-function linkApiBindUi() {
-    const host = linkApiShadow;
-    if (!host) return;
-    const acts = host.getElementById('linkActions');
-    if (acts && !acts.dataset.bound) {
-        acts.dataset.bound = '1';
-        acts.addEventListener('click', function (ev) {
-            const b = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
-            if (!b || b.disabled) return;
-            linkApiAction(b.getAttribute('data-act'));
-        });
-    }
-    const seg = host.getElementById('aiSrcSeg');
-    if (seg && !seg.dataset.bound) {
-        seg.dataset.bound = '1';
-        const paintSeg = function () {
-            const prefer = aiCfg.preferPeer !== false;
-            Array.prototype.forEach.call(seg.querySelectorAll('[data-src]'), function (b) {
-                const on = (b.getAttribute('data-src') === 'peer') === prefer;
-                b.classList.toggle('on', on);
-                b.setAttribute('aria-pressed', on ? 'true' : 'false');
-            });
-            const now = host.getElementById('aiSrcNow');
-            if (now) {
-                if (!linkApiHas('post.context')) now.textContent = '当前没连上 PickScribe 的读正文能力，只能用本扩展读页面';
-                else now.textContent = prefer ? '当前：优先用 PickScribe 的正文，读不到再回落' : '当前：只用本扩展读页面';
-            }
-        };
-        seg.addEventListener('click', function (ev) {
-            const b = ev.target && ev.target.closest ? ev.target.closest('[data-src]') : null;
-            if (!b) return;
-            const on = b.getAttribute('data-src') === 'peer';
-            aiCfg.preferPeer = on;
-            try {
-                chrome.storage.local.get([AI_CFG_KEY], function (res) {
-                    const cfg = Object.assign({}, AI_DEFAULT, (res && res[AI_CFG_KEY]) || {});
-                    cfg.preferPeer = on;
-                    chrome.storage.local.set({ pickcat_ai_cfg: cfg });
-                });
-            } catch (e) { }
-            paintSeg();
-            linkApiPaint();
-        });
-        paintSeg();
-    }
 }
 
 /* AI 面板里的「唤起 PickScribe」按钮显隐（由 linkApiPaint / aiQuick 调用） */
@@ -5511,7 +2986,7 @@ function linkPaintPeerActs() {
         { act: 'post.context', label: '读当前帖子', need: 'readPost', on: t === 'post' || t === 'feed' },
         { act: 'editor.read', label: '读编辑器', need: 'readEditor', on: t === 'editor' },
         { act: 'editor.write', label: '写进编辑器', need: 'writeEditor', on: t === 'editor' },
-        { act: 'post.summarize', label: '让它总结', need: 'aiQuota', on: true }
+        { act: 'post.summarize', label: '让它总结', need: 'aiQuota', on: t === 'post' }
     ];
     const rows = [];
     defs.forEach(function (d) {
@@ -5539,12 +3014,6 @@ function linkPaintPeerActs() {
     }
 }
 
-function linkApiMount(host) {
-    linkApiShadow = host;
-    linkApiBindUi();
-    linkApiStart();
-    linkApiPaint();
-}
 
 // ==========================================
 // 主程序：启动与初始化
@@ -5560,9 +3029,6 @@ function loadAllConfigs(callback) {
         const devNow = res.pickcat_dev_mode === true;
         const devChanged = devNow !== PICKCAT_DEV;
         PICKCAT_DEV = devNow;
-        if (devChanged && devPushHook) {
-            try { devPushHook(); } catch (e) { }
-        }
         if (devChanged) {
             console.info('[PICKCAT Plus] v' + pickcatVersion() + (PICKCAT_DEV ? ' · 开发者模式已开启，详细信息会打印在这里' : ' · 开发者模式已关闭'));
         }
@@ -5588,7 +3054,7 @@ function loadAllConfigs(callback) {
         
         let cursorStyle = res.pickcatCursor || 'default'; 
         if (['style4', 'style5'].includes(cursorStyle)) cursorStyle = 'default';
-        injectCursorStyle(cursorStyle, res.pickcatCustomCursor || ''); 
+        injectCursorStyle(cursorStyle, normalizeImgInput(res.pickcatCustomCursor || ''));
 
         applyHideCat(config.hideCat);
     config.logo = normalizeImgInput(res.pickcatLogo || '');
@@ -5613,58 +3079,61 @@ function loadAllConfigs(callback) {
 }
 
 function syncShadowTheme() {
-    const host = document.getElementById('pickcat-settings-host');
-    if (!host) return;
-    if (isDarkMode()) {
-        host.classList.add('pickcat-dark');
-    } else {
-        host.classList.remove('pickcat-dark');
+    const dark = isDarkMode();
+    for (const el of [document.getElementById('pickcat-settings-host'), aiPetHost, aiEditHost]) {
+        el?.classList.toggle('pickcat-dark', dark);
+        const ball = el?.shadowRoot?.getElementById('theme-ball');
+        if (ball) ball.setAttribute('data-tip', dark ? '暗色模式' : '亮色模式');
     }
 }
 
-// ★ 核心修复：判空保护，确保 body 存在才监听
+let themeTimer;
 const themeObserver = new MutationObserver(() => {
-    syncShadowTheme();
-    loadAllConfigs();
+    clearTimeout(themeTimer);
+    themeTimer = setTimeout(() => {
+        syncShadowTheme();
+        applyBackground(config.bgUrl, config.bgBase64, config.maskEnabled);
+        applyLogo();
+    }, 60);
 });
-if (document.documentElement) {
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-}
-if (document.body) {
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-}
 
 function startApp() {
     if (!document.body) { setTimeout(startApp, 50); return; }
     
-    // 如果之前没监听到 body，这里补上
-    if (document.body && !themeObserver._bodyObserved) {
-        themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-        themeObserver._bodyObserved = true;
+    for (const node of [document.documentElement, document.body]) {
+        if (node) themeObserver.observe(node, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-mode'] });
     }
 
     initSuffixModule(); 
     processLinks();
     loadAllConfigs();
-    try { aiEditBind(); } catch (e) {}
-    aiLoadConfig(function () { try { aiPetMount(); aiRouteWatchStart(); } catch (e) {} });
-    createSettingsPanel(); 
-
-    const observer = new MutationObserver(() => { 
-        processLinks();
-        setTimeout(() => {
+    createSettingsEntry();
+    aiEditBind();
+    aiLoadConfig();
+    let domTimer;
+    const observer = new MutationObserver(records => {
+        if (records.every(rec => isPlusUI(rec.target) ||
+            (rec.type === 'childList' && [...rec.addedNodes, ...rec.removedNodes].every(isPlusUI)) ||
+            (rec.type !== 'childList' && !(rec.target.parentElement?.closest('a') || rec.target.localName === 'a')))) return;
+        clearTimeout(domTimer);
+        domTimer = setTimeout(() => {
+            processLinks();
             injectKitten4();
             injectKitten3();
             applyEditorEntries();
             applyLogo();
             transformCreationCards(); 
             transformCategoriesToList();
-        }, 100); 
+            // 只丢弃本次同步更新产生的记录，防止克隆、标题和链接回写再次触发自己。
+            observer.takeRecords();
+        }, 100);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+        childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ['href', 'aria-label', 'src']
+    });
 }
 
-startApp();
 
 // 系统亮/暗切换时，实时同步遮罩与设置面板配色（网站未显式声明主题时才生效）
 try {
@@ -5672,6 +3141,7 @@ try {
     const onSystemThemeChange = () => {
         syncShadowTheme();
         applyBackground(config.bgUrl, config.bgBase64, config.maskEnabled);
+        applyLogo();
     };
     if (systemThemeQuery.addEventListener) {
         systemThemeQuery.addEventListener('change', onSystemThemeChange);
@@ -5680,8 +3150,13 @@ try {
     }
 } catch (e) { /* 环境不支持 matchMedia 时忽略 */ }
 
-chrome.storage.onChanged.addListener((changes) => {
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes[AI_CFG_KEY]) aiSyncConfig(changes[AI_CFG_KEY].newValue);
+    if (changes[PickcatUsage.key] && aiPetOpen && aiTabName === 'usage') aiLoadUsage();
     if (
+        changes.pickcatSiteTheme || changes.pickcat_dev_mode || changes.pickcatLogo || changes.pickcatLogoSplit ||
+        changes.pickcatLogoLight || changes.pickcatLogoDark ||
         changes.pickcatBgUrl || changes.pickcatBgBase64 || changes.pickcatMaskEnabled || 
         changes.pickcatCursor || changes.pickcatCustomCursor ||
         changes.pickcatHideCat || changes.pickcatKitten4 || 
@@ -5692,21 +3167,7 @@ chrome.storage.onChanged.addListener((changes) => {
     }
 });
 
-/* ==========================================================================
-   模块 9：内置 AI 助手（角色层 + 聊天面板 + 设置）
-   —— 角色：用户从 4 张内置图里挑一张，或自己上传；点击展开面板。
-   —— 面板两个 Tab：聊天（带当前页上下文）/ 统计（P3 接入）。
-   —— 网络：一律走 background 的 pickcat-ai 出口，content 不直接跨域。
-   ========================================================================== */
-
-/* 声明已上移到文件顶部（避免 TDZ） */
-
-function aiEsc(str) {
-    return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-}
-
+/* AI 助手。DOM 在 ui/assistant.js，网络与用量写入在 background.js。 */
 function aiNormalizeCfg(raw) {
     const c = Object.assign({}, AI_DEFAULT, raw || {});
     c.enabled = c.enabled === true;
@@ -5744,344 +3205,201 @@ function aiHasKey() {
     return aiCfg.enabled && !!String(aiCfg.key || '').trim();
 }
 
-/* ---------------- 页面上下文 ---------------- */
-
+// 从已渲染的正文中取可见文本。innerText 保留块边界，不在脱离页面的克隆上读取。
+function aiVisibleText(root, limit) {
+    if (!root || !root.getClientRects().length) return '';
+    return String(root.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, limit);
+}
 function aiPageContext(maxChars) {
-    const limit = maxChars || 6000;
-    const out = [];
-    const title = (document.querySelector('h1') || {}).textContent || document.title || '';
-    out.push('页面标题：' + String(title).trim().slice(0, 200));
-    out.push('页面地址：' + location.href);
-    let body = '';
     const root = document.querySelector('article') || document.querySelector('main') || document.body;
-    if (root) {
-        const clone = root.cloneNode(true);
-        clone.querySelectorAll('script,style,noscript,#pickcat-settings-host,#pickcat-pet-host').forEach(function (n) {
-            n.remove();
-        });
-        body = String(clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
-    }
-    if (body.length > limit) body = body.slice(0, limit) + '\n…（后文已截断）';
-    out.push('正文：\n' + body);
-    return out.join('\n');
+    const title = document.querySelector('h1')?.innerText || document.title;
+    return '页面标题：' + title.slice(0, 200) + '\n页面地址：' + location.href +
+        '\n正文：\n' + aiVisibleText(root, maxChars);
 }
 
-/* ---------------- 请求 ---------------- */
-
-let aiReqSeq = 0;
-let aiPendingId = '';
-let aiCancelled = false;
-
-function aiRequest(messages, opts) {
-    const o = opts || {};
-    const reqId = 'ai' + (++aiReqSeq) + '_' + Date.now();
-    return new Promise(function (resolve, reject) {
-        if (!aiHasKey()) {
-            reject(new Error('还没配置 API Key，先去「设置 → AI 助手」填一下喵'));
-            return;
-        }
-        let done = false;
-        const timer = setTimeout(function () {
-            if (done) return;
-            done = true;
-            aiPendingId = '';
-            reject(new Error('等太久了（45 秒），可能是网络或接口在排队'));
-        }, 45000);
-        try {
-            aiPendingId = reqId;
-            aiCancelled = false;
-            chrome.runtime.sendMessage({
-                type: 'pickcat-ai',
-                payload: {
-                    id: reqId,
-                    base: aiCfg.base,
-                    key: aiCfg.key,
-                    model: aiEffectiveModel(),
-                    messages: messages,
-                    maxTokens: o.maxTokens || 1200,
-                    temperature: typeof o.temperature === 'number' ? o.temperature : 0.3
-                }
-            }, function (res) {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
-                if (chrome.runtime.lastError) {
-                    reject(new Error(chrome.runtime.lastError.message || '扩展内部通信失败'));
-                    return;
-                }
-                if (!res || !res.ok) {
-                    reject(new Error((res && res.error) || '接口没有返回内容'));
-                    return;
-                }
-                aiPendingId = '';
-                resolve({
-                    text: String(res.text || '').trim(),
-                    usage: res.usage || null,
-                    model: res.model || aiEffectiveModel()
-                });
-            });
-        } catch (e) {
-            done = true;
-            clearTimeout(timer);
-            reject(e);
-        }
+/* 按任务关联请求与占位消息。一次停止只取消一个任务，离开页面则全部作废。 */
+function aiStartJob(kind) {
+    const job = {
+        id: 'ai-' + Date.now() + '-' + (++aiRequestSequence),
+        page: location.href, kind, controller: new AbortController()
+    };
+    aiJobs.set(kind, job);
+    return job;
+}
+function aiLive(job) {
+    return aiJobs.get(job.kind) === job && job.page === location.href &&
+        !job.controller.signal.aborted && aiCfg.enabled;
+}
+function aiCancel(kind, reason = '已停止') {
+    const job = aiJobs.get(kind);
+    if (!job) return;
+    aiJobs.delete(kind);
+    job.controller.abort();
+    if (job.message) Object.assign(job.message, { text: reason, pending: false, actions: [] });
+    aiPetPaint();
+}
+function aiCancelAll() {
+    for (const kind of [...aiJobs.keys()]) aiCancel(kind);
+    clearTimeout(aiAutoTimer);
+    aiEditHide();
+}
+function aiRequest(job, messages, options) {
+    return new Promise((resolve, reject) => {
+        if (!aiLive(job) || !aiHasKey()) return reject(new Error('请先启用助手并配置 API Key。'));
+        const signal = job.controller.signal;
+        const abort = () => {
+            try { chrome.runtime.sendMessage({ type: 'pickcat-ai-cancel', payload: { id: job.id } }); } catch {}
+            reject(new Error('已停止'));
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        chrome.runtime.sendMessage({
+            type: 'pickcat-ai',
+            payload: {
+                id: job.id, feature: options.feature || job.kind,
+                base: aiCfg.base, key: aiCfg.key, model: aiEffectiveModel(), messages,
+                maxTokens: options.maxTokens, temperature: options.temperature
+            }
+        }, res => {
+            signal.removeEventListener('abort', abort);
+            const error = chrome.runtime.lastError?.message;
+            if (error || !res?.ok) reject(new Error(error || res?.error || '接口没有返回内容'));
+            else resolve(res);
+        });
     });
 }
 
-function aiCancel() {
-    const id = aiPendingId;
-    if (!id) return;
-    aiCancelled = true;
+async function aiCopy(text) {
     try {
-        chrome.runtime.sendMessage({ type: 'pickcat-ai-cancel', payload: { id: id } });
-    } catch (e) {}
+        await navigator.clipboard.writeText(text);
+        pageToast('已复制。', { tone: 'ok' });
+    } catch {
+        pageToast('剪贴板不可用，请选中文字手动复制。', { tone: 'warn' });
+    }
+}
+function aiWarning(result, editing) {
+    const warnings = [];
+    if (result.finish_reason === 'length') warnings.push('回答已截断，请分段处理。');
+    else if (editing && result.finish_reason !== 'stop') warnings.push('无法确认回答完整，仅供预览和复制。');
+    if (result.recorded === false) warnings.push('用量保存失败，请检查扩展存储空间。');
+    return warnings.join(' ');
+}
+function aiPetBubble(role, text, meta = {}) {
+    const message = { role, text, ...meta };
+    aiChatLog.push(message);
+    if (aiChatLog.length > 40) {
+        const index = aiChatLog.findIndex(m => !m.pending);
+        if (index >= 0) aiChatLog.splice(index, 1);
+    }
+    aiPetPaint(true);
+    return message;
 }
 
-/* ---------------- 角色层 ---------------- */
+async function aiRunTask(kind, title, run) {
+    if (aiJobs.has(kind)) return;
+    if (!aiHasKey()) return aiPetBubble('err', '请在 AI 设置中启用助手并填写 API Key。');
+    if (kind === 'summary' || kind === 'polish') linkSetResult('');
+    const job = aiStartJob(kind);
+    job.message = aiPetBubble('ai', '正在处理…', {
+        title, pending: true, actions: [{ label: '停止', run: () => aiCancel(kind) }]
+    });
+    try {
+        const message = await run(job);
+        if (!aiLive(job)) return;
+        const { text, usage, note, warning, actions = [], plain, turn } = message;
+        Object.assign(job.message, {
+            text, usage, note, warning, plain, turn, pending: false,
+            actions: [{ label: '复制', run: () => aiCopy(text) }, ...actions]
+        });
+    } catch (error) {
+        if (aiLive(job)) Object.assign(job.message, {
+            role: 'err', text: error.message || '请求失败，请重试。', pending: false, actions: []
+        });
+    } finally {
+        if (aiJobs.get(kind) === job) {
+            aiJobs.delete(kind);
+            aiPetPaint();
+        }
+    }
+}
 
+function aiClearChat() {
+    aiCancelAll();
+    aiChatLog = [];
+    linkSetResult('');
+    aiPetPaint();
+}
+
+/* ---------------- 角色与全高抽屉 ---------------- */
 function aiPetBuild() {
-    if (aiPetHost && aiPetHost.isConnected) return aiPetRoot;
-
+    if (aiPetHost?.isConnected) return aiPetRoot;
+    if (!document.body) return null;
     const host = document.createElement('div');
     host.id = 'pickcat-pet-host';
-    host.style.cssText = 'all:initial;position:fixed;right:0;bottom:0;width:0;height:0;z-index:2147482999;';
     const root = host.attachShadow({ mode: 'open' });
-    root.innerHTML = [
-        '<style>',
-        '.pet-root{position:fixed;display:flex;flex-direction:column;gap:10px;',
-        '  font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#ebebeb;}',
-        '.pet-root[data-side="right"]{right:-26px;align-items:flex-end;}',
-        '.pet-root[data-side="left"]{left:-26px;align-items:flex-start;}',
-        '.pet-root[data-side="right"] .pet-btn:hover img{transform:translateX(-16px) scaleX(var(--pet-flip,1));}',
-        '.pet-root[data-side="left"] .pet-btn:hover img{transform:translateX(16px) scaleX(var(--pet-flip,1));}',
-        '.pet-btn{display:block;position:relative;z-index:1;padding:0;margin:0;border:0;background:transparent;cursor:grab;height:var(--pet-h,138px);opacity:var(--pet-op,1);',
-        '  transition:filter .2s ease;filter:drop-shadow(0 10px 22px rgba(0,0,0,.42));}',
-        '.pet-btn img{height:100%;width:auto;display:block;pointer-events:none;user-select:none;}',
-        '.pet-root .pet-btn img{transform:scaleX(var(--pet-flip,1));transition:transform .24s cubic-bezier(.22,.61,.36,1);}',
-        '.pet-btn:hover{filter:drop-shadow(0 14px 28px rgba(0,0,0,.5));}',
-        '.pet-root.busy .pet-btn{animation:petNod 1.1s ease-in-out infinite;}',
-        '@keyframes petNod{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.03)}}',
-        '.pet-panel{position:fixed;z-index:2;width:364px;height:486px;display:flex;flex-direction:column;overflow:hidden;border-radius:14px;',
-        '  opacity:0;visibility:hidden;pointer-events:none;transform:translateY(14px) scale(.985);',
-        '  transition:opacity .2s ease,transform .26s cubic-bezier(.22,.61,.36,1),visibility .2s;',
-        '  background:#1f1f1f;border:1px solid #2b2b2b;box-shadow:0 24px 64px rgba(0,0,0,.5);}',
-        '.pet-panel.open{opacity:1;visibility:visible;pointer-events:auto;transform:none;}',
-        '.pet-root.hop .pet-btn{animation:petHop .55s ease;}',
-        '@keyframes petHop{0%,100%{transform:translateY(0)}30%{transform:translateY(-9px) rotate(-5deg)}60%{transform:translateY(-3px) rotate(4deg)}}',
-        '.pp-use{margin-top:4px;font-size:10.5px;color:#7a7a7a;}',
-        '.pp-src{margin-top:2px;opacity:.85;}',
-        '.pet-root.pet-light .pp-src{color:#8a8a8a;}',
-        '.ps-sec{margin:12px 0 6px;font-size:11.5px;color:#8a8a8a;letter-spacing:.02em;}',
-        '.ps-sec:first-child{margin-top:0;}',
-        '.ps-dim{color:#8a8a8a;line-height:1.6;}',
-        '.ps-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}',
-        '.ps-cell{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:#262626;}',
-        '.ps-cell span{color:#8a8a8a;font-size:11.5px;}',
-        '.ps-cell b{font-size:12.5px;}',
-        '.ps-act{display:flex;gap:8px;margin-top:14px;}',
-        '.ps-btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid #3a3a3a;background:#2b2b2b;color:#ebebeb;font-size:12px;cursor:pointer;}',
-        '.ps-btn:hover{border-color:#fa322d;color:#fa322d;}',
-        '.ps-big{font-size:15px;margin:2px 0 8px;}',
-        '.ps-big b{font-size:22px;color:#fa322d;}',
-        '.ps-note{margin-top:10px;line-height:1.6;font-size:11px;color:#7a7a7a;}',
-        '.pp-stop{height:32px;padding:0 12px;border-radius:8px;border:1px solid #3a3a3a;background:#2b2b2b;color:#ebebeb;font-size:12px;cursor:pointer;}',
-        '.pp-stop:hover{border-color:#ef4444;color:#ef4444;}',
-        '.pet-root.pet-light .pet-panel{background:#fff;border-color:#e6e6e6;color:#1a1a1a;}',
-        '.pet-root.pet-light .pet-btn{background:transparent;}',
-        '.pet-root.pet-light .ps-sec,.pet-root.pet-light .ps-dim,.pet-root.pet-light .ps-note{color:#6f6f6f;}',
-        '.pet-root.pet-light .ps-cell{background:#f4f4f4;}',
-        '.pet-root.pet-light .ps-cell span{color:#6f6f6f;}',
-        '.pet-root.pet-light .ps-cell b{color:#1a1a1a;}',
-        '.pet-root.pet-light .ps-big{color:#1a1a1a;}',
-        '.pet-root.pet-light .ps-big b{color:#e02f2a;}',
-        '.pet-root.pet-light .ps-btn{background:#fff;border-color:#e2e2e2;color:#333;}',
-        '.pet-root.pet-light .ps-btn:hover{border-color:#fa322d;color:#fa322d;}',
-        '.pet-root.pet-light .pp-use{color:#9a9a9a;}',
-        '.pet-root.pet-light .pp-tip{color:#7a7a7a;}',
-        '.pet-root.pet-light .pp-msg.err{background:rgba(239,68,68,.1);color:#c0392b;}',
-        '.pet-root.pet-light .pp-stat{color:#4a4a4a;}',
-        '.pet-root.pet-light .pp-stat b{color:#1a1a1a;}',
-        '.pet-root.pet-light .pp-empty{color:#7a7a7a;}',
-        '.pp-quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px;flex:0 0 auto;}',
-        '.pet-tight .pp-quick,.pet-tight .pp-tip{display:none;}',
-        '.pet-root .pet-btn{transition:filter .2s ease,transform .24s cubic-bezier(.22,.61,.36,1);}',
-        '.pp-chip{height:26px;padding:0 9px;border-radius:13px;border:1px solid #3a3a3a;background:#262626;color:#d0d0d0;font-size:11.5px;cursor:pointer;}',
-        '.pp-chip[disabled]{opacity:.42;cursor:not-allowed;}',
-        '.pp-chip:hover{border-color:#fa322d;color:#fa322d;}',
-        '.pp-chip[disabled]{opacity:.45;cursor:default;}',
-        '.pet-root.pet-light .pp-chip{background:#f6f6f6;border-color:#e2e2e2;color:#444;}',
-        '.pet-root.pet-light .pp-chip:hover{border-color:#fa322d;color:#fa322d;}',
-        '.pp-card{align-self:stretch;background:#2b2b2b;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;}',
-        '.pet-root.pet-light .pp-card{background:#f4f4f4;color:#1a1a1a;}',
-        '.pp-card .ct{font-size:11.5px;color:#8a8a8a;margin-bottom:6px;}',
-        '.pp-card .ca{display:flex;gap:8px;justify-content:flex-end;margin-top:8px;}',
-        '.pp-card .ca button{height:26px;padding:0 10px;border-radius:7px;border:1px solid #3a3a3a;background:#262626;color:#e8e8e8;font-size:12px;cursor:pointer;}',
-        '.pp-card .ca button.pri{background:#fa322d;border-color:#fa322d;color:#fff;}',
-        '.pet-root.pet-light .pp-card .ca button{background:#fff;border-color:#e2e2e2;color:#333;}',
-
-        '.pp-head{display:flex;align-items:center;gap:6px;padding:10px 12px;flex:0 0 auto;border-bottom:1px solid #2b2b2b;}',
-        '.pet-root.pet-light .pp-head{border-color:#eee;}',
-        '.pp-tab{padding:6px 12px;border-radius:8px;font-size:13px;color:#b3b3b3;cursor:pointer;border:none;background:transparent;}',
-        '.pp-tab.on{background:rgba(250,50,45,.14);color:#fa322d;font-weight:600;}',
-        '.pp-close{margin-left:auto;width:28px;height:28px;border-radius:8px;border:none;background:transparent;color:#8a8a8a;cursor:pointer;font-size:16px;line-height:1;}',
-        '.pp-close:hover{background:rgba(255,255,255,.08);color:#ebebeb;}',
-        '.pp-body{flex:1;display:flex;flex-direction:column;min-height:0;}',
-        '.pp-list{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;}',
-        '.pp-msg{max-width:86%;padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;}',
-        '.pp-msg.me{align-self:flex-end;background:#fa322d;color:#fff;}',
-        '.pp-msg.ai{align-self:flex-start;background:#2b2b2b;color:#ebebeb;}',
-        '.pet-root.pet-light .pp-msg.ai{background:#f4f4f4;color:#1a1a1a;}',
-        '.pp-msg.err{align-self:flex-start;background:rgba(239,68,68,.14);color:#ff8d8d;}',
-        '.pp-tip{font-size:12px;color:#8a8a8a;padding:0 12px 8px;}',
-        '.pp-foot{border-top:1px solid #2b2b2b;padding:10px 12px;display:flex;gap:8px;align-items:flex-end;flex:0 0 auto;}',
-        '.pet-root.pet-light .pp-foot{border-color:#eee;}',
-        '.pp-input{flex:1;min-height:38px;max-height:96px;resize:none;border-radius:10px;border:1px solid #2b2b2b;background:#262626;',
-        '  color:#ebebeb;padding:9px 10px;font:13.5px/1.5 inherit;outline:none;}',
-        '.pet-root.pet-light .pp-input{background:#f7f7f7;border-color:#e6e6e6;color:#1a1a1a;}',
-        '.pp-input:focus{border-color:#fa322d;}',
-        '.pp-send{height:38px;padding:0 14px;border-radius:10px;border:none;background:#fa322d;color:#fff;font-weight:600;cursor:pointer;font-size:13px;}',
-        '.pp-send[disabled]{opacity:.5;cursor:default;}',
-        '.pp-stat{padding:14px;font-size:13px;color:#b3b3b3;line-height:1.9;}',
-        '.pp-stat b{color:#ebebeb;font-weight:600;}',
-        '.pp-empty{padding:24px 14px;font-size:13px;color:#8a8a8a;line-height:1.8;}',
-        '.pp-sum{margin-left:8px;border:none;background:transparent;color:#fa322d;font-size:12px;cursor:pointer;padding:0;}',
-        '.pp-sum:hover{text-decoration:underline;}',
-        '.pp-think{display:inline-flex;gap:5px;align-items:center;padding:12px 14px;}',
-        '.pp-think i{width:6px;height:6px;border-radius:50%;background:#8a8a8a;animation:ppDot 1.1s infinite ease-in-out;}',
-        '.pp-think i:nth-child(2){animation-delay:.16s;}',
-        '.pp-think i:nth-child(3){animation-delay:.32s;}',
-        '@keyframes ppDot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}',
-        '</style>',
-        '<div class="pet-root" id="petRoot">',
-        '  <div class="pet-panel" id="petPanel">',
-        '    <div class="pp-head">',
-        '      <button class="pp-tab on" data-tab="chat">聊天</button>',
-        '      <button class="pp-tab" data-tab="stat">统计</button>',
-        '      <button class="pp-close" id="petClose" title="收起">×</button>',
-        '    </div>',
-        '    <div class="pp-body" id="petChatWrap">',
-        '      <div class="pp-list" id="petList"></div>',
-        '      <div class="pp-tip"><span id="petTip">会把当前页面内容一起发给 AI</span><button class="pp-sum" id="petSum" style="display:none;">重新总结</button></div>',
-        '      <div class="pp-quick" id="petQuick">',
-        '        <button class="pp-chip" data-q="sum">总结本站</button>',
-        '        <button class="pp-chip" data-q="polish">润色全文</button>',
-        '        <button class="pp-chip" data-q="md">检查 MD</button>',
-        '        <button class="pp-chip" data-q="peer" id="petPeer" hidden>唤起 PickScribe</button>',
-        '        <button class="pp-chip" data-q="clear">清空对话</button>',
-        '      </div>',
-        '      <div class="pp-quick" id="petPeerActs" hidden></div>',
-        '      <div class="pp-foot">',
-        '        <textarea class="pp-input" id="petInput" placeholder="问点什么…（Enter 发送）" rows="1"></textarea>',
-        '        <button class="pp-stop" id="petStop" style="display:none;">停止</button>',
-        '        <button class="pp-send" id="petSend">发送</button>',
-        '      </div>',
-        '    </div>',
-        '    <div class="pp-body" id="petStatWrap" style="display:none;">',
-        '      <div class="pp-stat" id="petStat"></div>',
-        '    </div>',
-        '  </div>',
-        '  <button class="pet-btn" id="petBtn" title="PICKCAT Plus 助手"><img id="petImg" alt=""></button>',
-        '</div>'
-    ].join('');
-
+    PickcatAssistantUI.build(root);
     document.body.appendChild(host);
     aiPetHost = host;
     aiPetRoot = root;
-
-    root.getElementById('petBtn').addEventListener('click', function () {
-        if (aiDragState && aiDragState.moved) return;
-        aiPetOpen ? aiPetClose() : aiPetOpenPanel();
+    syncShadowTheme();
+    const el = id => root.getElementById(id);
+    el('petBtn').onclick = () => aiPetOpenPanel('chat');
+    el('petClose').onclick = aiPetClose;
+    el('petSettings').onclick = () => openSettingsEntry('ai');
+    el('petList').onclick = e => {
+        if (e.target.closest('[data-settings]')) openSettingsEntry('ai');
+    };
+    root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => aiPetSwitchTab(b.dataset.tab));
+    root.querySelectorAll('[data-days]').forEach(b => b.onclick = () => {
+        aiUsageDays = Number(b.dataset.days);
+        aiLoadUsage();
     });
-    root.getElementById('petSum').addEventListener('click', function () {
-        const id = aiPostId();
-        if (!id) return;
-        aiRunSummary(id, true);
-    });
-    root.getElementById('petClose').addEventListener('click', function () {
-        aiPetClose();
-    });
-    Array.prototype.forEach.call(root.querySelectorAll('.pp-tab'), function (btn) {
-        btn.addEventListener('click', function () {
-            aiPetSwitchTab(btn.getAttribute('data-tab'));
-        });
-    });
-    const quick = root.getElementById('petQuick');
-    if (quick) {
-        quick.addEventListener('click', function (ev) {
-            const b = ev.target && ev.target.closest ? ev.target.closest('.pp-chip') : null;
-            if (!b) return;
-            aiQuick(b.getAttribute('data-q'));
-        });
-    }
-    const send = root.getElementById('petSend');
-    send.addEventListener('click', aiPetSend);
-    const stop = root.getElementById('petStop');
-    if (stop) stop.addEventListener('click', aiCancel);
-    const input = root.getElementById('petInput');
-    input.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' && !ev.shiftKey) {
-            ev.preventDefault();
-            aiPetSend();
-        }
-    });
-    input.addEventListener('input', function () {
+    el('petClear').onclick = aiClearChat;
+    el('petQuick').onclick = e => {
+        const action = e.target.closest('[data-q]')?.dataset.q;
+        if (action) aiQuick(action);
+    };
+    el('petSend').onclick = () => aiPetSend();
+    el('petStop').onclick = () => aiCancel('chat');
+    const input = el('petInput');
+    input.onkeydown = e => {
+        if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        aiPetSend();
+    };
+    input.oninput = () => {
         input.style.height = 'auto';
-        input.style.height = Math.min(96, input.scrollHeight) + 'px';
-    });
-    aiPetBindDrag(root.getElementById('petBtn'));
+        input.style.height = input.scrollHeight + 'px';
+    };
+    aiPetBindDrag(el('petBtn'));
     window.addEventListener('resize', aiPetOnResize);
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && aiPetOpen && !e.isComposing && !e.defaultPrevented) aiPetClose();
+    });
+    aiPetApplyLook();
     aiPetApplyPos();
     aiPetApplyImage();
-    aiPetApplyLook();
-    aiPetPaint();
-    // 首次进入编辑页：等用户第一次点进正文再弹一次（比定时器可靠，也不会和页面重渲染打架）
-    try {
-        if (aiCfg.enabled && aiCfg.editor && !aiEditorTipScheduled) {
-            aiEditorTipScheduled = true;
-            const onFirstFocus = function (ev) {
-                const el = ev && ev.target;
-                const inEditor = el && el.nodeType === 1 && AI_EDIT_SELECTORS.some(function (sel) {
-                    try { return el.matches(sel) || (el.closest && el.closest(sel)); } catch (e) { return false; }
-                });
-                if (!inEditor) return;
-                document.removeEventListener('focusin', onFirstFocus, true);
-                try {
-                    chrome.storage.local.get(['pickcat_ai_editor_tip'], function (res) {
-                        if (res && res.pickcat_ai_editor_tip) return;
-                        try { chrome.storage.local.set({ pickcat_ai_editor_tip: 1 }); } catch (e) {}
-                        // 等这次点击的 mousedown/mouseup 走完再开，否则会被页面自己的点击处理立刻收掉
-                        setTimeout(function () {
-                            try {
-                                aiPetOpen = false;
-                                aiPetOpenPanel();
-                                aiPetBubble('ai', '在这个页面选中一段文字，会弹出「润色 / 纠错」；想整篇处理，用面板下面的「润色全文 / 检查 MD」喵。');
-                            } catch (e) {}
-                        }, 220);
-                    });
-                } catch (e) {}
-            };
-            document.addEventListener('focusin', onFirstFocus, true);
-        }
-    } catch (e) {}
+    linkPaintPeer();
     return root;
 }
 
 function aiPetBindDrag(btn) {
-    let downAt = 0, sx = 0, sy = 0, offX = 0, offY = 0, w0 = 0, h0 = 0;
-
+    let sx, sy, offX, offY;
+    let suppressClick = false;
+    btn.addEventListener('click', ev => {
+        if (suppressClick && ev.detail) ev.stopImmediatePropagation();
+        suppressClick = false;
+    }, true);
     btn.addEventListener('pointerdown', function (ev) {
         if (ev.button !== 0) return;
         const root = aiPetRoot && aiPetRoot.querySelector('.pet-root');
         if (!root) return;
         const r = root.getBoundingClientRect();
         aiDragState = { moved: false, id: ev.pointerId };
-        downAt = Date.now();
+        suppressClick = false;
         sx = ev.clientX;
         sy = ev.clientY;
         offX = ev.clientX - r.left;
         offY = ev.clientY - r.top;
-        w0 = r.width;
-        h0 = r.height;
         try { btn.setPointerCapture(ev.pointerId); } catch (e) {}
     });
 
@@ -6108,17 +3426,16 @@ function aiPetBindDrag(btn) {
         if (!moved) return;
         const root = aiPetRoot.querySelector('.pet-root');
         if (!root) return;
-        const cx = ev.clientX;
-        const cy = ev.clientY;
-        const side = cx < window.innerWidth / 2 ? 'left' : 'right';
-        const ratio = Math.max(0.04, Math.min(0.84, (cy - h0 / 2) / window.innerHeight));
+        suppressClick = true;
+        const side = ev.clientX < window.innerWidth / 2 ? 'left' : 'right';
+        const ratio = (ev.clientY - offY) / Math.max(1, window.innerHeight);
         aiPetPlace(side, ratio);
-        try { chrome.storage.local.set({ [AI_PET_POS_KEY]: { side: side, ratio: ratio } }); } catch (e) {}
-        if (aiPetOpen) { try { aiPetOpenPanel(); } catch (e) {} }
+        try { chrome.storage.local.set({ [AI_PET_POS_KEY]: { side, ratio: aiPetRatio } }); } catch {}
     });
 
     btn.addEventListener('pointercancel', function () {
         aiDragState = null;
+        aiPetOnResize();
         btn.style.cursor = 'grab';
     });
 }
@@ -6127,20 +3444,20 @@ function aiPetPlace(side, ratio) {
     if (!aiPetRoot) return;
     const root = aiPetRoot.querySelector('.pet-root');
     if (!root) return;
-    const s2 = side === 'left' ? 'left' : 'right';
-    const r = Math.max(0.04, Math.min(0.84, typeof ratio === 'number' ? ratio : 0.6));
-    root.setAttribute('data-side', s2);
-    root.style.top = Math.round(r * window.innerHeight) + 'px';
-    root.style.bottom = 'auto';
-    root.style.left = s2 === 'left' ? '-26px' : 'auto';
-    root.style.right = s2 === 'right' ? '-26px' : 'auto';
-    try { aiPetSetFlip(); } catch (e) {}
+    const edge = aiCfg.petSide === 'auto' ? side : aiCfg.petSide;
+    const left = edge === 'left';
+    aiPetRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0.6;
+    root.dataset.side = left ? 'left' : 'right';
+    const maxTop = Math.max(0, window.innerHeight - aiCfg.petSize);
+    root.style.top = Math.min(maxTop, Math.round(aiPetRatio * window.innerHeight)) + 'px';
+    root.style.left = left ? '-12px' : 'auto';
+    root.style.right = left ? 'auto' : '-12px';
+    aiPetRoot.getElementById('petPanel').classList.toggle('panel-left', left);
+    aiPetSetFlip();
 }
 
 function aiPetApplyPos() {
     if (!aiPetRoot) return;
-    // 用户把方向钉死了就别用上次拖出来的位置覆盖它
-    if (aiCfg.petSide === 'left' || aiCfg.petSide === 'right') return;
     try {
         chrome.storage.local.get([AI_PET_POS_KEY], function (res) {
             const p = (res && res[AI_PET_POS_KEY]) || null;
@@ -6165,13 +3482,7 @@ function aiPetApplyLook() {
     if (!root) return;
     root.style.setProperty('--pet-h', (aiCfg.petSize || 138) + 'px');
     root.style.setProperty('--pet-op', String(aiCfg.petOpacity == null ? 1 : aiCfg.petOpacity));
-    const side = aiCfg.petSide;
-    if (side === 'left' || side === 'right') {
-        const vh = Math.max(1, window.innerHeight);
-        const ratio = Math.max(0.04, Math.min(0.84, root.getBoundingClientRect().top / vh));
-        aiPetPlace(side, ratio);
-    }
-    aiPetSetFlip();
+    aiPetPlace(root.dataset.side, aiPetRatio);
 }
 
 function aiPetSetFlip() {
@@ -6186,15 +3497,6 @@ function aiPetSetFlip() {
     root.style.setProperty('--pet-flip', String(flip));
 }
 
-function aiPetApplyTheme() {
-    if (!aiPetRoot) return;
-    const root = aiPetRoot.querySelector('.pet-root');
-    if (!root) return;
-    let dark = true;
-    try { dark = isDarkMode(); } catch (e) {}
-    root.classList.toggle('pet-light', !dark);
-}
-
 function aiPetHop() {
     if (!aiPetRoot) return;
     const root = aiPetRoot.querySelector('.pet-root');
@@ -6205,359 +3507,146 @@ function aiPetHop() {
     setTimeout(function () { root.classList.remove('hop'); }, 700);
 }
 
-/** 窗口尺寸变了（含移动端转屏）：面板是 fixed 且高度按角色位置算的，得重新摆一次 */
 function aiPetOnResize() {
-    if (!aiPetOpen) return;
-    clearTimeout(aiPetResizeTimer);
-    aiPetResizeTimer = setTimeout(function () {
-        if (!aiPetOpen) return;
-        try { aiPetOpenPanel(); } catch (e) {}
-    }, 160);
+    if (aiPetRoot) aiPetPlace(aiPetRoot.getElementById('petRoot').dataset.side, aiPetRatio);
 }
 
-/* 面板开在角色上方。以前是「固定 486 高、塞不下就扔到角色下面」，在笔记本
-   这种矮屏上会落进屏幕中段、再和角色重叠，靠把角色瞬移几百像素来躲开 —— 就是
-   用户说的「飞天」。现在改成：先看上下哪边有余量，面板高度跟着余量收（聊天区
-   本来就是 flex + 滚动），角色尽量一动不动。 */
-function aiPetFitPanel(panelEl, rootEl) {
-    // 面板永远开在角色旁边，角色自己不动 —— 以前「塞不下就把角色瞬移过去」，
-    // 在矮窗口里就表现为角色突然飞走。现在改成：面板挑上下空间更大的一侧，
-    // 高度跟着空间收缩（聊天区本来就是 flex + 滚动）；真挤到重叠时，
-    // 由 .pet-panel 的 z-index 盖在角色前面，看着就是角色从面板后面探出头。
-    if (!panelEl) return null;
-    const vh = Math.max(320, window.innerHeight || 0);
-    const maxH = 486, minH = 140, gap = 8, margin = 8;
-    const rr = rootEl ? rootEl.getBoundingClientRect() : null;
-    const hasPet = !!(rr && rr.height);
-    const petTop = hasPet ? rr.top : vh - 160;
-    const petBottom = hasPet ? rr.bottom : vh - 22;
-    const above = petTop - gap - margin;
-    const below = vh - margin - (petBottom + gap);
-    const useAbove = above >= below;
-    const room = Math.max(above, below);
-    const h = Math.max(minH, Math.min(maxH, room, vh - margin * 2));
-    let top = useAbove ? petTop - gap - h : petBottom + gap;
-    top = Math.max(margin, Math.min(vh - h - margin, top));
-    panelEl.style.height = Math.round(h) + 'px';
-    panelEl.style.top = Math.round(top) + 'px';
-    panelEl.style.bottom = 'auto';
-    // 太矮就别摆快捷按钮了，保住输入框和发送按钮
-    panelEl.classList.toggle('pet-tight', h < 220);
-    return { top: Math.round(top), height: Math.round(h), petTop: petTop, petBottom: petBottom };
-}
-
-function aiPetOpenPanel() {
-    aiPetBuild();
+function aiPetOpenPanel(tab = 'chat', automatic = false) {
+    if (!aiPetBuild()) return;
+    if (!automatic) window.PC?.closePanel();
+    hidePageToast();
     aiPetOpen = true;
-    aiPetApplyTheme();
-    const panelEl = aiPetRoot.getElementById('petPanel');
-    const rootEl = aiPetRoot.querySelector('.pet-root');
-    const side = (rootEl && rootEl.getAttribute('data-side')) || 'right';
-    panelEl.style.bottom = 'auto';
-    if (side === 'left') { panelEl.style.left = '16px'; panelEl.style.right = 'auto'; }
-    else { panelEl.style.right = '16px'; panelEl.style.left = 'auto'; }
-    panelEl.classList.add('open');
-    aiPetRefreshQuick();
-    aiPetFitPanel(panelEl, rootEl);
-    const sumBtn = aiPetRoot.getElementById('petSum');
-    if (sumBtn) sumBtn.style.display = aiPostId() ? 'inline' : 'none';
-    aiPetPaint();
-    setTimeout(function () {
-        const input = aiPetRoot && aiPetRoot.getElementById('petInput');
-        if (input && !aiChatLog.length) input.focus();
-    }, 60);
+    const panel = aiPetRoot.getElementById('petPanel');
+    panel.inert = false;
+    panel.classList.add('open');
+    aiPetRoot.getElementById('petRoot').hidden = true;
+    syncShadowTheme();
+    aiPetSwitchTab(tab);
+    if (!automatic) {
+        const focus = tab === 'chat' && aiHasKey() ? 'petInput' : 'petClose';
+        aiPetRoot.getElementById(focus).focus({ preventScroll: true });
+    }
 }
-
 function aiPetClose() {
     aiPetOpen = false;
+    clearTimeout(aiUsageTimer);
     if (!aiPetRoot) return;
     const panel = aiPetRoot.getElementById('petPanel');
-    if (panel) panel.classList.remove('open');
+    aiPetRoot.getElementById('petNotice').hidden = true;
+    panel.inert = true;
+    panel.classList.remove('open');
+    aiPetRoot.getElementById('petRoot').hidden = !aiCfg.enabled || !aiCfg.petOn;
 }
-
-function aiPetToggle(force) {
-    const want = typeof force === 'boolean' ? force : !aiPetOpen;
-    if (want) aiPetOpenPanel();
-    else aiPetClose();
+function aiPetSwitchTab(tab) {
+    aiTabName = tab;
+    const usage = tab === 'usage';
+    aiPetRoot.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+    aiPetRoot.getElementById('petChatWrap').hidden = usage;
+    aiPetRoot.getElementById('petStatWrap').hidden = !usage;
+    clearTimeout(aiUsageTimer);
+    if (usage) aiLoadUsage();
+    else {
+        aiPetRefreshQuick();
+        aiPetPaint();
+    }
 }
-
-function aiPetSwitchTab(name) {
+let aiUsageRead = 0;
+function aiLoadUsage() {
+    const read = ++aiUsageRead;
+    chrome.storage.local.get([PickcatUsage.key], res => {
+        const error = chrome.runtime.lastError;
+        if (read !== aiUsageRead || !aiPetOpen || aiTabName !== 'usage') return;
+        if (error) {
+            aiPetRoot.getElementById('petStat').textContent = '读取用量失败，请重新打开用量页。';
+            return;
+        }
+        PickcatAssistantUI.dashboard(aiPetRoot, res[PickcatUsage.key], aiUsageDays);
+        clearTimeout(aiUsageTimer);
+        const midnight = new Date();
+        midnight.setHours(24, 0, 0, 0);
+        aiUsageTimer = setTimeout(aiLoadUsage, Math.max(1000, midnight - Date.now()));
+    });
+}
+function aiPetPaint(scroll = false) {
     if (!aiPetRoot) return;
-    Array.prototype.forEach.call(aiPetRoot.querySelectorAll('.pp-tab'), function (b) {
-        b.classList.toggle('on', b.getAttribute('data-tab') === name);
-    });
-    const chat = aiPetRoot.getElementById('petChatWrap');
-    const stat = aiPetRoot.getElementById('petStatWrap');
-    if (chat) chat.style.display = name === 'chat' ? 'flex' : 'none';
-    if (stat) stat.style.display = name === 'stat' ? 'flex' : 'none';
-    if (name === 'stat') aiPetPaintStat();
+    const el = id => aiPetRoot.getElementById(id);
+    const busy = aiJobs.has('chat');
+    const ready = aiHasKey();
+    el('petModel').textContent = aiEffectiveModel();
+    el('petInput').disabled = !ready;
+    el('petSend').disabled = !ready;
+    el('petSend').hidden = busy;
+    el('petStop').hidden = !busy;
+    el('petClear').disabled = !aiChatLog.length;
+    el('petQuick').hidden = !ready;
+    const list = el('petList');
+    const end = scroll || list.scrollHeight - list.scrollTop - list.clientHeight < 36;
+    const top = list.scrollTop;
+    if (!aiChatLog.length) list.innerHTML = PickcatAssistantUI.welcome(ready);
+    else list.replaceChildren(...aiChatLog.map(PickcatAssistantUI.message));
+    list.scrollTop = end ? list.scrollHeight : top;
 }
 
-function aiPetBubble(role, text, meta) {
-    aiChatLog.push({
-        role: role,
-        text: String(text || ''),
-        usage: (meta && meta.usage) || null,
-        note: (meta && meta.note) || ''
-    });
-    if (aiChatLog.length > 40) aiChatLog = aiChatLog.slice(-40);
+function aiPetMount() {
+    if (!aiPetRoot && (!aiCfg.enabled || !aiCfg.petOn)) return;
+    if (!aiPetBuild()) return;
+    aiPetRoot.getElementById('petRoot').hidden = !aiCfg.enabled || !aiCfg.petOn || aiPetOpen;
+    aiPetApplyLook();
+    aiPetApplyImage();
     aiPetPaint();
 }
-
-function aiPetPaint() {
-    if (!aiPetRoot) return;
-    const list = aiPetRoot.getElementById('petList');
-    if (!list) return;
-    if (!aiChatLog.length) {
-        list.innerHTML = aiHasKey()
-            ? '<div class="pp-empty">我是 PICKCAT Plus 的助手喵。<br>可以直接问我这页讲了什么、这个功能怎么用。<br>输入框上方那行说明：会把当前页正文一起发过去。</div>'
-            : '<div class="pp-empty">还没配置 API Key。<br>打开右侧设置面板 → 「AI 助手」，填一个就能用。<br>支持 DeepSeek / Moonshot / OpenAI 兼容接口。</div>';
-        return;
-    }
-    const thinking = aiThinking
-        ? '<div class="pp-msg ai pp-think"><i></i><i></i><i></i></div>'
-        : '';
-    list.innerHTML = aiChatLog.map(function (m) {
-        const cls = m.role === 'me' ? 'me' : (m.role === 'err' ? 'err' : 'ai');
-        const use = (m.usage && (m.usage.in || m.usage.out))
-            ? '<div class="pp-use">↑' + (m.usage.in || 0) + ' · ↓' + (m.usage.out || 0) + ' tokens</div>'
-            : '';
-        const note = m.note ? '<div class="pp-use pp-src">' + aiEsc(m.note) + '</div>' : '';
-        return '<div class="pp-msg ' + cls + '">' + aiEsc(m.text) + use + note + '</div>';
-    }).join('') + thinking;
-    list.scrollTop = list.scrollHeight;
-}
-
-const AI_DAILY_KEY = 'pickcat_ai_daily';
-let aiDayTs = Date.now();
-let aiDayTimer = null;
-
-function aiTodayKey() {
-    const d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
-}
-
-function aiDailyRead() {
-    try {
-        const o = JSON.parse(localStorage.getItem(AI_DAILY_KEY) || '{}');
-        return o && typeof o === 'object' ? o : {};
-    } catch (e) { return {}; }
-}
-
-function aiDailyFlush() {
-    const gap = Date.now() - aiDayTs;
-    aiDayTs = Date.now();
-    if (gap <= 0 || gap > 3600000) return;
-    const o = aiDailyRead();
-    const k = aiTodayKey();
-    o[k] = (o[k] || 0) + gap;
-    const keys = Object.keys(o).sort();
-    while (keys.length > 14) {
-        const drop = keys.shift();
-        if (drop !== k) delete o[drop];
-    }
-    try { localStorage.setItem(AI_DAILY_KEY, JSON.stringify(o)); } catch (e) {}
-}
-
-function aiTodayMinutes() {
-    aiDailyFlush();
-    const o = aiDailyRead();
-    const ms = (o[aiTodayKey()] || 0) + (Date.now() - aiDayTs);
-    return Math.max(0, Math.round(ms / 60000));
-}
-
-let aiStatData = null;
-let aiStatError = '';
-let aiStatBusy = false;
-let aiStatAt = 0;
-
-function aiPageUserId() {
-    const m = String(location.pathname || '').match(/\/profile\/([0-9a-f-]{8,})/i);
-    if (m) return m[1];
-    try {
-        const links = document.querySelectorAll('a[href*="/profile/"]');
-        for (let i = 0; i < links.length; i++) {
-            const mm = String(links[i].getAttribute('href') || '').match(/\/profile\/([0-9a-f-]{8,})/i);
-            if (mm) return mm[1];
-        }
-    } catch (e) {}
-    return '';
-}
-
-function aiStatNums(obj, out, depth) {
-    if (!obj || typeof obj !== 'object' || (depth || 0) > 4) return out;
-    Object.keys(obj).forEach(function (k) {
-        const v = obj[k];
-        if (v && typeof v === 'object') { aiStatNums(v, out, (depth || 0) + 1); return; }
-        if (typeof v !== 'number') return;
-        if (!/level|exp|quota|remain|left|limit|used|score|point/i.test(k)) return;
-        out.push({ key: k, value: v });
-    });
-    return out;
-}
-
-async function aiStatLoad(force) {
-    if (aiStatBusy) return;
-    if (!force && aiStatData && Date.now() - aiStatAt < 60000) return;
-    aiStatBusy = true;
-    aiStatError = '';
-    const out = {};
-    try {
-        try {
-            const r = await fetch('/api/v1/session', { credentials: 'include', cache: 'no-store' });
-            if (r.ok) out.session = await r.json();
-            else if (r.status === 401) out.needLogin = true;
-        } catch (e) {}
-
-        const uid = (out.session && out.session.user && out.session.user.id) || aiPageUserId();
-        if (uid) {
-            try {
-                const r2 = await fetch('/api/v1/users/' + uid, { credentials: 'include', cache: 'no-store' });
-                if (r2.ok) out.user = await r2.json();
-            } catch (e) {}
-        }
-
-        out.levelsDenied = true;
-
-        if (!out.session && !out.user) {
-            aiStatError = out.needLogin
-                ? '没有登录态：站点只给已登录用户返回数据，登录后刷新页面再试'
-                : '这一页没有读到用户数据（去个人主页或刷新看看）';
-        } else {
-            aiStatData = out;
-            aiStatAt = Date.now();
-        }
-    } catch (e) {
-        aiStatError = (e && e.message) || '读取失败';
-    } finally {
-        aiStatBusy = false;
-    }
-}
-
-function aiPetPaintStat() {
-    if (!aiPetRoot) return;
-    const box = aiPetRoot.getElementById('petStat');
-    if (!box) return;
-    const mins = Math.max(0, Math.round((Date.now() - aiSessionStart) / 60000));
-    const turns = aiChatLog.filter(function (m) { return m.role === 'me'; }).length;
-    const rows = [];
-    rows.push('<div class="ps-sec">本机统计</div>');
-    rows.push('<div>今天：<b>' + aiTodayMinutes() + ' 分钟</b></div>');
-    rows.push('<div>本次停留：<b>' + mins + ' 分钟</b> · 对话 <b>' + turns + ' 条</b></div>');
-    rows.push('<div>模型：<b>' + aiEsc(aiEffectiveModel()) + '</b></div>');
-
-    rows.push('<div class="ps-sec">站点数据</div>');
-    if (aiStatBusy) {
-        rows.push('<div class="ps-dim">读取中…</div>');
-    } else if (aiStatError) {
-        rows.push('<div class="ps-dim">' + aiEsc(aiStatError) + '</div>');
-    } else if (!aiStatData) {
-        rows.push('<div class="ps-dim">还没有读取</div>');
-    } else {
-        const sess = aiStatData.session || null;
-        const u = aiStatData.user || null;
-        const me = (sess && sess.user) || null;
-        const lv = (u && u.level && u.level.current) || (me && me.level && me.level.current);
-        if (lv !== undefined && lv !== null) {
-            rows.push('<div class="ps-big">Lv.<b>' + lv + '</b></div>');
-        }
-        if (me && typeof me.tokenBalance === 'number') {
-            rows.push('<div>代币余额：<b>' + me.tokenBalance + '</b></div>');
-        }
-        if (u && u.stats) {
-            rows.push('<div class="ps-grid">' + [
-                ['帖子', u.stats.topics],
-                ['回复', u.stats.replies],
-                ['关注', u.stats.following],
-                ['粉丝', u.stats.followers]
-            ].filter(function (p) { return typeof p[1] === 'number'; }).map(function (p) {
-                return '<div class="ps-cell"><span>' + p[0] + '</span><b>' + p[1] + '</b></div>';
-            }).join('') + '</div>');
-        }
-        if (aiStatData.needLogin) {
-            rows.push('<div class="ps-note">未登录：现在只显示公开资料；代币余额、等级成长这些要登录后才读得到。</div>');
-        }
-        if (aiStatData.levelsDenied) {
-            rows.push('<div class="ps-note">等级成长 / 行为额度：站点把它们放在管理员权限下（community.level.manage），普通账号读不到，这块先只能显示等级本身。</div>');
-        }
-    }
-    rows.push('<div class="ps-act">'
-        + '<button class="ps-btn" id="petStatReload">刷新</button>'
-        + (aiStatData ? '<button class="ps-btn" id="petStatRaw">复制原始数据</button>' : '')
-        + '</div>');
-    box.innerHTML = rows.join('');
-    const reload = aiPetRoot.getElementById('petStatReload');
-    if (reload) reload.onclick = function () { aiStatLoad(true).then(function () { aiPetPaintStat(); }); };
-    const raw = aiPetRoot.getElementById('petStatRaw');
-    if (raw) raw.onclick = function () {
-        try { copyText(JSON.stringify(aiStatData.json, null, 2)); } catch (e) {}
-    };
-    if (!aiStatData && !aiStatError && !aiStatBusy) {
-        aiStatLoad(false).then(function () { aiPetPaintStat(); });
-    }
-}
-
-/* ---------------- 快捷动作（全文级） ---------------- */
 
 function aiFullTextEl() {
     const list = ['textarea#post-content', 'textarea[name="content"]', '.ProseMirror', '.pcr-editor', '[contenteditable="true"]'];
-    for (let i = 0; i < list.length; i++) {
-        const el = document.querySelector(list[i]);
-        if (el) return el;
+    for (const selector of list) {
+        for (const el of document.querySelectorAll(selector)) {
+            if (el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden') return el;
+        }
     }
     return null;
 }
 
-function aiFullText() {
-    const el = aiFullTextEl();
-    if (!el) return '';
-    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return String(el.value || '');
-    return String(el.innerText || el.textContent || '');
+function aiReadText(el) {
+    return el ? (el.tagName === 'TEXTAREA' ? el.value : el.innerText || '') : '';
 }
 
-function aiReplaceFullText(text) {
-    const el = aiFullTextEl();
-    if (!el) return false;
-    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-        const proto = Object.getPrototypeOf(el);
-        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-        if (desc && desc.set) desc.set.call(el, text);
-        else el.value = text;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        return true;
+function aiAreaWritable(el, page, before) {
+    return el?.isConnected && el.tagName === 'TEXTAREA' && !el.readOnly && !el.disabled &&
+        location.href === page && el.value === before;
+}
+function aiApplyText(el, text) {
+    if (el.maxLength >= 0 && text.length > el.maxLength) {
+        pageToast('超过输入框字数限制，未替换。', { tone: 'warn' });
+        return false;
     }
-    el.textContent = text;
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
 }
 
-function aiPetCard(title, text, actions) {
-    if (!aiPetRoot) return;
-    const list = aiPetRoot.getElementById('petList');
-    if (!list) return;
-    const card = document.createElement('div');
-    card.className = 'pp-card';
-    const ct = document.createElement('div');
-    ct.className = 'ct';
-    ct.textContent = title;
-    card.appendChild(ct);
-    const body = document.createElement('div');
-    body.textContent = text;
-    card.appendChild(body);
-    if (actions && actions.length) {
-        const row = document.createElement('div');
-        row.className = 'ca';
-        actions.forEach(function (a) {
-            const b = document.createElement('button');
-            b.textContent = a.label;
-            if (a.pri) b.className = 'pri';
-            b.addEventListener('click', function () { a.run(); });
-            row.appendChild(b);
-        });
-        card.appendChild(row);
+function aiWriteArticle(snapshot, next, message) {
+    const { el, before, page, version } = snapshot;
+    next = next.replace(/\r\n?/g, '\n');
+    if (el !== aiFullTextEl() || version !== aiContextVersion || !aiAreaWritable(el, page, before)) {
+        pageToast('原稿或页面已变化，请重新润色。', { tone: 'warn' });
+        return;
     }
-    list.appendChild(card);
-    list.scrollTop = list.scrollHeight;
+    if (!aiApplyText(el, next)) return;
+    const restore = () => {
+        if (version !== aiContextVersion || el !== aiFullTextEl() || !aiAreaWritable(el, page, next)) {
+            pageToast('替换后正文有改动，请复制原稿再对照。', { tone: 'warn' });
+            return;
+        }
+        if (!aiApplyText(el, before)) return;
+        message.actions = message.actions.slice(0, 1);
+        message.note = '已恢复替换前的原稿';
+        aiPetPaint();
+    };
+    message.note = '已替换全文。清空对话或离开前请检查原稿。';
+    message.actions = [message.actions[0], { label: '恢复原稿', pri: true, run: restore },
+        { label: '复制原稿', run: () => aiCopy(before) }];
+    aiPetPaint();
 }
 
 // 「润色全文 / 检查 MD」只对发帖 / 编辑页有意义 —— 判断当前页面有没有可写的正文。
@@ -6582,171 +3671,85 @@ function aiPetRefreshQuick() {
         const q = b.getAttribute('data-q');
         if (q === 'polish' || q === 'md') b.hidden = !can;
     });
+    quick.querySelector('[data-q="sum"]').textContent = aiPostId() ? '总结本帖' : '总结本页';
 }
 
 async function aiQuick(action) {
-    if (action === 'clear') {
-        aiChatLog.length = 0;
-        aiPetPaint();
-        return;
-    }
     if (action === 'peer') {
-        if (!linkApiHas('ai.open')) {
-            aiPetBubble('err', '没连上 PickScribe 的开放接口，先把它的新版装上并刷新这页喵。');
-            return;
-        }
         try {
             await linkApiSend('ai.open', { mode: 'writer' }, 8000);
-            aiPetBubble('ai', '已经让 PickScribe 打开写作助手了喵。');
-        } catch (e) {
-            aiPetBubble('err', linkApiErrText(e));
-        }
+            linkApiShowMsg('已请求打开 PickScribe 写作助手。', true);
+        } catch (e) { linkApiShowMsg(linkApiErrText(e), false); }
         return;
     }
-    if (!aiHasKey()) {
-        aiPetBubble('err', '还没填 API Key，去设置面板的「AI 助手」里填一下喵。');
-        return;
-    }
-    if (action === 'sum') {
-        const pid = aiPostId();
-        if (pid) { aiRunSummary(pid, true); return; }
-        const ctx = aiPageContext(9000);
-        aiPetBubble('me', '总结当前页面');
-        aiPetBubble('ai', '正在读这一页…');
-        aiThinking = true;
-        aiPetPaint();
-        try {
-            const r = await aiRequest([
-                { role: 'system', content: aiSystemPrompt() },
-                { role: 'user', content: '用一句话加 3~5 条要点总结下面这一页。\n\n' + ctx }
-            ], { maxTokens: 900 });
-            aiChatLog.pop();
-            aiPetBubble('ai', r.text, r.usage);
-        } catch (e) {
-            aiChatLog.pop();
-            aiPetBubble('err', e.message || String(e));
-        } finally {
-            aiThinking = false;
-            aiPetPaint();
-        }
-        return;
-    }
-
-    const full = aiFullText().trim();
-    if (!full) {
-        aiPetBubble('err', action === 'md' ? '这个页面没找到可检查的正文。' : '这个页面没找到可润色的正文（要在发帖 / 编辑页）。');
-        return;
-    }
-    if (full.length > 12000) {
-        aiPetBubble('err', '正文太长了（超过 12000 字），先分段处理喵。');
-        return;
-    }
+    if (action === 'sum') return aiRunSummary(aiPostId(), true);
+    const el = aiFullTextEl();
+    const full = aiReadText(el);
+    if (!full.trim()) return aiPetBubble('err', '未找到正文，请先在编辑页输入内容。');
+    if (full.length > 12000) return aiPetBubble('err', '正文超过 12000 字，请分段处理。');
+    const snapshot = { el, before: full, page: location.href, version: aiContextVersion };
     const isMd = action === 'md';
-    aiPetBubble('me', isMd ? '检查全文 Markdown' : '润色全文');
-    aiPetBubble('ai', '正在处理，稍等…');
-    aiThinking = true;
-    aiPetPaint();
-    try {
+    return aiRunTask(isMd ? 'markdown' : 'polish', isMd ? 'Markdown 检查' : '全文润色', async job => {
         const sys = isMd
             ? '你是 Markdown 校对员。检查下面全文的 Markdown 语法与排版问题：标题层级、列表与缩进、代码块闭合、链接与图片语法、多余空行等。只列出问题清单（每条一行，指出位置与原写法），不要重写全文，不要输出代码块。'
             : '你是中文写作编辑。在不改变原意、不改变 Markdown 结构的前提下润色下面全文：修掉病句与错别字、把啰嗦的表达收紧。只输出润色后的完整全文，不要任何解释、不要加代码块。';
-        const r = await aiRequest([
+        const r = await aiRequest(job, [
             { role: 'system', content: sys },
             { role: 'user', content: full }
         ], { temperature: isMd ? 0.2 : 0.45, maxTokens: 2400 });
-        aiChatLog.pop();
-        aiThinking = false;
-        aiPetPaint();
-        const out = String(r.text || '').trim();
-        try { linkApi.lastResult = out; linkApiPaint(); } catch (e) { }
-        const acts = [{ label: '复制', run: function () { try { navigator.clipboard.writeText(out); } catch (e) {} } }];
-        if (!isMd) {
-            acts.push({
-                label: '替换全文',
-                pri: true,
-                run: function () {
-                    if (aiReplaceFullText(out)) aiPetBubble('ai', '已替换全文，不满意可以 Ctrl+Z 撤回喵。');
-                }
-            });
+        const actions = [];
+        let warning = aiWarning(r, true);
+        if (aiLive(job) && !isMd && r.finish_reason === 'stop') {
+            if (el !== aiFullTextEl() || aiReadText(el) !== full) {
+                warning += ' 原稿已变化，请重新润色。';
+            } else if (el.tagName !== 'TEXTAREA' || el.readOnly || el.disabled) {
+                warning += ' 为保留原有排版和图片，此处仅提供复制。';
+            } else {
+                linkSetResult(r.text);
+                actions.push({ label: '替换全文', pri: true, run: () => aiWriteArticle(snapshot, r.text, job.message) });
+            }
         }
-        aiPetCard((isMd ? 'MD 检查结果' : '润色结果') + (r.usage ? '　↑' + r.usage.in + ' · ↓' + r.usage.out + ' tokens' : ''), out, acts);
-    } catch (e) {
-        aiChatLog.pop();
-        aiThinking = false;
-        aiPetPaint();
-        aiPetBubble('err', e.message || String(e));
-    }
-}
-
-function aiPetSend() {
-    if (!aiPetRoot || aiPetBusy) return;
-    const input = aiPetRoot.getElementById('petInput');
-    const text = String((input && input.value) || '').trim();
-    if (!text) return;
-    if (!aiHasKey()) {
-        aiPetBubble('err', '还没配置 API Key，先去「设置 → AI 助手」填一下喵');
-        return;
-    }
-    input.value = '';
-    input.style.height = 'auto';
-    aiPetBubble('me', text);
-    aiPetBusy = true;
-    const root = aiPetRoot.querySelector('.pet-root');
-    if (root) root.classList.add('busy');
-    const sendBtn = aiPetRoot.getElementById('petSend');
-    if (sendBtn) sendBtn.disabled = true;
-
-    aiThinking = true;
-    aiPetPaint();
-    const messages = [{
-        role: 'system',
-        content: aiSystemPrompt()
-    }, {
-        role: 'user',
-        content: '当前页面内容如下：\n\n' + aiPageContext(6000) + '\n\n我的问题：' + text
-    }];
-
-    const stopBtn = aiPetRoot.getElementById('petStop');
-    if (stopBtn) stopBtn.style.display = 'inline-block';
-
-    aiRequest(messages, { maxTokens: 900 }).then(function (res) {
-        const reply = (res && res.text) || '';
-        aiPetBubble('ai', reply || '（空回复）', { usage: res && res.usage });
-    }).catch(function (err) {
-        const msg = (err && err.message) || '请求失败';
-        aiPetBubble(aiCancelled ? 'err' : 'err', aiCancelled ? '已停止' : msg);
-    }).then(function () {
-        aiThinking = false;
-        aiCancelled = false;
-        aiPetPaint();
-        aiPetBusy = false;
-        if (root) root.classList.remove('busy');
-        if (sendBtn) sendBtn.disabled = false;
-        if (stopBtn) stopBtn.style.display = 'none';
+        return { text: r.text, usage: r.usage, warning, actions, plain: !isMd };
     });
 }
 
-function aiPetMount() {
-    if (!aiCfg.enabled || !aiCfg.petOn) {
-        aiPetDestroy();
-        return;
+function aiPetSend(retry) {
+    if (!aiPetRoot || aiJobs.has('chat') || !aiHasKey()) return;
+    const input = aiPetRoot.getElementById('petInput');
+    const question = retry || input.value.trim();
+    if (!question) return;
+    if (!retry) {
+        input.value = '';
+        input.style.height = '';
     }
-    aiPetBuild();
-    aiPetApplyPos();
-    if (!aiDayTimer) aiDayTimer = setInterval(aiDailyFlush, 30000);
-    aiPetApplyImage();
-    aiPetApplyTheme();
-    aiPetApplyLook();
-    try { linkPaintPeer(); } catch (e) { }
+    // 只携带当前页面最近的完整问答，不发送其他页面原文、状态或错误提示。
+    const history = [];
+    let remaining = 6000;
+    for (const msg of aiChatLog.slice().reverse()) {
+        if (!msg.turn || msg.turn.page !== location.href || msg.turn.version !== aiContextVersion) continue;
+        if (retry && msg.turn.question === question) continue;
+        remaining -= msg.turn.question.length + msg.text.length;
+        if (remaining < 0 || history.length >= 8) break;
+        history.unshift({ role: 'user', content: msg.turn.question }, { role: 'assistant', content: msg.text });
+    }
+    aiPetBubble('me', question);
+    return aiRunTask('chat', 'AI 助手', async job => {
+        const res = await aiRequest(job, [
+            { role: 'system', content: aiSystemPrompt() },
+            ...history,
+            { role: 'user', content: '当前页面内容如下：\n\n' + aiPageContext(6000) + '\n\n我的问题：' + question }
+        ], { maxTokens: 900 });
+        return {
+            text: res.text, usage: res.usage, warning: aiWarning(res),
+            turn: res.finish_reason === 'length' ? null : { question, page: job.page, version: aiContextVersion },
+            actions: [{ label: '重新生成', run: () => {
+                if (job.page === location.href) aiPetSend(question);
+                else pageToast('页面已变化，请重新提问。');
+            } }]
+        };
+    });
 }
 
-function aiPetDestroy() {
-    try { window.removeEventListener('resize', aiPetOnResize); } catch (e) {}
-    if (aiPetHost && aiPetHost.parentNode) aiPetHost.parentNode.removeChild(aiPetHost);
-    aiPetHost = null;
-    aiPetRoot = null;
-    aiPetOpen = false;
-}
 
 /* ---------------- 编辑器选区辅助（P4） ---------------- */
 const AI_EDIT_HOST_ID = 'pickcat-edit-host';
@@ -6829,8 +3832,6 @@ function aiEditUndock(keep) {
 /** 把「润色 / 纠错」塞进编辑器浮条，尺寸/配色跟着浮条走，看起来是同一组按钮 */
 function aiEditDock(floatEl) {
     if (!floatEl || floatEl.querySelector('[data-pc-ai-dock]')) return;
-    const sep = document.createElement('span');
-    sep.className = 'sep';
     const wrap = document.createElement('span');
     wrap.setAttribute('data-pc-ai-dock', '1');
     wrap.style.cssText = 'display:inline-flex;align-items:center;gap:2px;';
@@ -6841,7 +3842,7 @@ function aiEditDock(floatEl) {
         b.setAttribute('data-pc-ai-mode', mode);
         b.textContent = m.label;
         b.title = m.tip + '（AI）';
-        b.style.cssText = 'width:auto;padding:0 8px;font-size:12.5px;';
+        b.style.cssText = 'width:auto;padding:0 8px;font-size:12px;';
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function (e) {
             e.preventDefault();
@@ -6850,7 +3851,6 @@ function aiEditDock(floatEl) {
         });
         wrap.appendChild(b);
     });
-    floatEl.appendChild(sep);
     floatEl.appendChild(wrap);
 }
 
@@ -6874,27 +3874,32 @@ function aiEditEnsureHost() {
     aiEditHost.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483006;';
     const sh = aiEditHost.attachShadow({ mode: 'open' });
     sh.innerHTML = [
-        '<style>',
-        '.bar,.box{position:fixed;pointer-events:auto;font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;}',
-        '.bar{display:flex;gap:2px;padding:3px;background:#1f1f1f;border:1px solid #333;border-radius:9px;box-shadow:0 10px 26px rgba(0,0,0,.45);}',
-        '.bar button{border:0;background:transparent;color:#e8e8e8;font:13px/1 inherit;padding:7px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;}',
-        '.bar button:hover{background:#333;}',
-        '.bar button[data-m="md"]{color:#f0b429;}',
-        '.box{width:min(420px,92vw);max-height:52vh;overflow:auto;padding:10px 12px;background:#1f1f1f;border:1px solid #333;border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.5);color:#e8e8e8;white-space:pre-wrap;}',
-        '.box .rd{font-size:12px;color:#9a9a9a;margin-bottom:6px;}',
-        '.box .rt{font-size:13.5px;line-height:1.65;}',
-        '.box .rf{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;}',
-        '.box .rf button{border:1px solid #3a3a3a;background:#262626;color:#e8e8e8;font:12.5px/1 inherit;padding:7px 12px;border-radius:7px;cursor:pointer;}',
-        '.box .rf button.pri{background:#fa322d;border-color:#fa322d;color:#fff;}',
-        '.box .rf button:hover{filter:brightness(1.12);}',
-        '.box.err .rt{color:#ffb4b0;}',
-        '</style>',
+        '<style>', PickcatAssistantUI.tokens,
+        `
+        .bar,.box { position: fixed; pointer-events: auto; font: 13px/1.6 system-ui, -apple-system, sans-serif;
+            color: var(--text-main); background: var(--bg-glass); border: 1px solid var(--border);
+            border-radius: var(--radius-card); box-shadow: var(--float-shadow); }
+        .bar { gap: 4px; padding: 4px; }
+        .bar button,.rf button { padding: 8px 12px; border-radius: var(--radius-ctl); }
+        .bar button:hover,.rf button:hover { background: var(--bg-card); }
+        .box { width: min(420px, 92vw); max-height: 52dvh; overflow: auto; padding: 16px; }
+        .rd { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+        .rt { overflow-wrap: anywhere; white-space: pre-wrap; }
+        .rf { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+        .rf button { font-size: 12px; border: 1px solid var(--border-ctl); }
+        .rf button.pri { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+        .box.err .rt { color: var(--danger); }
+        </style>`,
         '<div class="bar" id="bar" style="display:none">',
         '<button data-m="polish">润色</button><button data-m="fix">纠错</button>',
         '</div>',
         '<div class="box" id="box" style="display:none"></div>'
     ].join('');
-    (document.body || document.documentElement).appendChild(aiEditHost);
+    if (document.body) document.body.appendChild(aiEditHost);
+    syncShadowTheme();
+    sh.getElementById('box').addEventListener('mousedown', e => {
+        if (e.target.closest('button')) e.preventDefault();
+    });
     sh.getElementById('bar').addEventListener('mousedown', function (e) { e.preventDefault(); });
     sh.getElementById('bar').addEventListener('click', function (e) {
         const b = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -6904,7 +3909,13 @@ function aiEditEnsureHost() {
 }
 
 function aiEditHide() {
+    clearTimeout(aiEditTimer);
     aiEditState = null;
+    if (aiEditBusy) {
+        aiCancel('edit');
+        aiEditBusy = false;
+        aiEditPaintBusy(false);
+    }
     try { aiEditUndock(null); } catch (e) {}
     if (!aiEditHost) return;
     const sh = aiEditHost.shadowRoot;
@@ -6969,25 +3980,28 @@ function aiEditPaintBusy(on) {
     });
     if (on) {
         const box = sh.getElementById('box');
-        const r = aiEditState ? aiEditState.rect : { left: 120, top: 120 };
         box.className = 'box';
         box.innerHTML = '<div class="rd">正在处理…</div><div class="rt"><i></i></div>';
-        box.style.left = Math.max(8, Math.round(r.left)) + 'px';
-        box.style.top = Math.round(r.bottom + 42) + 'px';
         box.style.display = 'block';
+        aiEditPlaceBox();
     }
 }
 
-function aiEditResult(mode, text, usage) {
+function aiEditResult(mode, text, result) {
+    const st = aiEditState;
+    if (!st) return;
     if (!aiEditHost) return;
     const sh = aiEditHost.shadowRoot;
     const box = sh.getElementById('box');
     const bar = sh.getElementById('bar');
     const m = AI_EDIT_MODES[mode];
-    const failed = /^出错了/.test(text);
+    const failed = !result;
+    const canApply = !failed && m.apply && result.finish_reason === 'stop' && (st.isArea ||
+        (st.range.startContainer === st.range.endContainer && st.range.startContainer.nodeType === Node.TEXT_NODE));
     box.className = failed ? 'box err' : 'box';
-    const useTxt = usage ? ('　↑' + (usage.in || 0) + ' · ↓' + (usage.out || 0) + ' tokens') : '';
-    box.innerHTML = '';
+    const useTxt = failed ? '' : '　' + PickcatAssistantUI.usageText(result.usage) + ' ' +
+        (aiWarning(result, true) || (m.apply && !canApply ? '选区跨越格式边界，仅可复制。' : ''));
+    box.replaceChildren();
     const rd = document.createElement('div');
     rd.className = 'rd';
     rd.textContent = failed ? '没成功' : ((mode === 'md' ? 'MD 检查结果' : m.label + '结果') + useTxt);
@@ -7007,85 +4021,90 @@ function aiEditResult(mode, text, usage) {
         b.addEventListener('click', fn);
         rf.appendChild(b);
     }
-    addBtn('关闭', '', function () { box.style.display = 'none'; });
+    addBtn('关闭', '', aiEditHide);
     if (!failed) {
-        addBtn('复制', '', function () {
-            try {
-                navigator.clipboard.writeText(text);
-                pageToast('已复制修改后的内容', 'ok');
-            } catch (e) {
-                pageToast('复制失败，手动选一下喵', 'warn');
-            }
-        });
-        if (m.apply) {
-            addBtn('替换选中', 'pri', function () { aiEditReplace(text); });
-        }
+        addBtn('复制', '', () => aiCopy(text));
+        if (canApply) addBtn('替换选中', 'pri', () => aiEditReplace(st, text));
     }
-
-    const r = aiEditState ? aiEditState.rect : { left: 120, bottom: 120 };
-    const vh = window.innerHeight;
-    box.style.left = Math.max(8, Math.round(r.left)) + 'px';
-    let top = Math.round(r.bottom + 42);
     box.style.display = 'block';
-    const bh = box.offsetHeight || 160;
-    if (top + bh > vh - 8) top = Math.max(8, Math.round(r.top - bh - 8));
-    box.style.top = top + 'px';
     bar.style.display = 'none';
+    aiEditPlaceBox();
 }
 
-function aiEditReplace(text) {
-    const st = aiEditState;
-    if (!st) { pageToast('选区已经变了，重新选一下喵', 'warn'); return; }
+function aiEditPlaceBox() {
+    if (!aiEditState || !aiEditHost) return;
+    const box = aiEditHost.shadowRoot.getElementById('box');
+    const r = aiEditAnchorRect(aiEditState.el);
+    const clamp = (x, max) => Math.max(8, Math.min(Math.round(x), max - 8));
+    const left = clamp(r.left, innerWidth - box.offsetWidth);
+    const below = r.bottom + 8;
+    const top = below + box.offsetHeight > innerHeight - 8 ? r.top - 8 - box.offsetHeight : below;
+    box.style.left = left + 'px';
+    box.style.top = clamp(top, innerHeight - box.offsetHeight) + 'px';
+}
+function aiSameSelection(st) {
+    if (!st || !st.el.isConnected || st.page !== location.href) return false;
     const el = st.el;
-    try {
-        if (st.isArea) {
-            el.focus();
-            if (typeof el.setRangeText === 'function' && st.end > st.start) {
-                el.setRangeText(text, st.start, st.end, 'end');
-            } else {
-                el.value = text;
-            }
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-        } else {
-            el.focus();
-            const range = st.range;
-            if (!range) throw new Error('no range');
-            range.deleteContents();
-            const node = document.createTextNode(text);
-            range.insertNode(node);
-            const after = document.createRange();
-            after.setStartAfter(node);
-            after.collapse(true);
-            const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(after);
-            el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
-        }
-        pageToast('已替换成 AI 修改后的内容', 'ok');
-        aiEditHide();
-    } catch (e) {
-        pageToast('替换失败：' + (e && e.message ? e.message : e), 'warn');
+    if (st.isArea) {
+        return aiAreaWritable(el, st.page, st.before) && el.selectionStart === st.start && el.selectionEnd === st.end;
     }
+    const sel = window.getSelection();
+    if (!sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return false;
+    const live = sel.getRangeAt(0);
+    return sel.toString() === st.raw && live.startContainer === st.range.startContainer &&
+        live.endContainer === st.range.endContainer && live.startOffset === st.range.startOffset &&
+        live.endOffset === st.range.endOffset;
+}
+function aiEditReplace(st, text) {
+    if (st !== aiEditState || !aiSameSelection(st)) {
+        pageToast('选区已变化，请重新选择。', { tone: 'warn' });
+        return;
+    }
+    text = text.replace(/\r\n?/g, '\n');
+    const replacement = st.raw.match(/^\s*/)[0] + text.trim() + st.raw.match(/\s*$/)[0];
+    const el = st.el;
+    if (st.isArea) {
+        const next = st.before.slice(0, st.start) + replacement + st.before.slice(st.end);
+        if (!aiApplyText(el, next)) return;
+        el.focus();
+        el.setSelectionRange(st.start + replacement.length, st.start + replacement.length);
+    } else {
+        // 只改一个文本节点内的选区，绝不跨图片、标签或段落删除内容。
+        const range = st.range;
+        if (range.startContainer !== range.endContainer || range.startContainer.nodeType !== Node.TEXT_NODE) return;
+        range.startContainer.replaceData(range.startOffset, range.endOffset - range.startOffset, replacement);
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: replacement }));
+    }
+    aiEditHide();
+    pageToast('已替换选中的文字。', { tone: 'ok' });
 }
 
-function aiEditRun(mode) {
+async function aiEditRun(mode) {
     const m = AI_EDIT_MODES[mode];
     const st = aiEditState;
-    if (!m || !st || aiEditBusy) return;
-    if (!aiHasKey()) { pageToast('还没配置 API Key，先去「设置 → AI 助手」填一下喵', 'warn'); return; }
+    if (!m || !aiHasKey() || !aiSameSelection(st) || aiEditBusy) return;
+    clearTimeout(aiEditTimer);
+    const job = aiStartJob('edit');
     aiEditBusy = true;
     aiEditPaintBusy(true);
-    aiRequest([
-        { role: 'system', content: m.sys },
-        { role: 'user', content: st.text }
-    ], { temperature: mode === 'md' ? 0.2 : 0.5, maxTokens: 1200 }).then(function (res) {
-        aiEditResult(mode, String((res && res.text) || '').trim(), res && res.usage);
-    }, function (err) {
-        aiEditResult(mode, '出错了：' + (err && err.message ? err.message : err), null);
-    }).then(function () {
-        aiEditBusy = false;
-        aiEditPaintBusy(false);
-    });
+    try {
+        const result = await aiRequest(job, [
+            { role: 'system', content: m.sys },
+            { role: 'user', content: st.text }
+        ], { feature: mode === 'md' ? 'markdown' : mode === 'fix' ? 'correction' : 'selection',
+            temperature: mode === 'md' ? 0.2 : 0.5, maxTokens: 1200 });
+        if (!aiLive(job) || st !== aiEditState) return;
+        if (!aiSameSelection(st)) { aiEditHide(); return; }
+        aiEditResult(mode, result.text, result);
+    } catch (err) {
+        if (aiLive(job) && st === aiEditState) aiEditResult(mode, err.message, null);
+    } finally {
+        if (aiJobs.get('edit') === job) {
+            aiJobs.delete('edit');
+            aiEditBusy = false;
+            aiEditPaintBusy(false);
+        }
+    }
 }
 
 function aiEditCapture() {
@@ -7093,7 +4112,9 @@ function aiEditCapture() {
     aiEditTimer = setTimeout(function () {
         try {
             if (!aiCfg.editor || !aiCfg.enabled || !aiHasKey()) { aiEditHide(); return; }
+            if (aiSameSelection(aiEditState)) return;
             const el = aiEditTarget();
+            aiEditHide();
             if (!el) { aiEditHide(); return; }
             const isArea = el.tagName === 'TEXTAREA' || el.tagName === 'INPUT';
             let text = '';
@@ -7112,8 +4133,9 @@ function aiEditCapture() {
                 if (text.trim().length < 2) { aiEditHide(); return; }
                 range = sel.getRangeAt(0).cloneRange();
             }
-            if (text.length > 4000) { aiEditHide(); return; }
-            aiEditState = { el: el, isArea: isArea, start: start, end: end, range: range, text: text.trim(), rect: aiEditAnchorRect(el) };
+            if (text.length > 4000 || text.trim().length < 2 || (range && !el.contains(range.commonAncestorContainer))) return;
+            aiEditState = { el, isArea, start, end, range, text: text.trim(), raw: text,
+                page: location.href, before: isArea ? el.value : null, rect: aiEditAnchorRect(el) };
             aiEditShowBar();
         } catch (e) {}
     }, 200);
@@ -7134,301 +4156,23 @@ function aiEditBind() {
         if (t && t.closest && t.closest('[data-pc-ai-dock]')) return;
         if (!aiEditHost.contains(t)) aiEditHide();
     }, true);
-    window.addEventListener('scroll', function () { if (aiEditState) aiEditShowBar(); }, true);
+    const reposition = () => {
+        if (!aiEditState) return;
+        aiEditState.rect = aiEditAnchorRect(aiEditState.el);
+        const box = aiEditHost.shadowRoot.getElementById('box');
+        if (box.style.display === 'block') aiEditPlaceBox();
+        else aiEditShowBar();
+    };
+    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
 }
-
-try { aiEditBind(); } catch (e) {}
 
 function aiApplyCfg(next) {
-    aiCfg = aiNormalizeCfg(next);
-    try { aiEditBind(); } catch (e) {}
-    if (!aiCfg.enabled || !aiCfg.editor) { try { aiEditHide(); } catch (e) {} }
-    try { chrome.storage.local.set({ [AI_CFG_KEY]: aiCfg }); } catch (e) {}
-    aiPetMount();
-    try { aiPetApplyLook(); } catch (e) {}
+    aiSyncConfig(next);
+    chrome.storage.local.set({ [AI_CFG_KEY]: aiCfg });
 }
 
-/* ---------------- 设置页：AI 助手 ---------------- */
-
-function buildAiTab(root) {
-    const pane = root.getElementById('tab-ai');
-    if (!pane) return null;
-    const E = function (id) { return root.getElementById(id); };
-
-    pane.innerHTML = [
-        '<div class="section-title">AI 助手</div>',
-        '<div class="row-card">',
-        '  <div class="row-info"><div class="row-title">启用 AI 助手</div><div class="row-desc">页面右下角会出现角色，点它就能聊天</div></div>',
-        '  <label class="toggle-switch"><input type="checkbox" id="aiEnabled"><span class="toggle-slider"></span></label>',
-        '</div>',
-
-        '<div class="row-card">',
-        '  <div class="row-info"><div class="row-title">显示角色</div><div class="row-desc">只想用别的功能时可以关掉</div></div>',
-        '  <label class="toggle-switch"><input type="checkbox" id="aiPetOn"><span class="toggle-slider"></span></label>',
-        '</div>',
-
-        '<div class="section-title">角色形象</div>',
-        '<div class="row-card" style="flex-direction:column; align-items:stretch;">',
-        '  <div id="aiPets" style="display:grid; grid-template-columns:repeat(4,1fr); gap:10px;"></div>',
-        '  <div style="display:flex; gap:8px; margin-top:12px;">',
-        '    <input type="file" id="aiPetFile" accept="image/*" style="display:none;">',
-        '    <button class="btn-secondary" id="aiPetUpload" style="flex:1;">上传自己的图</button>',
-        '    <button class="btn-secondary" id="aiPetReset" style="flex:1;">用回内置</button>',
-        '  </div>',
-        '  <div class="row-desc" style="margin-top:8px; font-size:12px; color:var(--text-muted);">图片会被压到 512px 宽再存本地，不会上传到任何服务器。</div>',
-        '</div>',
-
-        '<div class="section-title">角色外观</div>',
-        '<div class="row-card" style="flex-direction:column; align-items:stretch; gap:10px;">',
-        '  <div class="row-line"><span class="rl-label">大小</span><input type="range" id="aiPetSize" min="60" max="260" step="2"><span class="rl-val" id="aiPetSizeVal">138px</span></div>',
-        '  <div class="row-line"><span class="rl-label">不透明度</span><input type="range" id="aiPetOpacity" min="0.2" max="1" step="0.05"><span class="rl-val" id="aiPetOpacityVal">100%</span></div>',
-        '  <div class="row-line"><span class="rl-label">贴在</span><select id="aiPetSide"><option value="auto">跟随拖动</option><option value="right">右边</option><option value="left">左边</option></select></div>',
-        '  <div class="row-line"><span class="rl-label">翻转</span><select id="aiPetMirror"><option value="auto">跟随方向</option><option value="on">翻转</option><option value="off">不翻转</option></select></div>',
-        '</div>',
-        '<div class="section-title">正文来源</div>',
-        '<div class="row-card" style="flex-direction:column; align-items:stretch; gap:8px;">',
-        '  <div class="seg" id="aiSrcSeg" role="group" aria-label="AI 总结的正文来源">',
-        '    <button type="button" class="seg-btn on" data-src="peer" aria-pressed="true">优先 PickScribe</button>',
-        '    <button type="button" class="seg-btn" data-src="self" aria-pressed="false">只用本扩展</button>',
-        '  </div>',
-        '  <div class="row-desc" id="aiSrcNow" style="font-size:12px; color:var(--text-muted);">当前：优先用 PickScribe 的正文，读不到再回落</div>',
-        '  <div class="row-desc" style="font-size:12px; color:var(--text-muted);">装了 PickScribe 4.x 时，它会把自己解析好的 Markdown 给我们，比从页面里抠更准；没装、被拒或超时就自动回落到本扩展读页面。</div>',
-        '</div>',
-        '<div class="section-title">接口</div>',
-        '<div class="row-card" style="flex-direction:column; align-items:stretch; gap:10px;">',
-        '  <div class="input-group"><input type="password" id="aiKey" placeholder="API Key（sk-...）"></div>',
-        '  <div class="input-group"><select id="aiModel"></select></div>',
-        '  <div class="input-group"><input type="text" id="aiModelCustom" placeholder="或直接填模型名（例如 qwen-plus、glm-4）"></div>',
-        '  <div class="input-group"><input type="text" id="aiBase" placeholder="接口地址，默认 https://api.deepseek.com/chat/completions"></div>',
-        '  <div style="display:flex; gap:8px;">',
-        '    <button class="btn-primary" id="aiSave" style="flex:1;">保存</button>',
-        '    <button class="btn-secondary" id="aiClear" style="flex:1;">清空 Key</button>',
-        '  </div>',
-        '  <div class="row-desc" style="font-size:12px; color:var(--text-muted);">Key 只存本机 chrome.storage，请求经扩展后台发出，不经过任何中转。DeepSeek / Moonshot / 通义 / 智谱这类 OpenAI 兼容接口都能用。</div>',
-        '</div>',
-
-        '<div class="section-title">提示词</div>',
-        '<div class="row-card" style="flex-direction:column; align-items:stretch; gap:8px;">',
-        '  <div class="row-desc" style="font-size:12px; color:var(--text-muted);">系统提示词 —— 决定它用什么语气、什么身份回答</div>',
-        '  <textarea id="aiSysPrompt" rows="3" style="width:100%; box-sizing:border-box; border-radius:8px; border:1px solid var(--border-ctl); background:var(--bg-sunken); color:var(--text-main); padding:9px 10px; font:13px/1.6 inherit; resize:vertical;"></textarea>',
-        '  <div class="row-desc" style="font-size:12px; color:var(--text-muted);">总结提示词 —— 用 {content} 代表正文，不写就用默认那套</div>',
-        '  <textarea id="aiSumPrompt" rows="3" style="width:100%; box-sizing:border-box; border-radius:8px; border:1px solid var(--border-ctl); background:var(--bg-sunken); color:var(--text-main); padding:9px 10px; font:13px/1.6 inherit; resize:vertical;"></textarea>',
-        '  <div style="display:flex; gap:8px;">',
-        '    <button class="btn-secondary" id="aiPromptReset" style="flex:1;">恢复默认提示词</button>',
-        '    <button class="btn-secondary" id="aiSumCacheClear" style="flex:1;">清空总结缓存</button>',
-        '  </div>',
-        '</div>',
-
-        '<div class="section-title">附加功能</div>',
-        '<div class="row-card">',
-        '  <div class="row-info"><div class="row-title">进帖自动总结</div><div class="row-desc">打开帖子时角色自动跳出来总结（P2）</div></div>',
-        '  <label class="toggle-switch"><input type="checkbox" id="aiAutosum"><span class="toggle-slider"></span></label>',
-        '</div>',
-        '<div class="row-card">',
-        '  <div class="row-info"><div class="row-title">保存总结内容</div><div class="row-desc">开着时同一篇只总结一次（P2）</div></div>',
-        '  <label class="toggle-switch"><input type="checkbox" id="aiSumcache"><span class="toggle-slider"></span></label>',
-        '</div>',
-        '<div class="row-card">',
-        '  <div class="row-info"><div class="row-title">编辑器辅助</div><div class="row-desc">修错字 / 检查 Markdown / 润色选中段落（P4）</div></div>',
-        '  <label class="toggle-switch"><input type="checkbox" id="aiEditor"><span class="toggle-slider"></span></label>',
-        '</div>'
-    ].join('');
-
-    const petBox = E('aiPets');
-    petBox.innerHTML = AI_PET_CHOICES.map(function (p, i) {
-        return '<button class="ai-pet" data-pick="' + p + '" style="padding:0;border-radius:10px;overflow:hidden;cursor:pointer;' +
-            'border:2px solid var(--border);background:var(--bg-sunken);height:72px;">' +
-            '<img src="' + safeGetURL(p) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block;"></button>';
-    }).join('');
-
-    const modelSel = E('aiModel');
-    modelSel.innerHTML = AI_MODELS.map(function (m) {
-        return '<option value="' + m + '">' + m + '</option>';
-    }).join('');
-
-    function paintPetPick() {
-        Array.prototype.forEach.call(petBox.querySelectorAll('.ai-pet'), function (b) {
-            const on = !aiCfg.petImg && b.getAttribute('data-pick') === aiCfg.petPick;
-            b.style.borderColor = on ? 'var(--primary)' : 'var(--border)';
-        });
-    }
-
-    // 滑动条左侧「已选」段长度：把当前值换算成 0–100%，写进 --fill 给 CSS 画轨道
-    function paintRange(el) {
-        if (!el) return;
-        const min = Number(el.min) || 0;
-        const max = Number(el.max) || 100;
-        const v = Number(el.value);
-        const pct = max === min ? 0 : ((v - min) / (max - min)) * 100;
-        el.style.setProperty('--fill', Math.max(0, Math.min(100, pct)) + '%');
-    }
-
-    function syncPetRangeLabels() {
-        const sizeEl = E('aiPetSize');
-        const opaEl = E('aiPetOpacity');
-        paintRange(sizeEl);
-        paintRange(opaEl);
-        E('aiPetSizeVal').textContent = (Number(sizeEl.value) || 138) + 'px';
-        E('aiPetOpacityVal').textContent = Math.round((Number(opaEl.value) || 1) * 100) + '%';
-    }
-
-    // 下拉被换成自绘按钮后，直接改 select.value 不会刷新按钮上的文字，这里补一次同步
-    function syncDDText(sel) {
-        if (!sel) return;
-        const wrap = sel.closest ? sel.closest('.dd') : null;
-        const btn = wrap && wrap.querySelector('.dd-btn');
-        const opt = sel.options[sel.selectedIndex];
-        if (btn && opt) btn.textContent = opt.textContent;
-    }
-
-    function fill() {
-        E('aiEnabled').checked = aiCfg.enabled === true;
-        E('aiPetOn').checked = aiCfg.petOn !== false;
-        E('aiKey').value = aiCfg.key || '';
-        E('aiModel').value = aiCfg.model;
-        E('aiBase').value = aiCfg.base;
-        E('aiModelCustom').value = aiCfg.modelCustom || '';
-        E('aiSysPrompt').value = aiCfg.systemPrompt || '';
-        E('aiSumPrompt').value = aiCfg.sumPrompt || '';
-        E('aiAutosum').checked = aiCfg.autosum === true;
-        E('aiSumcache').checked = aiCfg.sumcache !== false;
-        E('aiEditor').checked = aiCfg.editor === true;
-        E('aiPetSize').value = String(aiCfg.petSize || 138);
-        E('aiPetOpacity').value = String(aiCfg.petOpacity == null ? 1 : aiCfg.petOpacity);
-        E('aiPetSide').value = aiCfg.petSide || 'auto';
-        E('aiPetMirror').value = aiCfg.petMirror || 'auto';
-        syncPetRangeLabels();
-        syncDDText(E('aiPetSide'));
-        syncDDText(E('aiPetMirror'));
-        paintPetPick();
-    }
-
-    E('aiEnabled').addEventListener('change', function (e) {
-        aiCfg.enabled = e.target.checked === true;
-        aiApplyCfg(aiCfg);
-        pageToast(aiCfg.enabled ? 'AI 助手已开启，右下角点我喵' : 'AI 助手已关闭', { ms: 2400, tone: aiCfg.enabled ? 'ok' : 'info' });
-    });
-
-    ['aiPetSize', 'aiPetOpacity', 'aiPetSide', 'aiPetMirror'].forEach(function (id) {
-        E(id).addEventListener('change', function () {
-            aiCfg.petSize = Number(E('aiPetSize').value) || 138;
-            aiCfg.petOpacity = Number(E('aiPetOpacity').value);
-            aiCfg.petSide = E('aiPetSide').value;
-            aiCfg.petMirror = E('aiPetMirror').value;
-            aiApplyCfg(aiCfg);
-            fill();
-        });
-    });
-
-    // 滑动条：拖动时实时预览（不落盘），松手触发上面的 change 才持久化
-    ['aiPetSize', 'aiPetOpacity'].forEach(function (id) {
-        E(id).addEventListener('input', function () {
-            aiCfg.petSize = Number(E('aiPetSize').value) || 138;
-            aiCfg.petOpacity = Number(E('aiPetOpacity').value);
-            syncPetRangeLabels();
-            try { aiPetApplyLook(); } catch (e) {}
-        });
-    });
-
-    E('aiPetOn').addEventListener('change', function (e) {
-        aiCfg.petOn = e.target.checked === true;
-        aiApplyCfg(aiCfg);
-    });
-
-    petBox.addEventListener('click', function (ev) {
-        const btn = ev.target.closest ? ev.target.closest('.ai-pet') : null;
-        if (!btn) return;
-        aiCfg.petPick = btn.getAttribute('data-pick');
-        aiCfg.petImg = '';
-        aiApplyCfg(aiCfg);
-        fill();
-    });
-
-    E('aiPetUpload').addEventListener('click', function () {
-        E('aiPetFile').click();
-    });
-
-    E('aiPetFile').addEventListener('change', function (e) {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function () {
-            const img = new Image();
-            img.onload = function () {
-                const MAX = 512;
-                const scale = Math.min(1, MAX / img.width);
-                const w = Math.max(1, Math.round(img.width * scale));
-                const h = Math.max(1, Math.round(img.height * scale));
-                const cv = document.createElement('canvas');
-                cv.width = w;
-                cv.height = h;
-                cv.getContext('2d').drawImage(img, 0, 0, w, h);
-                aiCfg.petImg = cv.toDataURL('image/png');
-                aiApplyCfg(aiCfg);
-                fill();
-                pageToast('角色换好了喵', { ms: 2200, tone: 'ok' });
-            };
-            img.src = String(reader.result);
-        };
-        reader.readAsDataURL(file);
-        e.target.value = '';
-    });
-
-    E('aiPetReset').addEventListener('click', function () {
-        aiCfg.petImg = '';
-        aiApplyCfg(aiCfg);
-        fill();
-    });
-
-    E('aiSave').addEventListener('click', function () {
-        aiCfg.key = String(E('aiKey').value || '').trim();
-        aiCfg.model = E('aiModel').value || AI_DEFAULT.model;
-        aiCfg.base = String(E('aiBase').value || '').trim() || AI_DEFAULT.base;
-        aiCfg.modelCustom = String(E('aiModelCustom').value || '').trim().slice(0, 60);
-        aiCfg.systemPrompt = String(E('aiSysPrompt').value || '').slice(0, 4000);
-        aiCfg.sumPrompt = String(E('aiSumPrompt').value || '').slice(0, 2000);
-        aiApplyCfg(aiCfg);
-        pageToast(aiCfg.key ? '保存好了喵' : '保存了，不过 Key 还是空的', { ms: 2600, tone: aiCfg.key ? 'ok' : 'warn' });
-    });
-
-    E('aiPromptReset').addEventListener('click', function () {
-        aiCfg.systemPrompt = '';
-        aiCfg.sumPrompt = '';
-        aiCfg.sumSystem = '';
-        aiCfg.modelCustom = '';
-        aiApplyCfg(aiCfg);
-        fill();
-        pageToast('提示词已恢复默认', { ms: 2200, tone: 'info' });
-    });
-
-    E('aiSumCacheClear').addEventListener('click', function () {
-        aiSumCacheClear();
-        pageToast('总结缓存已清空，下次进帖会重新总结', { ms: 2600, tone: 'ok' });
-    });
-
-    E('aiClear').addEventListener('click', function () {
-        aiCfg.key = '';
-        E('aiKey').value = '';
-        aiApplyCfg(aiCfg);
-        pageToast('Key 已清空', { ms: 2200, tone: 'info' });
-    });
-
-    ['aiAutosum', 'aiSumcache', 'aiEditor'].forEach(function (id) {
-        E(id).addEventListener('change', function (e) {
-            const k = id === 'aiAutosum' ? 'autosum' : (id === 'aiSumcache' ? 'sumcache' : 'editor');
-            aiCfg[k] = e.target.checked === true;
-            aiApplyCfg(aiCfg);
-        });
-    });
-
-    fill();
-    return { fill: fill };
-}
-
-/* ---------------- 载入 ---------------- */
-
-/* ---------------- P2：进帖自动总结 + 思考状态 ---------------- */
-
+/* ---------------- 帖子总结 ---------------- */
 const AI_SUM_CACHE_KEY = 'pickcat_ai_sumcache';
 const AI_SUM_CACHE_MAX = 200;
 const AI_SUM_SYSTEM = [
@@ -7444,10 +4188,8 @@ const AI_SYS_DEFAULT = [
     '下面会给当前页面的内容，回答时优先依据它；页面里没有的信息就直说不知道，不要编。'
 ].join('\n');
 
-let aiThinking = false;
 let aiLastAutoPost = '';
 let aiRouteTimer = null;
-let aiQuickHref = '';
 
 function aiEffectiveModel() {
     const custom = String(aiCfg.modelCustom || '').trim();
@@ -7500,7 +4242,12 @@ function aiSumCacheSet(id, text) {
 }
 
 function aiSumCacheClear() {
-    try { localStorage.removeItem(AI_SUM_CACHE_KEY); } catch (e) {}
+    try {
+        localStorage.removeItem(AI_SUM_CACHE_KEY);
+        pageToast('已清空本机的帖子总结缓存。', { tone: 'ok' });
+    } catch {
+        pageToast('无法清空总结缓存，请检查站点存储权限。', { tone: 'warn' });
+    }
 }
 
 function aiWaitFor(fn, timeout) {
@@ -7518,168 +4265,141 @@ function aiWaitFor(fn, timeout) {
 
 function aiPostContent() {
     const root = document.querySelector('article') || document.querySelector('[class*="prose"]');
-    if (!root) return '';
-    const clone = root.cloneNode(true);
-    clone.querySelectorAll('script,style,noscript,#pickcat-pet-host,#pickcat-settings-host').forEach(function (n) { n.remove(); });
-    return String(clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 9000);
+    return aiVisibleText(root, 9000);
 }
 
 /* 正文双来源：装了 PickScribe 就优先用它解析好的 Markdown，失败静默回落 DOM */
 function aiPeerReady() {
-    return aiCfg.preferPeer !== false && linkApiHas('post.context');
+    return aiCfg.preferPeer !== false && linkApi.ready && linkApiHas('post.context') && linkApiPermOk('readPost');
 }
 
-async function aiContentFromPeer() {
-    const data = await linkApiSend('post.context', { fields: ['id', 'title', 'body'] }, 70000);
+async function aiContentFromPeer(job) {
+    const data = await linkApiSend('post.context', { fields: ['id', 'title', 'body'] }, 70000, () => aiLive(job));
+    if (data.id && String(data.id) !== aiPostId()) throw new Error('帖子已切换');
     const body = String((data && data.body) || '').trim();
     if (!body) throw { code: 'EMPTY_POST', message: '对方没给正文' };
     return { text: body.slice(0, 9000), title: String((data && data.title) || '') };
 }
 
-async function aiResolveContent() {
+async function aiResolveContent(job) {
     if (aiPeerReady()) {
         try {
-            const got = await aiContentFromPeer();
+            const got = await aiContentFromPeer(job);
             if (got.text && got.text.length > 120) return { text: got.text, source: 'pickscribe' };
         } catch (e) {
             /* 拒绝 / 超时 / 权限关掉都静默回落，不打扰用户 */
         }
     }
-    await aiWaitFor(function () {
-        const t = aiPostContent();
-        return t && t.length > 120;
-    }, 8000);
+    await aiWaitFor(() => !aiLive(job) || !!aiPostContent(), 8000);
     return { text: aiPostContent(), source: 'page' };
 }
 
 async function aiRunSummary(postId, force) {
-    if (!aiHasKey()) {
-        aiPetBubble('err', '还没配置 API Key，先到「设置 → AI 助手」填一下喵');
+    const automatic = !force;
+    if (postId !== aiPostId() || !aiHasKey() || (automatic && !aiCfg.autosum) || aiJobs.has('summary')) return;
+    if (automatic && aiCfg.petOn && !aiPetOpen && !window.PC?.getPanel()?.isOpen()) {
+        aiPetHop();
+        aiPetOpenPanel('chat', true);
+    }
+    const cached = automatic && postId && aiSumCacheGet(postId);
+    const again = { label: '重新总结', run: () => {
+        if (postId === aiPostId()) aiRunSummary(postId, true);
+        else pageToast('帖子已切换，请总结当前页面。');
+    } };
+    if (cached) {
+        linkSetResult(cached);
+        aiPetBubble('ai', cached, { title: '帖子总结', note: '来自缓存', actions: [
+            { label: '复制', run: () => aiCopy(cached) }, again
+        ] });
         return;
     }
-    const id = postId || aiPostId();
-    if (!id) return;
-
-    aiPetHop();
-    aiPetOpenPanel();
-    aiPetSwitchTab('chat');
-
-    if (!force) {
-        const cached = aiSumCacheGet(id);
-        if (cached) {
-            aiPetBubble('ai', cached);
-            return;
-        }
-    }
-
-    aiThinking = true;
-    aiPetPaint();
-    try {
-        const got = await aiResolveContent();
-        const content = got.text;
-        if (!content) {
-            aiThinking = false;
-            aiPetPaint();
-            aiPetBubble('err', '这一页没读到正文，可能是还没加载完');
-            return;
-        }
-        const res = await aiRequest([
+    return aiRunTask('summary', postId ? '帖子总结' : '页面总结', async job => {
+        const got = postId ? await aiResolveContent(job) : { text: aiPageContext(9000), source: 'page' };
+        if (!aiLive(job) || postId !== aiPostId()) throw new Error('已切换页面。');
+        if (!got.text) throw new Error('未读到正文，请等页面加载后重试。');
+        const result = await aiRequest(job, [
             { role: 'system', content: String(aiCfg.sumSystem || '').trim() || AI_SUM_SYSTEM },
-            { role: 'user', content: aiSumPrompt(content) }
-        ], { maxTokens: 700, temperature: 0.25 });
-        const reply = (res && res.text) || '';
-        try { linkApi.lastResult = reply; linkApiPaint(); } catch (e) { }
-        aiSumCacheSet(id, reply);
-        aiPetBubble('ai', reply, {
-            usage: res && res.usage,
-            note: got.source === 'pickscribe' ? '正文来自 PickScribe 接口' : '正文由本扩展读取'
-        });
-    } catch (e) {
-        aiPetBubble('err', (e && e.message) || '总结失败');
-    } finally {
-        aiThinking = false;
-        aiPetPaint();
-    }
-}
-
-function aiRouteWatchStart() {
-    if (aiRouteTimer) return;
-    aiRouteTimer = setInterval(function () {
-        // 站内是 SPA，换页不重载 —— 地址一变就重算「润色全文 / 检查 MD」该不该露出
-        try {
-            if (location.href !== aiQuickHref) {
-                aiQuickHref = location.href;
-                aiPetRefreshQuick();
-            }
-        } catch (e) {}
-        const id = aiPostId();
-        if (!id) {
-            aiLastAutoPost = '';
-            return;
+            { role: 'user', content: aiSumPrompt(got.text) }
+        ], { maxTokens: 900, temperature: 0.25, feature: automatic ? 'auto' : 'summary' });
+        if (aiLive(job) && postId === aiPostId() && result.finish_reason === 'stop') {
+            linkSetResult(result.text);
+            if (postId) aiSumCacheSet(postId, result.text);
         }
-        if (id === aiLastAutoPost) return;
-        aiLastAutoPost = id;
-        if (!aiCfg.enabled || !aiCfg.autosum || !aiCfg.key) return;
-        setTimeout(function () { aiRunSummary(id, false); }, 600);
-    }, 1200);
+        return {
+            text: result.text, usage: result.usage, warning: aiWarning(result), actions: [again],
+            note: got.source === 'pickscribe' ? '正文来自 PickScribe' : '正文来自当前页面'
+        };
+    });
 }
 
-function aiRouteWatchStop() {
-    if (aiRouteTimer) clearInterval(aiRouteTimer);
-    aiRouteTimer = null;
-    aiLastAutoPost = '';
-}
-
-function aiLoadConfig(cb) {
-    try {
-        chrome.storage.local.get([AI_CFG_KEY], function (res) {
-            const raw = (res && res[AI_CFG_KEY]) || null;
-            aiCfg = aiNormalizeCfg(raw);
-            if (!raw) {
-                // 从旧的 AI 总结插件迁移一次
-                try {
-                    chrome.storage.local.get([WS_DATA_PREFIX + 'ai-summary'], function (r2) {
-                        const legacy = r2 && r2[WS_DATA_PREFIX + 'ai-summary'];
-                        const st = legacy && legacy.settings;
-                        if (st && (st.apiKey || st.baseUrl)) {
-                            aiCfg.key = String(st.apiKey || '');
-                            aiCfg.model = AI_MODELS.indexOf(st.model) >= 0 ? st.model : aiCfg.model;
-                            aiCfg.base = String(st.baseUrl || aiCfg.base) || aiCfg.base;
-                            try { chrome.storage.local.set({ [AI_CFG_KEY]: aiCfg }); } catch (e) {}
-                        }
-                        try {
-                            chrome.storage.local.get(['pickcat_ws_state'], function (r3) {
-                                const st = (r3 && r3.pickcat_ws_state) || null;
-                                if (st && st.installed && st.installed['ai-summary']) {
-                                    delete st.installed['ai-summary'];
-                                    chrome.storage.local.set({ pickcat_ws_state: st });
-                                    console.info('[PICKCAT Plus] 已把旧的「AI 总结」插件换成内置助手喵');
-                                }
-                                if (typeof cb === 'function') cb();
-                            });
-                            return;
-                        } catch (e) {}
-                        if (typeof cb === 'function') cb();
-                    });
-                    return;
-                } catch (e) {}
-            }
-            if (typeof cb === 'function') cb();
-        });
-    } catch (e) {
-        if (typeof cb === 'function') cb();
+let aiAutoTimer;
+function aiRouteCheck() {
+    if (aiCurrentUrl !== location.href) {
+        aiCurrentUrl = location.href;
+        aiContextVersion++;
+        aiCancelAll();
+        linkInvalidate();
+        linkApiPaint();
+        aiPetRefreshQuick();
+        aiLastAutoPost = '';
     }
+    const id = aiPostId();
+    if (!id || id === aiLastAutoPost || !aiHasKey() || !aiCfg.autosum) return;
+    aiLastAutoPost = id;
+    clearTimeout(aiAutoTimer);
+    aiAutoTimer = setTimeout(() => aiRunSummary(id, false), 600);
 }
 
-/* ==========================================================================
-   模块 7：版本升级提示（只弹一次）
-   说明：content script 拿不到 chrome.runtime.onInstalled，
-        所以自己存一个「上次运行的版本号」来判断是升级还是首次安装。
-   ========================================================================== */
+// 老浏览器没有 Navigation API 时，只在助手已启用时轮询 SPA 路由。
+function aiSyncConfig(raw) {
+    const prev = aiCfg;
+    aiCfg = aiNormalizeCfg(raw);
+    if (prev.enabled && !aiCfg.enabled) {
+        aiClearChat();
+        aiPetClose();
+        if (aiPetRoot) aiPetRoot.getElementById('petInput').value = '';
+    }
+    if (!aiCfg.editor || !aiHasKey()) {
+        aiCancel('edit');
+        aiEditHide();
+    }
+    if (!aiHasKey() || !aiCfg.autosum) {
+        clearTimeout(aiAutoTimer);
+        aiLastAutoPost = '';
+        if (prev.autosum && !aiCfg.autosum) aiCancel('summary');
+    }
+    if (prev.key && !aiCfg.key) aiCancelAll();
+    aiPetMount();
+    if (prev.petSide !== aiCfg.petSide) aiPetApplyPos();
+    if (aiCfg.enabled && !aiRouteTimer && !window.navigation) aiRouteTimer = setInterval(aiRouteCheck, 800);
+    if (!aiCfg.enabled && aiRouteTimer) {
+        clearInterval(aiRouteTimer);
+        aiRouteTimer = null;
+    }
+    aiRouteCheck();
+}
+function aiLoadConfig() {
+    const legacyKey = 'pickcat_ws_data_ai-summary';
+    chrome.storage.local.get([AI_CFG_KEY, legacyKey], res => {
+        const legacy = res[legacyKey]?.settings;
+        if (!res[AI_CFG_KEY] && (legacy?.apiKey || legacy?.baseUrl)) {
+            const known = AI_MODELS.includes(legacy.model);
+            aiApplyCfg({
+                key: legacy.apiKey || '', base: legacy.baseUrl || AI_DEFAULT.base,
+                model: known ? legacy.model : AI_DEFAULT.model, modelCustom: known ? '' : legacy.model || ''
+            });
+        } else aiSyncConfig(res[AI_CFG_KEY]);
+    });
+    window.navigation?.addEventListener('currententrychange', aiRouteCheck);
+    window.addEventListener('popstate', aiRouteCheck);
+}
+
+
+startApp();
+
+// 首次安装由后台打开欢迎页。这里仅保留从旧版本更新后的通知。
 (function initVersionNotice() {
     const VER_KEY = 'pickcat_app_version';
-    // 旧版本（没有版本号标记）留下的痕迹，用来区分「升级」和「全新安装」
-    const LEGACY_KEYS = ['pickcatBgUrl', 'pickcatMaskEnabled', 'pickcatCursor', 'pickcatCustomCursor'];
 
     function cmpVer(a, b) {
         const pa = String(a || '0').split('.');
@@ -7704,7 +4424,7 @@ function aiLoadConfig(cb) {
 
     function show(text) {
         try {
-            pageToast(text, { ms: 9000 });
+            if (!aiPetOpen && !window.PC?.getPanel()?.isOpen()) pageToast(text, { ms: 9000 });
         } catch (e) { /* 面板还没建好就静默跳过 */ }
     }
 
@@ -7712,26 +4432,12 @@ function aiLoadConfig(cb) {
         const ver = currentVersion();
         if (!ver) return;
         try {
-            chrome.storage.local.get([VER_KEY].concat(LEGACY_KEYS), function (res) {
+            chrome.storage.local.get([VER_KEY], function (res) {
                 if (chrome.runtime.lastError) return;
                 res = res || {};
                 const prev = res[VER_KEY];
-                const hasLegacy = LEGACY_KEYS.some(function (k) {
-                    return res[k] !== undefined && res[k] !== '' && res[k] !== null;
-                });
-
-                if (prev && cmpVer(prev, ver) >= 0) return;   // 同版本或更旧，不打扰
-
-                if (prev || hasLegacy) {
-                    // 老用户升级：只说版本变化和新增了什么，不要吓唬人
-                    // （以前这里写「加喵后缀需要重填」，但旧版 Pickcat-Plus 的键和新版同名同义，
-                    //   背景/遮罩/指针全部自动继承；真正要重填的只有「独立的加喵插件」用户，
-                    //   而那种用户是全新安装、storage 是空的，根本走不到这个分支，所以文案放在 README 里就好）
-                    show('⚡ PICKCAT Plus 已更新到 v' + ver);
-                } else {
-                    // 全新安装：欢迎一下
-                    show('🐾 欢迎使用 PICKCAT Plus v' + ver + '，点右边的小球开始折腾喵～');
-                }
+                if (prev && cmpVer(prev, ver) >= 0) return;
+                if (prev) show('PICKCAT Plus 已更新到 v' + ver);
 
                 try {
                     chrome.storage.local.set({ [VER_KEY]: ver });

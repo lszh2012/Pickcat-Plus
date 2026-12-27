@@ -74,7 +74,7 @@
 Plus 的 `pickcat:hello` 会带：
 
 ```js
-{ source: 'pickcat-plus', type: 'pickcat:hello', version: '2.99.2', features: [] }
+{ source: 'pickcat-plus', type: 'pickcat:hello', version: '2.99.3', features: [] }
 ```
 
 `features` 目前是空数组：3.0 起内置可视化编辑器、创意工坊与本机插件/`dom-bridge` 均已删除，不再在 `features` 里声明。

@@ -23,20 +23,18 @@
         }
         return null;
     }
-
-    /* 站点可能还没挂载完，按 200ms 间隔找最多 5 秒 */
-    function whenColorMode(cb) {
-        var cm = findColorMode();
-        if (cm) { cb(cm); return; }
-        var tries = 0;
-        var timer = setInterval(function () {
-            tries += 1;
-            cm = findColorMode();
-            if (cm || tries > 25) {
-                clearInterval(timer);
-                cb(cm || null);
-            }
-        }, 200);
+    // 等待时间与隔离世界的回退期限一致，后来的请求会取消旧轮询。
+    let timer;
+    function whenColorMode(deadline, cb) {
+        clearTimeout(timer);
+        function poll() {
+            const left = deadline - Date.now();
+            if (left <= 0) return cb(null);
+            const cm = findColorMode();
+            if (cm) return cb(cm);
+            timer = setTimeout(poll, Math.min(150, left));
+        }
+        poll();
     }
 
     window.addEventListener('message', function (ev) {
@@ -44,7 +42,8 @@
         var d = ev.data;
         if (!d || d.__pickcatTheme !== 1 || !d.id) return;
 
-        whenColorMode(function (cm) {
+        const deadline = Math.min(Number(d.expires) || Infinity, Date.now() + 1200);
+        whenColorMode(deadline, function (cm) {
             var reply = { __pickcatThemeReply: 1, id: d.id, ok: false };
             if (!cm) {
                 window.postMessage(reply, '*');

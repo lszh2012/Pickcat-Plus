@@ -16,7 +16,9 @@
 
 ## 1. 颜色令牌（唯一来源）
 
-定义位置：`content.js` 的 `#pickcat-settings-host` → `:host { ... }` 与 `:host(.pickcat-dark) { ... }`（约 2534–2560 行）。**组件里只准用 `var(--x)`，不准写死 hex。**
+`ui/assistant.js` 的 `PickcatAssistantUI.tokens` 定义 `:host` 和 `:host(.pickcat-dark)` 两套值。悬浮球、AI 助手和选区浮条共用这份定义。大设置框使用 `src/ui/tokens.css` 的 `--pc-*`。组件里用 `var(--x)` 引用令牌。
+
+安装欢迎页独立加载 `ui/welcome.css`。`:root` 和 `[data-theme="dark"]` 沿用本节令牌，页面底色使用不透明值。首屏只有「前往 PICKCAT 社区」使用主色实底。美化演示中的风景配色只用于插图。
 
 | 令牌 | 亮色 | 暗色 | 用途 |
 | --- | --- | --- | --- |
@@ -35,7 +37,7 @@
 补充规则：
 
 - 语义色目前只有主红。**错误色统一用 `--danger`**（`#d92d20` / `#ff6b6b`），不要再出现 `#e5484d` 这类第三种红。
-- 角色面板（`#pickcat-pet-host`）是独立 Shadow Root，**必须自带一份同样的令牌**（见 §9），不允许散写 `#1f1f1f`、`#262626`、`#3a3a3a` 这种值。
+- `#pickcat-pet-host` 和 `#pickcat-edit-host` 是独立的 Shadow Root。按 §9 在各自的样式中注入共享令牌。
 
 ---
 
@@ -65,7 +67,7 @@
 - 控件高度：普通控件 `--h-ctl: 40px`，按钮 `--h-btn: 38px`；同一行里必须同高。
 - 卡片内边距：`16px`；紧凑行（工坊列表）`12px 14px`。
 - 侧栏：设置面板 `176px`（导航项 `48×48`，展开 172px 浮层），工坊整页 `216px`。
-- 面板宽：`--panel-width: min(520px, 96vw)`；工坊详情弹窗 `720px`；角色面板 `364×486`。
+- AI 抽屉宽度使用 `--panel-width: min(520px, 96vw)`，高度为 `100dvh`，跟随角色靠左或靠右。大设置框的尺寸见 `src/ui/ui.css`。
 - 窄屏断点：`720px`（卡片铺满、按钮缩小）、`640px`（装饰件缩小）。
 
 ---
@@ -77,11 +79,11 @@
 | 卡片 / 行容器 | `12px` |
 | 输入框 / 下拉 / 小按钮 | `8px` |
 | 弹窗 | `12px` |
-| 角色面板 | `14px` |
+| AI 抽屉 | 贴边直角，内部卡片使用 `--radius-card` |
 | chip / 开关 / 标签 | `999px`（**只限这三类**） |
 
 - 阴影只用三档：
-  - 浮层：`0 24px 64px rgba(0,0,0,.5)`（角色面板、弹窗）
+  - 浮层使用 `0 24px 64px rgba(0,0,0,.5)`（选区浮条、结果预览和弹窗）
   - 抽屉/浮出：`0 18px 44px rgba(0,0,0,.45)`
   - 小元素：`0 10px 22px rgba(0,0,0,.42)`（角色图）
 - 不要给卡片加阴影；卡片靠 `1px var(--border)` 分界。
@@ -92,14 +94,15 @@
 
 - **`row-card`**：`background: var(--bg-card)` + `1px var(--border)` + `12px` 圆角 + `16px` 内边距；左标题右控件。
 - **`.section-title`**：14px / 700 / `margin-bottom: 4px`，上面留 `20px`。
-- **开关**：旧面板轨道 `36×20`、过渡 `.18s`；新版设置面板（`src/ui/`，照 Bewly）轨道 `50×25`、`--pc-ease` 0.3s、开启时有内发光。两套都算合规，同一界面里不要混用。
+- **开关**使用 `src/ui/` 的 `Switch`，轨道 `50×25`，过渡 `--pc-ease` 0.3s。
 - **开关（颜色）**：开 `--primary` / `--pc-accent`，关 `--switch-bg`，滑块白色。
 - **分段选择 `.seg`**（二选一/三选一）：容器 `padding:3px`、`border-radius:10px`、`background: var(--bg-sunken)`；选中项 `--primary` 底 + 白字；不选中的文字 `--text-muted`。**新做「二选一」一律用它，不要用复选框或原生 radio。**
 - **下拉 `.dd`**：自绘，`select` 必须 `display:none`；菜单挂到 Shadow Root 且 `position:fixed`，`z-index` 高于面板内容；菜单项 34px 高、选中项 `--primary` 文字。
 - **chip**：26px 高、`padding: 0 9px`、`border-radius: 13px`、`1px var(--border)`、`--bg-card` 底、11.5px 字。
-- **Toast**：底部居中偏右（`right:24px; bottom:24px`），344px 宽，深色底 + 白色文字，`z-index` 高于面板。
+- **Toast** 靠右下方（`right:24px; bottom:24px`），344px 宽，层级高于设置框。AI 抽屉打开时，普通提示显示在标题栏下方，避免挡住输入框。
 - **弹窗**：遮罩 `rgba(0,0,0,.55)`，卡片 12px 圆角，标题 15px/700，主按钮红底、次按钮描边。
-- **角色面板**：头部 48px（Tab + 关闭）、列表自适应、底部输入区固定；紧凑模式（`.pet-tight`，高 < 220px）隐藏快捷条与提示行。
+- **AI 抽屉**顶部保留「聊天 / 用量」、设置与收起按钮。聊天记录和用量页各自滚动。输入区固定在聊天底部。高度不超过 520px 时压紧输入区，不超过 360px 时收起快捷条与提示行。
+- **用量图表**中输入用 `--primary`，输出用 `--text-main`，未拆分的用量用 `--text-muted`。保留数字、文字图例及可用键盘聚焦的每日明细。未返回用量时用 `—` 区分实际的零。
 
 ---
 
@@ -132,10 +135,10 @@
 
 ## 9. 独立 Shadow 域（必须自带令牌）
 
-角色面板 `#pickcat-pet-host`、选区浮条 `#pickcat-edit-host`、引导 `#pickcat-onboard-host` 都不继承面板的 `:host` 变量。做法：
+悬浮球 `#pickcat-settings-host`、AI 助手 `#pickcat-pet-host` 和选区浮条 `#pickcat-edit-host` 各自拥有独立的 Shadow Root。首次进入社区的设置提示复用齿轮气泡。
 
 - 在自己的 `<style>` 顶部先声明一份与 §1 同名的令牌（`--primary / --bg-card / --bg-sunken / --text-main / --text-muted / --border / --border-ctl`），再写组件。
-- 明暗切换用宿主上的 class（如 `.pet-light`）**只覆盖令牌**，不要逐个组件写覆盖规则。
+- 通过宿主上的 `.pickcat-dark` 切换令牌，避免逐个组件写覆盖规则。
 - 已知例外见 §11。
 
 ---
@@ -151,11 +154,10 @@
 
 ## 11. 允许不同的「独立视觉域」
 
-以下三处的视觉**故意**与主面板不同，改它们时不需要对齐 §1，但必须在文件头写明来源：
+下列界面保留各自的视觉风格，文件头须注明来源。
 
 | 位置 | 风格 | 原因 |
 | --- | --- | --- |
-| `onboarding.js` | Fluent / Edge 引导（蓝 `#3b6cf0` / `#0f6cbd`） | 用户点名照 Microsoft Edge 的更新页做 |
 | `suite/` | WinUI 复刻 | 概念稿复刻，且当前 `HIDDEN = true` 不对外 |
 
 ---
@@ -190,13 +192,11 @@
 
 | 级别 | 位置 | 现状 | 应该 |
 | --- | --- | --- | --- |
-| 高 | `content.js:8394` 起 `.pet-panel` / `.pp-*` / `.ps-*` | 角色面板整块硬编码深色（`#1f1f1f`、`#2b2b2b`、`#262626`、`#3a3a3a`、`#d0d0d0`、`#7a7a7a`、`#8a8a8a`），再靠 `.pet-light` 逐条覆盖 | 按 §9 在影子根声明令牌，`.pet-light` 只覆盖令牌 |
-| 高 | `content.js:2538` `--radius: 8px` vs `.row-card` 的 `12px` | 令牌与实际不一致，读代码的人会以为卡片是 8 | 令牌改成分层：`--radius-card: 12px`、`--radius-ctl: 8px`，组件引用新令牌 |
-| 中 | `content.js:2791` `.link-card .link-status.link-err { color: #e5484d }` | 第三套红，暗色下对比也不对 | 换成 `--danger` 并补暗色值 |
-| 中 | `onboarding.js:173` `--accent: #3b6cf0` | 引导按钮是蓝的，与品牌红不一致（虽然是照 Edge 做的） | 保留蓝作为「插图区」点缀，但主按钮改 `--primary` 红，或明确标注为故意例外 |
-| 中 | `.pp-use` 10.5px | 字号不在六档内 | 统一到 11.5 / 12 |
+| 已解决 | ~~角色面板硬编码深色~~ | 2026-12-26 | AI 抽屉与选区浮条复用 §1 令牌 |
+| 已解决 | ~~卡片和控件混用圆角~~ | 2026-12-26 | 抽屉区分 `--radius-card` 和 `--radius-ctl` |
+| 已解决 | ~~旧联动卡片错误色~~ | 2026-12-26 | 旧卡片已移除，助手错误提示使用 `--danger` |
+| 已解决 | ~~旧引导主按钮使用蓝色~~ | 2026-12-27 | 独立欢迎页主按钮使用 `--primary` |
+| 已解决 | ~~`.pp-use` 的 10.5px 字号~~ | 2026-12-26 | 改用元信息档 11.5px |
 | 低 | 阴影值三套以上（`0 24px 64px` / `0 18px 44px` / `0 10px 22px` / `0 0 0 3px`） | 层级表达不统一 | 归到 §4 的三档 + focus 环 |
 
 > 这张表只记「已经确认的偏差」，不含主观审美意见。新发现的偏差请追加，并在修复后注明日期。
->
-> 盘点口径（2026-11-28，`#[0-9a-fA-F]{3,8}` 正则计数 / 去重）：`content.js` 173 / 55（其中角色面板 `.pet-panel` 到 `.pp-msg` 之间 33 / 16）、`onboarding.js` 19 / 16；`suite/winui.js`、`background.js` 为 0（只引用变量）。硬编码越多，说明该处越没有走令牌，改主题色时越容易漏。

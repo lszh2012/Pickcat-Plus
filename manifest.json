@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PICKCAT Plus",
-  "version": "2.99.2",
-  "version_name": "2.99.2 beta",
+  "version": "2.99.3",
+  "version_name": "2.99.3 beta",
   "description": "更好的 PICKCAT 社区体验！",
   "permissions": [
     "storage"
@@ -35,18 +35,11 @@
         "https://shequ.pickcat.com/*"
       ],
       "js": [
+        "ai-usage.js",
+        "ui/assistant.js",
         "content.js"
       ],
       "run_at": "document_start"
-    },
-    {
-      "matches": [
-        "https://shequ.pickcat.com/*"
-      ],
-      "js": [
-        "onboarding.js"
-      ],
-      "run_at": "document_idle"
     },
     {
       "matches": [

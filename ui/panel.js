@@ -1,5 +1,5 @@
 /* PICKCAT Plus 设置面板 · 由 src/ 构建，不要直接改这个文件 */
-const __PC_CSS = "/* PICKCAT Plus 设置面板 · 设计令牌\n * 视觉基线参考 BewlyBewly（MIT）：单一灰相、inset 边光、玻璃、四档阴影。\n * 所有组件只允许使用这里的变量；新增颜色请先加变量再加用法。\n */\n\n:host {\n  /* 主题色（由 theme.ts 注入，默认品牌红） */\n  --pc-accent: #fa322d;\n  --pc-accent-10: color-mix(in oklab, var(--pc-accent), transparent 90%);\n  --pc-accent-20: color-mix(in oklab, var(--pc-accent), transparent 80%);\n  --pc-accent-30: color-mix(in oklab, var(--pc-accent), transparent 70%);\n  --pc-accent-40: color-mix(in oklab, var(--pc-accent), transparent 60%);\n  --pc-accent-50: color-mix(in oklab, var(--pc-accent), transparent 50%);\n  --pc-accent-60: color-mix(in oklab, var(--pc-accent), transparent 40%);\n  --pc-accent-80: color-mix(in oklab, var(--pc-accent), transparent 20%);\n\n  /* 语义色 */\n  --pc-info: hsl(198 93% 60%);\n  --pc-success: hsl(164 60% 40%);\n  --pc-warning: hsl(48 90% 53%);\n  --pc-error: hsl(358 75% 59%);\n\n  /* 尺寸与圆角（由「外观」里的圆角档位覆盖） */\n  --pc-radius: 12px;\n  --pc-radius-half: 6px;\n  --pc-radius-full: 999px;\n  --pc-font: 14.8px;\n  --pc-gap: 16px;\n\n  /* 亚克力（模糊/饱和度由「外观」滑杆覆盖；噪声由「亚克力噪声」滑杆覆盖）\n   * 参考 Windows 亚克力四层：背景模糊 → 亮度 → 中性色 tint → 细噪声。\n   * 模糊基准 30px 是 WinUI AcrylicBrush 的量级，别随意改小，否则不像亚克力。 */\n  --pc-blur: 30px;\n  --pc-sat: 125%;\n  --pc-bright: 1.04;\n  --pc-akr: blur(var(--pc-blur)) saturate(var(--pc-sat)) brightness(var(--pc-bright));\n  --pc-noise: 0.035;\n  --pc-noise-img: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.6'/></svg>\");\n\n  /* 中性灰：单一色相，四档透明度 */\n  --pc-fill-1: rgb(131 131 145 / 15%);\n  --pc-fill-2: rgb(131 131 145 / 30%);\n  --pc-fill-3: rgb(131 131 145 / 45%);\n  --pc-fill-4: rgb(131 131 145 / 60%);\n  --pc-fill-alt: rgb(255 255 255 / 58%);\n  --pc-border: rgb(131 131 145 / 18%);\n\n  /* 文字四级 */\n  --pc-text-1: hsl(217 19% 10%);\n  --pc-text-2: hsl(215 19% 24% / 80%);\n  --pc-text-3: hsl(215 19% 28% / 60%);\n  --pc-text-4: hsl(215 19% 36% / 40%);\n\n  /* 底色：中性灰 tint（不跟着主题色走），靠 blur 与噪声做出亚克力质感 */\n  --pc-bg: hsl(240 31% 96%);\n  --pc-content: hsl(0 0% 96% / 0.55);\n  --pc-content-solid: hsl(0 0% 100%);\n  --pc-elevated: hsl(0 0% 100% / 0.84);\n  --pc-elevated-solid: hsl(0 0% 100%);\n\n  /* 遮罩：亮色下别把页面压得太黑，不然玻璃看起来发灰 */\n  --pc-mask: rgb(18 20 26 / 0.3);\n\n  /* 阴影四档 + 边光 */\n  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);\n  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.06);\n  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.08);\n  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.14), 0 32px 45px -12px rgb(0 0 0 / 0.1),\n    0 30px 40px -8px rgb(0 0 0 / 0.12);\n  --pc-edge: inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.78),\n    inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.42), inset 0 0 16px rgb(255 255 255 / 0.42);\n\n  /* 动效 */\n  --pc-ease: cubic-bezier(0.25, 0.15, 0.29, 1.51);\n  --pc-dur: 300ms;\n\n  /* 密度（1 = 标准，0.85 = 紧凑，1.15 = 宽松） */\n  --pc-density: 1;\n}\n\n:host(.pc-dark) {\n  --pc-text-1: hsl(215 19% 98%);\n  --pc-text-2: hsl(215 19% 90% / 80%);\n  --pc-text-3: hsl(215 19% 82% / 60%);\n  --pc-text-4: hsl(215 19% 74% / 40%);\n\n  --pc-bg: hsl(230 12% 4%);\n  /* 暗色亚克力：中性深灰 tint，透明度略低于亮色，避免整块糊成黑 */\n  --pc-content: hsl(0 0% 12% / 0.62);\n  --pc-content-solid: hsl(230 14% 19%);\n  --pc-elevated: hsl(230 14% 24% / 0.92);\n  --pc-elevated-solid: hsl(230 14% 24%);\n\n  --pc-border: rgb(131 131 145 / 28%);\n  --pc-fill-alt: rgb(255 255 255 / 8%);\n  --pc-mask: rgb(0 0 0 / 0.55);\n\n  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.18), 0 2px 4px -2px rgb(0 0 0 / 0.14);\n  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.2), 0 4px 6px -4px rgb(0 0 0 / 0.16);\n  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.22), 0 8px 10px -6px rgb(0 0 0 / 0.18);\n  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.24), 0 32px 45px -12px rgb(0 0 0 / 0.2),\n    0 30px 40px -8px rgb(0 0 0 / 0.22);\n  --pc-edge: inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.14),\n    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.05), inset 0 0 14px rgb(255 255 255 / 0.03);\n\n}\n\n/* 阴影强度档：由 theme.ts 写 .pc-shadow-none / .pc-shadow-strong */\n:host(.pc-shadow-none) {\n  --pc-shadow-1: 0 0 0 transparent;\n  --pc-shadow-2: 0 0 0 transparent;\n  --pc-shadow-3: 0 0 0 transparent;\n  --pc-shadow-4: 0 0 0 transparent;\n  --pc-edge: 0 0 0 transparent;\n}\n\n:host(.pc-shadow-strong) {\n  --pc-shadow-1: 0 6px 10px -2px rgb(0 0 0 / 0.14), 0 3px 6px -3px rgb(0 0 0 / 0.1);\n  --pc-shadow-2: 0 16px 24px -6px rgb(0 0 0 / 0.2), 0 6px 10px -6px rgb(0 0 0 / 0.14);\n}\n\n:host(.pc-shadow-soft) {\n  --pc-shadow-3: 0 10px 18px -8px rgb(0 0 0 / 0.08);\n  --pc-shadow-4: 0 18px 28px -14px rgb(0 0 0 / 0.1), 0 10px 18px -10px rgb(0 0 0 / 0.06);\n  --pc-edge: 0 0 0 transparent;\n}\n\n* {\n  box-sizing: border-box;\n}\n\n.pc-root {\n  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',\n    'Microsoft YaHei', sans-serif;\n  font-size: var(--pc-font);\n  color: var(--pc-text-1);\n  -webkit-font-smoothing: antialiased;\n}\n\n/* 组件样式：全部基于 tokens.css 的变量，不写死颜色。 */\n\n/* ---------- 外壳 ---------- */\n.pc-mask {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483100;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--pc-mask);\n  opacity: 0;\n  pointer-events: none;\n  transition: opacity var(--pc-dur) ease;\n}\n.pc-mask.pc-open {\n  opacity: 1;\n  pointer-events: auto;\n}\n\n/* 窗口 + 左侧悬浮导航的整体 */\n.pc-wrap {\n  position: relative;\n  display: flex;\n  margin-left: 44px;\n}\n\n.pc-win {\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  /* 跟随视口，不写死像素：页面缩放/大屏时会自动变宽变高 */\n  width: min(1320px, calc(100vw - 120px));\n  height: min(920px, calc(100vh - 64px));\n  border-radius: var(--pc-radius);\n  background: var(--pc-content);\n  border: 1px solid var(--pc-border);\n  backdrop-filter: var(--pc-akr);\n  /* 亚克力只保留外投影：不要内阴影，也不要窗外柔光 */\n  box-shadow: var(--pc-shadow-4);\n  overflow: hidden;\n  transform: scale(0.98);\n  opacity: 0;\n  transition: transform var(--pc-dur) var(--pc-ease), opacity var(--pc-dur) ease;\n}\n\n/* 窗口内的顶部高光与内侧亮边都去掉（用户要求：不要白色内阴影） */\n\n/* 亚克力噪声层：盖在窗口底色上、内容之下；pointer-events 关掉，不影响点击 */\n.pc-win::after {\n  content: '';\n  position: absolute;\n  inset: 0;\n  z-index: 3;\n  pointer-events: none;\n  border-radius: inherit;\n  background-image: var(--pc-noise-img);\n  background-size: 160px 160px;\n  opacity: var(--pc-noise);\n  mix-blend-mode: overlay;\n}\n\n.pc-mask.pc-open .pc-win {\n  transform: scale(1);\n  opacity: 1;\n}\n\n.pc-head {\n  position: relative;\n  z-index: 4;\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 20px 24px 14px;\n  font-size: 1.25rem;\n  font-weight: 700;\n}\n\n.pc-close {\n  position: relative;\n  z-index: 1;\n  width: 32px;\n  height: 32px;\n  display: grid;\n  place-items: center;\n  border: 0;\n  border-radius: var(--pc-radius-half);\n  background: transparent;\n  color: var(--pc-text-1);\n  opacity: .72;\n  cursor: pointer;\n  /* 只过渡底色：color 挂 transition 时，明暗切换会让它停在旧值（浅色面板上出现白叉） */\n  transition: background var(--pc-dur) ease;\n}\n.pc-close:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n}\n\n.pc-body {\n  position: relative;\n  z-index: 4;\n  flex: 1 1 auto;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 4px 24px calc(24px * var(--pc-density));\n  scrollbar-width: thin;\n  scrollbar-color: var(--pc-fill-3) transparent;\n  /* 滚动时内容在上/下边缘淡出，替代硬边 */\n  -webkit-mask-image: linear-gradient(\n    to bottom,\n    transparent 0,\n    #000 20px,\n    #000 calc(100% - 26px),\n    transparent 100%\n  );\n  mask-image: linear-gradient(\n    to bottom,\n    transparent 0,\n    #000 20px,\n    #000 calc(100% - 26px),\n    transparent 100%\n  );\n}\n.pc-body::-webkit-scrollbar {\n  width: 8px;\n}\n.pc-body::-webkit-scrollbar-thumb {\n  background: var(--pc-fill-3);\n  border-radius: 4px;\n}\n.pc-body::-webkit-scrollbar-track {\n  background: transparent;\n}\n\n/* 内容底部不再需要额外渐变：滚动边界已由 .pc-body 的 mask 处理 */\n\n/* ---------- 左侧悬浮胶囊导航 ---------- */\n.pc-rail {\n  position: absolute;\n  left: -44px;\n  top: 50%;\n  transform: translateY(-50%);\n  /* 必须在窗口之上：窗口有 backdrop-filter，会自己开一个层叠上下文 */\n  z-index: 2;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 8px;\n  border: 1px solid var(--pc-border);\n  border-radius: 30px;\n  /* 常态就有玻璃底，不然只有一圈图标浮在页面上 */\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-akr);\n  box-shadow: var(--pc-edge), var(--pc-shadow-4);\n  overflow: hidden;\n  transition: transform var(--pc-dur) var(--pc-ease), background var(--pc-dur) ease;\n}\n.pc-rail:hover {\n  transform: translateY(-50%) scale(1.04);\n}\n\n.pc-rail-item {\n  position: relative;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 40px;\n  height: 40px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: 30px;\n  background: transparent;\n  color: var(--pc-text-2);\n  cursor: pointer;\n  overflow: hidden;\n  white-space: nowrap;\n  transition: width var(--pc-dur) ease, background var(--pc-dur) ease, color var(--pc-dur) ease;\n}\n.pc-rail:hover .pc-rail-item {\n  width: 186px;\n}\n.pc-rail-item svg {\n  flex: 0 0 20px;\n  width: 20px;\n  height: 20px;\n}\n/* 实心图标只在选中时出现 */\n.pc-rail-item .pc-ico-solid {\n  display: none;\n}\n.pc-rail-item.pc-on .pc-ico-line {\n  display: none;\n}\n.pc-rail-item.pc-on .pc-ico-solid {\n  display: block;\n}\n.pc-rail-item .pc-rail-text {\n  font-size: 0.9375rem;\n  opacity: 0;\n  transition: opacity var(--pc-dur) ease;\n}\n.pc-rail:hover .pc-rail-item .pc-rail-text {\n  opacity: 1;\n}\n.pc-rail-item:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n}\n/* 选中项：实心主题色 + 白字（照 Bewly 的做法，不做左侧小竖条） */\n.pc-rail-item.pc-on {\n  background: var(--pc-accent);\n  color: #fff;\n}\n.pc-rail-item.pc-on:hover {\n  background: var(--pc-accent);\n  color: #fff;\n}\n\n/* 右侧有胶囊时，窗口两侧各让出 100px，免得胶囊探出屏幕 */\n.pc-wrap.pc-has-right .pc-win {\n  width: min(1320px, calc(100vw - 220px));\n}\n\n/* 右侧胶囊：跟左边镜像——贴窗口右边缘，悬停时向左展开 */\n.pc-rail-right {\n  left: auto;\n  right: -44px;\n}\n.pc-rail-right .pc-rail-item {\n  flex-direction: row-reverse;\n}\n.pc-rail-right .pc-rail-item .pc-rail-text {\n  text-align: right;\n}\n/* 右侧是「动作」不是「分区」，不做常亮选中态 */\n.pc-rail-right .pc-rail-item.pc-on {\n  background: transparent;\n  color: var(--pc-text-2);\n}\n.pc-rail-right .pc-rail-item.pc-on .pc-ico-line {\n  display: block;\n}\n.pc-rail-right .pc-rail-item.pc-on .pc-ico-solid {\n  display: none;\n}\n\n/* ---------- 分组与行 ---------- */\n.pc-group + .pc-group {\n  margin-top: calc(24px * var(--pc-density));\n}\n.pc-group-title {\n  margin: 0;\n  font-size: 1rem;\n  font-weight: 700;\n}\n.pc-group-desc {\n  margin: 4px 0 0;\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-card {\n  margin: 8px -16px 0;\n  padding: 0 16px;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-alt);\n  border: 1px solid var(--pc-border);\n  /* 卡片自己也糊一层，避免背后的文字在卡片里看得清 */\n  backdrop-filter: blur(calc(var(--pc-blur) * 0.6)) saturate(var(--pc-sat));\n  box-shadow: var(--pc-edge), var(--pc-shadow-1);\n}\n\n.pc-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: calc(16px * var(--pc-density)) 0;\n  font-size: 1rem;\n}\n.pc-row + .pc-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-row-l {\n  width: 71.4%;\n  min-width: 0;\n}\n.pc-row-title {\n  color: var(--pc-text-1);\n}\n.pc-desc {\n  margin-top: 4px;\n  font-size: 0.875rem;\n  line-height: 1.55;\n  color: var(--pc-text-2);\n}\n.pc-desc.pc-danger {\n  color: var(--pc-error);\n}\n.pc-row-r {\n  width: 28.6%;\n  display: flex;\n  justify-content: flex-end;\n  align-items: center;\n  gap: 8px;\n  flex: 0 0 auto;\n}\n.pc-row-bottom {\n  margin-top: 12px;\n}\n\n/* ---------- 开关 ---------- */\n.pc-switch {\n  --w: 50px;\n  --hgt: 25px;\n  --bw: 2px;\n  position: relative;\n  display: inline-block;\n  width: var(--w);\n  height: var(--hgt);\n  cursor: pointer;\n  flex: 0 0 auto;\n}\n.pc-switch input {\n  position: absolute;\n  opacity: 0;\n  pointer-events: none;\n}\n.pc-switch .pc-track {\n  position: relative;\n  display: block;\n  width: var(--w);\n  height: var(--hgt);\n  border: var(--bw) solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: var(--pc-fill-1);\n  transition: background var(--pc-dur) ease, border-color var(--pc-dur) ease;\n}\n.pc-switch .pc-thumb {\n  position: absolute;\n  top: calc(-1 * var(--bw));\n  left: calc(-1 * var(--bw));\n  width: calc(var(--hgt) - var(--bw));\n  height: calc(var(--hgt) - var(--bw));\n  border: var(--bw) solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: #fff;\n  transition: transform 0.3s var(--pc-ease), border-color var(--pc-dur) ease;\n}\n.pc-switch:hover .pc-track {\n  background: var(--pc-fill-2);\n}\n.pc-switch input:checked + .pc-track {\n  background: var(--pc-accent-60);\n  border-color: var(--pc-accent);\n}\n.pc-switch:hover input:checked + .pc-track {\n  background: var(--pc-accent-80);\n  box-shadow: 0 0 6px 2px var(--pc-accent-40), inset 0 0 6px var(--pc-accent-30);\n}\n.pc-switch input:checked + .pc-track .pc-thumb {\n  transform: translateX(calc(var(--w) - var(--hgt)));\n  border-color: var(--pc-accent);\n}\n.pc-switch input:active + .pc-track .pc-thumb {\n  transform: scale(0.92);\n}\n.pc-switch input:disabled + .pc-track {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n/* ---------- 下拉 ---------- */\n.pc-select {\n  position: relative;\n  width: 100%;\n}\n.pc-select-btn {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  width: 100%;\n  padding: 8px 14px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  cursor: pointer;\n  transition: box-shadow var(--pc-dur) ease, background var(--pc-dur) ease;\n}\n.pc-select-btn:hover {\n  background: var(--pc-fill-2);\n}\n.pc-select.pc-open .pc-select-btn {\n  box-shadow: 0 0 0 2px var(--pc-accent);\n}\n.pc-select-label {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.pc-select-arrow {\n  width: 7px;\n  height: 7px;\n  border: solid var(--pc-fill-4);\n  border-width: 0 2px 2px 0;\n  transform: rotate(45deg) translateY(-2px);\n  transition: transform var(--pc-dur) ease, border-color var(--pc-dur) ease;\n}\n.pc-select.pc-open .pc-select-arrow {\n  border-color: var(--pc-accent);\n  transform: rotate(-135deg) translateY(-2px);\n}\n.pc-select-menu {\n  /* 位置由 controls.ts 按按钮的 rect 以 fixed 写死（挂在 shadow root 上），\n     这样不会被 .pc-body 的裁剪和后面的行盖住 */\n  position: fixed;\n  z-index: 2147483400;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  border-radius: var(--pc-radius);\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-akr);\n  box-shadow: var(--pc-edge), var(--pc-shadow-3);\n  transform-origin: top center;\n  animation: pc-dropdown var(--pc-dur) ease;\n}\n.pc-select-item {\n  padding: 8px 10px;\n  border-radius: var(--pc-radius-half);\n  color: var(--pc-text-1);\n  cursor: pointer;\n  transition: background var(--pc-dur) ease;\n}\n.pc-select-item:hover {\n  background: var(--pc-fill-2);\n}\n.pc-select-item.pc-on {\n  color: var(--pc-accent);\n}\n\n/* ---------- 输入 ---------- */\n.pc-input {\n  width: 100%;\n  padding: 8px 12px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  outline: none;\n  transition: box-shadow var(--pc-dur) ease;\n}\n.pc-input::placeholder {\n  color: var(--pc-text-4);\n}\n.pc-input:focus {\n  box-shadow: 0 0 0 2px var(--pc-accent);\n}\n\n/* ---------- 滑杆 ---------- */\n.pc-slider {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n}\n.pc-slider input[type='range'] {\n  flex: 1 1 auto;\n  height: 4px;\n  appearance: none;\n  border-radius: 2px;\n  background: var(--pc-fill-2);\n  outline: none;\n}\n.pc-slider input[type='range']::-webkit-slider-thumb {\n  appearance: none;\n  width: 14px;\n  height: 14px;\n  border-radius: 50%;\n  background: #fff;\n  border: 2px solid var(--pc-accent);\n  cursor: pointer;\n  transition: transform var(--pc-dur) var(--pc-ease);\n}\n.pc-slider input[type='range']::-webkit-slider-thumb:hover {\n  transform: scale(1.15);\n}\n.pc-slider-value {\n  min-width: 44px;\n  text-align: right;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n  font-variant-numeric: tabular-nums;\n}\n\n/* ---------- 按钮 ---------- */\n.pc-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  padding: 8px 16px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  cursor: pointer;\n  transition: background var(--pc-dur) ease, transform 0.15s ease, box-shadow var(--pc-dur) ease;\n}\n.pc-btn:hover {\n  background: var(--pc-fill-2);\n}\n.pc-btn:active {\n  transform: scale(0.97);\n}\n.pc-btn.pc-primary {\n  background: var(--pc-accent);\n  color: #fff;\n  box-shadow: var(--pc-edge);\n}\n.pc-btn.pc-primary:hover {\n  background: var(--pc-accent-80);\n}\n.pc-btn.pc-ghost {\n  background: transparent;\n  color: var(--pc-text-2);\n}\n.pc-btn.pc-ghost:hover {\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n}\n.pc-btn.pc-block {\n  width: 100%;\n}\n.pc-btn:disabled {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n/* ---------- 提示 ---------- */\n.pc-tip {\n  position: relative;\n  display: inline-flex;\n}\n.pc-tip[data-tip]:hover::after {\n  content: attr(data-tip);\n  position: absolute;\n  left: 50%;\n  bottom: calc(100% + 8px);\n  transform: translateX(-50%);\n  padding: 6px 10px;\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-elevated-solid);\n  color: var(--pc-text-1);\n  font-size: 0.8125rem;\n  white-space: nowrap;\n  box-shadow: var(--pc-edge), var(--pc-shadow-2);\n  pointer-events: none;\n  z-index: 6;\n}\n\n/* ---------- 弹窗 ---------- */\n.pc-dialog-mask {\n  position: absolute;\n  inset: 0;\n  z-index: 10;\n  display: grid;\n  place-items: center;\n  background: rgb(0 0 0 / 0.45);\n  animation: pc-fade var(--pc-dur) ease;\n}\n.pc-dialog {\n  width: min(560px, 86%);\n  max-height: 70%;\n  display: flex;\n  flex-direction: column;\n  border-radius: var(--pc-radius);\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-akr);\n  box-shadow: var(--pc-edge), var(--pc-shadow-4);\n  animation: pc-pop var(--pc-dur) var(--pc-ease);\n}\n.pc-dialog-head {\n  padding: 18px 20px 10px;\n  font-size: 1.0625rem;\n  font-weight: 700;\n}\n.pc-dialog-body {\n  padding: 0 20px 8px;\n  overflow-y: auto;\n  color: var(--pc-text-2);\n  line-height: 1.6;\n}\n.pc-dialog-foot {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 12px 20px 18px;\n}\n\n/* ---------- 动效 ---------- */\n@keyframes pc-fade {\n  from {\n    opacity: 0;\n  }\n}\n@keyframes pc-pop {\n  from {\n    opacity: 0;\n    transform: scale(1.05);\n  }\n}\n@keyframes pc-dropdown {\n  from {\n    opacity: 0;\n    transform: scale(0.95) translateY(-8px);\n    filter: blur(4px);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .pc-rail,\n  .pc-rail-item,\n  .pc-win,\n  .pc-select-menu,\n  .pc-dialog,\n  .pc-switch .pc-track,\n  .pc-switch .pc-thumb {\n    transition-duration: 1ms !important;\n    animation-duration: 1ms !important;\n  }\n}\n\n/* 窄屏：窗口铺满，侧栏回到窗口内部 */\n@media (max-width: 1100px) {\n  .pc-wrap {\n    margin-left: 0;\n  }\n  .pc-win {\n    width: 100vw;\n    height: 100vh;\n    border-radius: 0;\n  }\n  .pc-rail,\n  .pc-rail:hover {\n    left: 8px;\n    top: 8px;\n    transform: none;\n    flex-direction: row;\n  }\n  .pc-rail:hover .pc-rail-item {\n    width: 40px;\n  }\n  .pc-rail-item .pc-rail-text {\n    display: none;\n  }\n}\n\n/* ---------- 颜色行 / 滑杆 / 文本域 / 列表 ---------- */\n.pc-color-box {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 260px;\n}\n.pc-color-box .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-color {\n  flex: none;\n  width: 36px;\n  height: 34px;\n  padding: 0;\n  border: 1px solid var(--pc-border);\n  border-radius: 8px;\n  background: transparent;\n  cursor: pointer;\n}\n.pc-color::-webkit-color-swatch-wrapper {\n  padding: 0;\n}\n.pc-color::-webkit-color-swatch {\n  border: none;\n  border-radius: 7px;\n  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);\n}\n.pc-color.pc-empty {\n  opacity: 0.45;\n}\n.pc-range {\n  flex: 1;\n  min-width: 80px;\n  height: 22px;\n  margin: 0;\n  accent-color: var(--pc-accent);\n  background: transparent;\n  cursor: pointer;\n}\n.pc-hint {\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n  white-space: nowrap;\n}\n.pc-textarea {\n  width: 100%;\n  box-sizing: border-box;\n  padding: 10px 12px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;\n  resize: vertical;\n}\n.pc-file {\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n.pc-editors {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n}\n.pc-editor-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 8px 0;\n}\n.pc-editor-row + .pc-editor-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-editor-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 0.9375rem;\n  color: var(--pc-text-1);\n}\n.pc-editor-ops {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.pc-editor-drag {\n  flex: none;\n  width: 16px;\n  color: var(--pc-text-4);\n  cursor: grab;\n  user-select: none;\n  letter-spacing: -1px;\n}\n.pc-editor-row {\n  cursor: default;\n}\n.pc-editor-row.pc-dragging {\n  opacity: 0.45;\n}\n.pc-editor-row.pc-dropping {\n  box-shadow: inset 0 2px 0 var(--pc-accent);\n}\n.pc-editor-edit {\n  padding: 8px 0 12px 24px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n/* ---------- 只读信息表 ---------- */\n.pc-kv {\n  width: 100%;\n}\n.pc-kv-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 6px 0;\n  font-size: 0.9375rem;\n}\n.pc-kv-row + .pc-kv-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-kv-k {\n  color: var(--pc-text-2);\n}\n.pc-kv-v {\n  color: var(--pc-text-1);\n  font-weight: 600;\n}\n.pc-btn-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n}\n.pc-row-bottom {\n  margin-top: 6px;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 整行字段（输入框 + 按钮） ---------- */.pc-field {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n}\n.pc-field .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-notice {\n  margin-bottom: 12px;\n  padding: 10px 12px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 后缀词表 ---------- */.pc-suffix-list {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n}\n.pc-suffix-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 10px 0;\n}\n.pc-suffix-row + .pc-suffix-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-suffix-text {\n  font-size: 0.9375rem;\n  color: var(--pc-text-1);\n}\n.pc-suffix-ops {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.pc-suffix-empty {\n  padding: 12px 0;\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-suffix-add {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n}\n.pc-suffix-add .pc-input {\n  flex: 1;\n}\n\n/* ---------- 色块选择 ---------- */.pc-swatches {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n  padding: 4px 0 2px;\n}\n\n.pc-swatch {\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: 8px;\n  cursor: pointer;\n  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);\n  transition: transform 160ms ease, box-shadow 160ms ease;\n  position: relative;\n}\n\n.pc-swatch:hover {\n  transform: translateY(-1px);\n}\n\n.pc-swatch.pc-on {\n  transform: scale(1.12);\n  box-shadow: 0 0 0 2px var(--pc-content-solid), 0 0 0 4px var(--pc-accent);\n}\n\n.pc-swatch-pick {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--pc-fill-1);\n  color: var(--pc-text-2);\n  overflow: hidden;\n}\n\n.pc-swatch-pick input {\n  position: absolute;\n  inset: 0;\n  opacity: 0;\n  cursor: pointer;\n  border: 0;\n  padding: 0;\n}\n\n.pc-color-chip {\n  display: inline-block;\n  width: 56px;\n  height: 28px;\n  border-radius: 8px;\n  box-shadow: inset 0 0 0 1px var(--pc-border);\n}\n\n/* ---------- 关于页的链接与致谢 ---------- */\n.pc-link-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n}\n\n.pc-link-card {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 14px;\n  border-radius: var(--pc-radius);\n  background: color-mix(in oklab, var(--pc-accent) 10%, transparent);\n  color: var(--pc-accent);\n  text-decoration: none;\n  font-size: 13.5px;\n  font-weight: 600;\n  transition: background 160ms ease;\n}\n\n.pc-link-card:hover {\n  background: color-mix(in oklab, var(--pc-accent) 18%, transparent);\n}\n\n.pc-credit p {\n  margin: 0 0 6px;\n  color: var(--pc-text-2);\n  font-size: 13px;\n}\n\n.pc-credit p:last-child {\n  margin-bottom: 0;\n}\n\n/* ---------- 分段按钮（胶囊，选中实心） ---------- */\n.seg {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  padding: 3px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: var(--pc-fill-1);\n}\n.seg-btn {\n  border: 0;\n  padding: 6px 14px;\n  border-radius: var(--pc-radius-full);\n  background: transparent;\n  color: var(--pc-text-2);\n  font: inherit;\n  font-size: 0.8125rem;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;\n}\n.seg-btn:hover {\n  color: var(--pc-text-1);\n}\n.seg-btn.on {\n  background: var(--pc-accent);\n  color: #fff;\n  box-shadow: 0 2px 10px var(--pc-accent-30);\n}\n\n/* 原生 file input 藏起来，用按钮触发 */\n.pc-file {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  opacity: 0;\n  pointer-events: none;\n}\n\n/* ---------- 关于页顶部品牌区 ---------- */\n.pc-about-hero {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 10px;\n  padding: 18px 0 22px;\n}\n.pc-about-logo img {\n  display: block;\n  width: min(320px, 60%);\n  height: auto;\n  margin: 0 auto;\n}\n.pc-about-logo .lg-dark {\n  display: none;\n}\n:host(.pc-dark) .pc-about-logo .lg-light {\n  display: none;\n}\n:host(.pc-dark) .pc-about-logo .lg-dark {\n  display: block;\n}\n.pc-about-ver {\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-2);\n}\n.pc-about-sub {\n  font-size: 0.8125rem;\n  color: var(--pc-text-3);\n  text-align: center;\n  max-width: 34em;\n  line-height: 1.6;\n}\n.pc-about-actions {\n  justify-content: center;\n  margin-top: 4px;\n}\n\n/* ---------- 已装列表 ---------- */\n.pc-list {\n  width: 100%;\n}\n.pc-list-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 12px 0;\n}\n.pc-list-row + .pc-list-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-list-main {\n  min-width: 0;\n  flex: 1;\n}\n.pc-list-title {\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-1);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.pc-list-meta {\n  margin-top: 4px;\n  font-size: 0.8125rem;\n  line-height: 1.5;\n  color: var(--pc-text-2);\n}\n.pc-list-ops {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n.pc-list-head {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 10px;\n  width: 100%;\n}\n.pc-list-head-label {\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-empty {\n  padding: 18px 0;\n  text-align: center;\n  font-size: 0.875rem;\n  color: var(--pc-text-3);\n}\n\n/* ---------- 角色形象选择 ---------- */\n.pc-pets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  width: 100%;\n}\n.pc-pet {\n  width: 56px;\n  height: 56px;\n  padding: 4px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;\n}\n.pc-pet img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: contain;\n  pointer-events: none;\n}\n.pc-pet:hover {\n  border-color: var(--pc-accent-40);\n}\n.pc-pet.pc-on {\n  border-color: var(--pc-accent);\n  box-shadow: 0 0 0 2px var(--pc-accent-20);\n  transform: translateY(-1px);\n}\n\n/* ---------- 页内二级分区（站点定制） ---------- */\n.pc-sub {\n  display: flex;\n  align-items: flex-start;\n  gap: 20px;\n  margin-top: 4px;\n}\n.pc-subnav {\n  flex: 0 0 148px;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding-top: 4px;\n  position: sticky;\n  top: 0;\n}\n.pc-subnav-item {\n  height: 36px;\n  padding: 0 12px;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  color: var(--pc-text-2);\n  font-family: inherit;\n  font-size: 0.875rem;\n  text-align: left;\n  cursor: pointer;\n  transition: background var(--pc-dur) ease, color var(--pc-dur) ease;\n}\n.pc-subnav-item:hover {\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n}\n.pc-subnav-item.pc-on {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n  font-weight: 600;\n}\n.pc-subcontent {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n.pc-subpage {\n  display: none;\n}\n.pc-subpage.pc-on {\n  display: block;\n}\n.pc-subcontent .pc-card {\n  margin-left: 0;\n  margin-right: 0;\n}\n\n@media (max-width: 1100px) {\n  .pc-sub {\n    flex-direction: column;\n    gap: 12px;\n  }\n  .pc-subnav {\n    position: static;\n    flex: none;\n    flex-direction: row;\n    padding-top: 0;\n    overflow-x: auto;\n  }\n  .pc-subnav-item {\n    flex: 0 0 auto;\n  }\n}\r\n\n/* ---------- 图片选择（图片地址 / 本地文件二选一） ---------- */\n.pc-picker {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  min-width: 0;\n}\n.pc-pick-shot {\n  flex: none;\n  width: 96px;\n  height: 96px;\n  border: 1px solid var(--pc-border);\n  border-radius: 12px;\n  background: var(--pc-fill-1);\n  background-size: cover;\n  background-position: center;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  overflow: hidden;\n}\n.pc-pick-shot.pc-css {\n  background-color: var(--pc-fill-1);\n}\n.pc-pick-img {\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n  display: none;\n}\n.pc-pick-ph {\n  font-size: 0.75rem;\n  color: var(--pc-text-2);\n  text-align: center;\n  padding: 4px;\n}\n.pc-pick-side {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.pc-pick-body {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n}\n.pc-pick-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n.pc-pick-row .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-pick-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n.pc-pick-hint {\n  white-space: normal;\n}\n.pc-pick-field {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  min-width: 0;\n}\n.pc-pick-field .pc-picker {\n  flex: 1;\n  min-width: 0;\n}\n.pc-pick-field > .pc-btn {\n  flex: none;\n}\n\n/* ---------- 颜色行：色块 + 吸管 ---------- */\n.pc-color-tools {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n.pc-color-eye {\n  flex: none;\n  width: 34px;\n  height: 34px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 0;\n  border: 1px solid var(--pc-border);\n  border-radius: 8px;\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  cursor: pointer;\n  transition: background var(--pc-dur) ease, color var(--pc-dur) ease;\n}\n.pc-color-eye:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-accent);\n}\n.pc-color.pc-empty {\n  background-image: linear-gradient(45deg, var(--pc-fill-1) 25%, transparent 25%, transparent 75%, var(--pc-fill-1) 75%),\n    linear-gradient(45deg, var(--pc-fill-1) 25%, transparent 25%, transparent 75%, var(--pc-fill-1) 75%);\n  background-size: 8px 8px;\n  background-position: 0 0, 4px 4px;\n}\n\n@media (max-width: 720px) {\n  .pc-picker {\n    flex-direction: column;\n  }\n  .pc-pick-field {\n    flex-wrap: wrap;\n  }\n}\r\n\n.pc-local-pick {\n  display: inline-flex;\n  flex: none;\n}\r\n\n/* 图片选择里的二选一：按内容宽度收紧，不要撑满整行 */\n.pc-pick-side > .seg {\n  align-self: flex-start;\n}\r\n";
+const __PC_CSS = "/* PICKCAT Plus 设置面板 · 设计令牌\n * 视觉基线参考 BewlyBewly（MIT）：单一灰相、inset 边光、玻璃、四档阴影。\n * 所有组件只允许使用这里的变量；新增颜色请先加变量再加用法。\n */\n\n:host {\n  /* 主题色（由 theme.ts 注入，默认品牌红） */\n  --pc-accent: #fa322d;\n  --pc-accent-10: color-mix(in oklab, var(--pc-accent), transparent 90%);\n  --pc-accent-20: color-mix(in oklab, var(--pc-accent), transparent 80%);\n  --pc-accent-30: color-mix(in oklab, var(--pc-accent), transparent 70%);\n  --pc-accent-40: color-mix(in oklab, var(--pc-accent), transparent 60%);\n  --pc-accent-50: color-mix(in oklab, var(--pc-accent), transparent 50%);\n  --pc-accent-60: color-mix(in oklab, var(--pc-accent), transparent 40%);\n  --pc-accent-80: color-mix(in oklab, var(--pc-accent), transparent 20%);\n\n  /* 语义色 */\n  --pc-info: hsl(198 93% 60%);\n  --pc-success: hsl(164 60% 40%);\n  --pc-warning: hsl(48 90% 53%);\n  --pc-error: hsl(358 75% 59%);\n\n  /* 关于页链接品牌色（GitHub / Gitee / MOSS / Pickcat adds Union；pickcat 用主题色） */\n  --pc-brand-github: hsl(217 19% 18%);\n  --pc-brand-gitee: hsl(358 75% 45%);\n  --pc-brand-moss: hsl(42 81% 38%);\n  --pc-brand-union: hsl(243 75% 59%);\n\n  /* 尺寸与圆角（由「外观」里的圆角档位覆盖） */\n  --pc-radius: 12px;\n  --pc-radius-half: 6px;\n  --pc-radius-full: 999px;\n  --pc-font: 14.8px;\n  --pc-gap: 16px;\n\n  /* 亚克力（模糊/饱和度由「外观」滑杆覆盖；噪声由「亚克力噪声」滑杆覆盖）\n   * 参考 Windows 亚克力四层：背景模糊 → 亮度 → 中性色 tint → 细噪声。\n   * 模糊基准 30px 是 WinUI AcrylicBrush 的量级，别随意改小，否则不像亚克力。 */\n  --pc-blur: 30px;\n  --pc-sat: 125%;\n  --pc-bright: 1.04;\n  --pc-akr: blur(var(--pc-blur)) saturate(var(--pc-sat)) brightness(var(--pc-bright));\n  --pc-noise: 0.035;\n  --pc-noise-img: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.6'/></svg>\");\n\n  /* 中性灰：单一色相，四档透明度 */\n  --pc-fill-1: rgb(131 131 145 / 15%);\n  --pc-fill-2: rgb(131 131 145 / 30%);\n  --pc-fill-3: rgb(131 131 145 / 45%);\n  --pc-fill-4: rgb(131 131 145 / 60%);\n  --pc-fill-alt: rgb(255 255 255 / 58%);\n  --pc-border: rgb(131 131 145 / 18%);\n\n  /* 文字四级 */\n  --pc-text-1: hsl(217 19% 10%);\n  --pc-text-2: hsl(215 19% 24% / 80%);\n  --pc-text-3: hsl(215 19% 28% / 60%);\n  --pc-text-4: hsl(215 19% 36% / 40%);\n\n  /* 底色：中性灰 tint（不跟着主题色走），靠 blur 与噪声做出亚克力质感 */\n  --pc-bg: hsl(240 31% 96%);\n  --pc-content: hsl(0 0% 96% / 0.55);\n  --pc-content-solid: hsl(0 0% 100%);\n  --pc-elevated: hsl(0 0% 100% / 0.84);\n  --pc-elevated-solid: hsl(0 0% 100%);\n\n  /* 遮罩：亮色下别把页面压得太黑，不然玻璃看起来发灰 */\n  --pc-mask: rgb(18 20 26 / 0.3);\n\n  /* 阴影四档 + 边光 */\n  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);\n  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.06);\n  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.08);\n  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.14), 0 32px 45px -12px rgb(0 0 0 / 0.1),\n    0 30px 40px -8px rgb(0 0 0 / 0.12);\n  --pc-edge: inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.78),\n    inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.42), inset 0 0 16px rgb(255 255 255 / 0.42);\n\n  /* 动效 */\n  --pc-ease: cubic-bezier(0.25, 0.15, 0.29, 1.51);\n  --pc-dur: 300ms;\n\n  /* 密度（1 = 标准，0.85 = 紧凑，1.15 = 宽松） */\n  --pc-density: 1;\n}\n\n:host(.pc-dark) {\n  --pc-text-1: hsl(215 19% 98%);\n  --pc-text-2: hsl(215 19% 90% / 80%);\n  --pc-text-3: hsl(215 19% 82% / 60%);\n  --pc-text-4: hsl(215 19% 74% / 40%);\n\n  --pc-brand-github: hsl(217 19% 92%);\n  --pc-brand-gitee: hsl(4 85% 66%);\n  --pc-brand-moss: hsl(42 85% 64%);\n  --pc-brand-union: hsl(243 85% 78%);\n\n  --pc-bg: hsl(230 12% 4%);\n  /* 暗色亚克力：中性深灰 tint，透明度略低于亮色，避免整块糊成黑 */\n  --pc-content: hsl(0 0% 12% / 0.62);\n  --pc-content-solid: hsl(230 14% 19%);\n  --pc-elevated: hsl(230 14% 24% / 0.92);\n  --pc-elevated-solid: hsl(230 14% 24%);\n\n  --pc-border: rgb(131 131 145 / 28%);\n  --pc-fill-alt: rgb(255 255 255 / 8%);\n  --pc-mask: rgb(0 0 0 / 0.55);\n\n  --pc-shadow-1: 0 4px 6px -1px rgb(0 0 0 / 0.18), 0 2px 4px -2px rgb(0 0 0 / 0.14);\n  --pc-shadow-2: 0 10px 15px -3px rgb(0 0 0 / 0.2), 0 4px 6px -4px rgb(0 0 0 / 0.16);\n  --pc-shadow-3: 0 20px 25px -5px rgb(0 0 0 / 0.22), 0 8px 10px -6px rgb(0 0 0 / 0.18);\n  --pc-shadow-4: 0 34px 50px -20px rgb(0 0 0 / 0.24), 0 32px 45px -12px rgb(0 0 0 / 0.2),\n    0 30px 40px -8px rgb(0 0 0 / 0.22);\n  --pc-edge: inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.14),\n    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.05), inset 0 0 14px rgb(255 255 255 / 0.03);\n\n}\n\n/* 阴影强度档：由 theme.ts 写 .pc-shadow-none / .pc-shadow-strong */\n:host(.pc-shadow-none) {\n  --pc-shadow-1: 0 0 0 transparent;\n  --pc-shadow-2: 0 0 0 transparent;\n  --pc-shadow-3: 0 0 0 transparent;\n  --pc-shadow-4: 0 0 0 transparent;\n  --pc-edge: 0 0 0 transparent;\n}\n\n:host(.pc-shadow-strong) {\n  --pc-shadow-1: 0 6px 10px -2px rgb(0 0 0 / 0.14), 0 3px 6px -3px rgb(0 0 0 / 0.1);\n  --pc-shadow-2: 0 16px 24px -6px rgb(0 0 0 / 0.2), 0 6px 10px -6px rgb(0 0 0 / 0.14);\n}\n\n:host(.pc-shadow-soft) {\n  --pc-shadow-3: 0 10px 18px -8px rgb(0 0 0 / 0.08);\n  --pc-shadow-4: 0 18px 28px -14px rgb(0 0 0 / 0.1), 0 10px 18px -10px rgb(0 0 0 / 0.06);\n  --pc-edge: 0 0 0 transparent;\n}\n\n* {\n  box-sizing: border-box;\n}\n\n.pc-root {\n  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',\n    'Microsoft YaHei', sans-serif;\n  font-size: var(--pc-font);\n  color: var(--pc-text-1);\n  -webkit-font-smoothing: antialiased;\n}\n\n/* 组件样式：全部基于 tokens.css 的变量，不写死颜色。 */\n\n/* ---------- 外壳 ---------- */\n.pc-mask {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483100;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--pc-mask);\n  opacity: 0;\n  pointer-events: none;\n  transition: opacity var(--pc-dur) ease;\n}\n.pc-mask.pc-open {\n  opacity: 1;\n  pointer-events: auto;\n}\n\n/* 窗口 + 左侧悬浮导航的整体 */\n.pc-wrap {\n  position: relative;\n  display: flex;\n  margin-left: 44px;\n}\n\n.pc-win {\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  /* 跟随视口，不写死像素：页面缩放/大屏时会自动变宽变高 */\n  width: min(1320px, calc(100vw - 120px));\n  height: min(920px, calc(100vh - 64px));\n  border-radius: var(--pc-radius);\n  background: var(--pc-content);\n  border: 1px solid var(--pc-border);\n  backdrop-filter: var(--pc-akr);\n  /* 亚克力只保留外投影：不要内阴影，也不要窗外柔光 */\n  box-shadow: var(--pc-shadow-4);\n  overflow: hidden;\n  transform: scale(0.98);\n  opacity: 0;\n  transition: transform var(--pc-dur) var(--pc-ease), opacity var(--pc-dur) ease;\n}\n\n/* 窗口内的顶部高光与内侧亮边都去掉（用户要求：不要白色内阴影） */\n\n/* 亚克力噪声层：盖在窗口底色上、内容之下；pointer-events 关掉，不影响点击 */\n.pc-win::after {\n  content: '';\n  position: absolute;\n  inset: 0;\n  z-index: 3;\n  pointer-events: none;\n  border-radius: inherit;\n  background-image: var(--pc-noise-img);\n  background-size: 160px 160px;\n  opacity: var(--pc-noise);\n  mix-blend-mode: overlay;\n}\n\n.pc-mask.pc-open .pc-win {\n  transform: scale(1);\n  opacity: 1;\n}\n\n.pc-head {\n  position: relative;\n  z-index: 4;\n  flex: 0 0 auto;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 20px 24px 14px;\n  font-size: 1.25rem;\n  font-weight: 700;\n}\n\n.pc-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n}\n\n.pc-close,\n.pc-head-btn {\n  position: relative;\n  z-index: 1;\n  width: 32px;\n  height: 32px;\n  display: grid;\n  place-items: center;\n  border: 0;\n  border-radius: var(--pc-radius-half);\n  background: transparent;\n  color: var(--pc-text-1);\n  opacity: .72;\n  cursor: pointer;\n  /* 只过渡底色：color 挂 transition 时，明暗切换会让它停在旧值（浅色面板上出现白叉） */\n  transition: background var(--pc-dur) ease;\n}\n.pc-close:hover,\n.pc-head-btn:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n}\n\n.pc-head-btn svg {\n  pointer-events: none;\n}\n\n.pc-body {\n  position: relative;\n  z-index: 4;\n  flex: 1 1 auto;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 4px 24px calc(24px * var(--pc-density));\n  scrollbar-width: thin;\n  scrollbar-color: var(--pc-fill-3) transparent;\n  /* 滚动时内容在上/下边缘淡出，替代硬边 */\n  -webkit-mask-image: linear-gradient(\n    to bottom,\n    transparent 0,\n    #000 20px,\n    #000 calc(100% - 26px),\n    transparent 100%\n  );\n  mask-image: linear-gradient(\n    to bottom,\n    transparent 0,\n    #000 20px,\n    #000 calc(100% - 26px),\n    transparent 100%\n  );\n}\n.pc-body::-webkit-scrollbar {\n  width: 8px;\n}\n.pc-body::-webkit-scrollbar-thumb {\n  background: var(--pc-fill-3);\n  border-radius: 4px;\n}\n.pc-body::-webkit-scrollbar-track {\n  background: transparent;\n}\n\n/* 内容底部不再需要额外渐变：滚动边界已由 .pc-body 的 mask 处理 */\n\n/* ---------- 左侧悬浮胶囊导航 ---------- */\n.pc-rail {\n  position: absolute;\n  left: -44px;\n  top: 50%;\n  transform: translateY(-50%);\n  /* 必须在窗口之上：窗口有 backdrop-filter，会自己开一个层叠上下文 */\n  z-index: 2;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 8px;\n  border: 1px solid var(--pc-border);\n  border-radius: 30px;\n  /* 常态就有玻璃底，不然只有一圈图标浮在页面上 */\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-akr);\n  box-shadow: var(--pc-edge), var(--pc-shadow-4);\n  overflow: hidden;\n  transition: transform var(--pc-dur) var(--pc-ease), background var(--pc-dur) ease;\n}\n.pc-rail:hover {\n  transform: translateY(-50%) scale(1.04);\n}\n\n.pc-rail-item {\n  position: relative;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 40px;\n  height: 40px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: 30px;\n  background: transparent;\n  color: var(--pc-text-2);\n  cursor: pointer;\n  overflow: hidden;\n  white-space: nowrap;\n  transition: width var(--pc-dur) ease, background var(--pc-dur) ease, color var(--pc-dur) ease;\n}\n.pc-rail:hover .pc-rail-item {\n  width: 186px;\n}\n.pc-rail-item svg {\n  flex: 0 0 20px;\n  width: 20px;\n  height: 20px;\n}\n/* 实心图标只在选中时出现 */\n.pc-rail-item .pc-ico-solid {\n  display: none;\n}\n.pc-rail-item.pc-on .pc-ico-line {\n  display: none;\n}\n.pc-rail-item.pc-on .pc-ico-solid {\n  display: block;\n}\n.pc-rail-item .pc-rail-text {\n  font-size: 0.9375rem;\n  opacity: 0;\n  transition: opacity var(--pc-dur) ease;\n}\n.pc-rail:hover .pc-rail-item .pc-rail-text {\n  opacity: 1;\n}\n.pc-rail-item:hover {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n}\n/* 选中项：实心主题色 + 白字（照 Bewly 的做法，不做左侧小竖条） */\n.pc-rail-item.pc-on {\n  background: var(--pc-accent);\n  color: #fff;\n}\n.pc-rail-item.pc-on:hover {\n  background: var(--pc-accent);\n  color: #fff;\n}\n\n/* 右侧有胶囊时，窗口两侧各让出 100px，免得胶囊探出屏幕 */\n.pc-wrap.pc-has-right .pc-win {\n  width: min(1320px, calc(100vw - 220px));\n}\n\n/* 右侧胶囊：跟左边镜像——贴窗口右边缘，悬停时向左展开 */\n.pc-rail-right {\n  left: auto;\n  right: -44px;\n}\n.pc-rail-right .pc-rail-item {\n  flex-direction: row-reverse;\n}\n.pc-rail-right .pc-rail-item .pc-rail-text {\n  text-align: right;\n}\n/* 右侧是「动作」不是「分区」，不做常亮选中态 */\n.pc-rail-right .pc-rail-item.pc-on {\n  background: transparent;\n  color: var(--pc-text-2);\n}\n.pc-rail-right .pc-rail-item.pc-on .pc-ico-line {\n  display: block;\n}\n.pc-rail-right .pc-rail-item.pc-on .pc-ico-solid {\n  display: none;\n}\n\n/* ---------- 分组与行 ---------- */\n.pc-group + .pc-group {\n  margin-top: calc(24px * var(--pc-density));\n}\n.pc-group-title {\n  margin: 0;\n  font-size: 1rem;\n  font-weight: 700;\n}\n.pc-group-desc {\n  margin: 4px 0 0;\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-card {\n  margin: 8px -16px 0;\n  padding: 0 16px;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-alt);\n  border: 1px solid var(--pc-border);\n  /* 卡片自己也糊一层，避免背后的文字在卡片里看得清 */\n  backdrop-filter: blur(calc(var(--pc-blur) * 0.6)) saturate(var(--pc-sat));\n  box-shadow: var(--pc-edge), var(--pc-shadow-1);\n}\n\n.pc-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: calc(16px * var(--pc-density)) 0;\n  font-size: 1rem;\n}\n.pc-row + .pc-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-row-l {\n  width: 71.4%;\n  min-width: 0;\n}\n.pc-row-title {\n  color: var(--pc-text-1);\n}\n.pc-desc {\n  margin-top: 4px;\n  font-size: 0.875rem;\n  line-height: 1.55;\n  color: var(--pc-text-2);\n}\n.pc-desc.pc-danger {\n  color: var(--pc-error);\n}\n.pc-row-r {\n  width: 28.6%;\n  display: flex;\n  justify-content: flex-end;\n  align-items: center;\n  gap: 8px;\n  flex: 0 0 auto;\n}\n.pc-row-bottom {\n  margin-top: 12px;\n}\n\n/* ---------- 开关 ---------- */\n.pc-switch {\n  --w: 50px;\n  --hgt: 25px;\n  --bw: 2px;\n  position: relative;\n  display: inline-block;\n  width: var(--w);\n  height: var(--hgt);\n  cursor: pointer;\n  flex: 0 0 auto;\n}\n.pc-switch input {\n  position: absolute;\n  opacity: 0;\n  pointer-events: none;\n}\n.pc-switch .pc-track {\n  position: relative;\n  display: block;\n  width: var(--w);\n  height: var(--hgt);\n  border: var(--bw) solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: var(--pc-fill-1);\n  transition: background var(--pc-dur) ease, border-color var(--pc-dur) ease;\n}\n.pc-switch .pc-thumb {\n  position: absolute;\n  top: calc(-1 * var(--bw));\n  left: calc(-1 * var(--bw));\n  width: calc(var(--hgt) - var(--bw));\n  height: calc(var(--hgt) - var(--bw));\n  border: var(--bw) solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: #fff;\n  transition: transform 0.3s var(--pc-ease), border-color var(--pc-dur) ease;\n}\n.pc-switch:hover .pc-track {\n  background: var(--pc-fill-2);\n}\n.pc-switch input:checked + .pc-track {\n  background: var(--pc-accent-60);\n  border-color: var(--pc-accent);\n}\n.pc-switch:hover input:checked + .pc-track {\n  background: var(--pc-accent-80);\n  box-shadow: 0 0 6px 2px var(--pc-accent-40), inset 0 0 6px var(--pc-accent-30);\n}\n.pc-switch input:checked + .pc-track .pc-thumb {\n  transform: translateX(calc(var(--w) - var(--hgt)));\n  border-color: var(--pc-accent);\n}\n.pc-switch input:active + .pc-track .pc-thumb {\n  transform: scale(0.92);\n}\n.pc-switch input:disabled + .pc-track {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n/* ---------- 下拉 ---------- */\n.pc-select {\n  position: relative;\n  width: 100%;\n}\n.pc-select-btn {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  width: 100%;\n  padding: 8px 14px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  cursor: pointer;\n  transition: box-shadow var(--pc-dur) ease, background var(--pc-dur) ease;\n}\n.pc-select-btn:hover {\n  background: var(--pc-fill-2);\n}\n.pc-select.pc-open .pc-select-btn {\n  box-shadow: 0 0 0 2px var(--pc-accent);\n}\n.pc-select-label {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.pc-select-arrow {\n  width: 7px;\n  height: 7px;\n  border: solid var(--pc-fill-4);\n  border-width: 0 2px 2px 0;\n  transform: rotate(45deg) translateY(-2px);\n  transition: transform var(--pc-dur) ease, border-color var(--pc-dur) ease;\n}\n.pc-select.pc-open .pc-select-arrow {\n  border-color: var(--pc-accent);\n  transform: rotate(-135deg) translateY(-2px);\n}\n.pc-select-menu {\n  font-size: var(--pc-font);\n  line-height: 1.5;\n  /* 位置由 controls.ts 按按钮的 rect 以 fixed 写死（挂在 shadow root 上），\n     这样不会被 .pc-body 的裁剪和后面的行盖住 */\n  position: fixed;\n  z-index: 2147483400;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  border-radius: var(--pc-radius);\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-akr);\n  box-shadow: var(--pc-edge), var(--pc-shadow-3);\n  transform-origin: top center;\n  animation: pc-dropdown var(--pc-dur) ease;\n}\n.pc-select-item {\n  padding: 8px 10px;\n  border-radius: var(--pc-radius-half);\n  color: var(--pc-text-1);\n  cursor: pointer;\n  transition: background var(--pc-dur) ease;\n}\n.pc-select-item:hover {\n  background: var(--pc-fill-2);\n}\n.pc-select-item.pc-on {\n  color: var(--pc-accent);\n}\n\n/* ---------- 输入 ---------- */\n.pc-input {\n  width: 100%;\n  padding: 8px 12px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  outline: none;\n  transition: box-shadow var(--pc-dur) ease;\n}\n.pc-input::placeholder {\n  color: var(--pc-text-4);\n}\n.pc-input:focus {\n  box-shadow: 0 0 0 2px var(--pc-accent);\n}\n\n/* ---------- 滑杆 ---------- */\n.pc-slider {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n}\n.pc-slider input[type='range'] {\n  flex: 1 1 auto;\n  height: 4px;\n  appearance: none;\n  border-radius: 2px;\n  background: var(--pc-fill-2);\n  outline: none;\n}\n.pc-slider input[type='range']::-webkit-slider-thumb {\n  appearance: none;\n  width: 14px;\n  height: 14px;\n  border-radius: 50%;\n  background: #fff;\n  border: 2px solid var(--pc-accent);\n  cursor: pointer;\n  transition: transform var(--pc-dur) var(--pc-ease);\n}\n.pc-slider input[type='range']::-webkit-slider-thumb:hover {\n  transform: scale(1.15);\n}\n.pc-slider-value {\n  min-width: 44px;\n  text-align: right;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n  font-variant-numeric: tabular-nums;\n}\n\n/* ---------- 按钮 ---------- */\n.pc-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  padding: 8px 16px;\n  border: 0;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: inherit;\n  cursor: pointer;\n  transition: background var(--pc-dur) ease, transform 0.15s ease, box-shadow var(--pc-dur) ease;\n}\n.pc-btn:hover {\n  background: var(--pc-fill-2);\n}\n.pc-btn:active {\n  transform: scale(0.97);\n}\n.pc-btn.pc-primary {\n  background: var(--pc-accent);\n  color: #fff;\n  box-shadow: var(--pc-edge);\n}\n.pc-btn.pc-primary:hover {\n  background: var(--pc-accent-80);\n}\n.pc-btn.pc-ghost {\n  background: transparent;\n  color: var(--pc-text-2);\n}\n.pc-btn.pc-ghost:hover {\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n}\n.pc-btn.pc-block {\n  width: 100%;\n}\n.pc-btn:disabled {\n  opacity: 0.4;\n  cursor: not-allowed;\n}\n\n/* ---------- 提示 ---------- */\n.pc-tip {\n  position: relative;\n  display: inline-flex;\n}\n.pc-tip[data-tip]:hover::after {\n  content: attr(data-tip);\n  position: absolute;\n  left: 50%;\n  bottom: calc(100% + 8px);\n  transform: translateX(-50%);\n  padding: 6px 10px;\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-elevated-solid);\n  color: var(--pc-text-1);\n  font-size: 0.8125rem;\n  white-space: nowrap;\n  box-shadow: var(--pc-edge), var(--pc-shadow-2);\n  pointer-events: none;\n  z-index: 6;\n}\n\n/* ---------- 弹窗 ---------- */\n.pc-dialog-mask {\n  position: absolute;\n  inset: 0;\n  z-index: 10;\n  display: grid;\n  place-items: center;\n  background: rgb(0 0 0 / 0.45);\n  animation: pc-fade var(--pc-dur) ease;\n}\n.pc-dialog {\n  width: min(560px, 86%);\n  max-height: 70%;\n  display: flex;\n  flex-direction: column;\n  border-radius: var(--pc-radius);\n  background: var(--pc-elevated);\n  backdrop-filter: var(--pc-akr);\n  box-shadow: var(--pc-edge), var(--pc-shadow-4);\n  animation: pc-pop var(--pc-dur) var(--pc-ease);\n}\n.pc-dialog-head {\n  padding: 18px 20px 10px;\n  font-size: 1.0625rem;\n  font-weight: 700;\n}\n.pc-dialog-body {\n  padding: 0 20px 8px;\n  overflow-y: auto;\n  color: var(--pc-text-2);\n  line-height: 1.6;\n}\n.pc-dialog-foot {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  padding: 12px 20px 18px;\n}\n\n/* ---------- 动效 ---------- */\n@keyframes pc-fade {\n  from {\n    opacity: 0;\n  }\n}\n@keyframes pc-pop {\n  from {\n    opacity: 0;\n    transform: scale(1.05);\n  }\n}\n@keyframes pc-dropdown {\n  from {\n    opacity: 0;\n    transform: scale(0.95) translateY(-8px);\n    filter: blur(4px);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .pc-rail,\n  .pc-rail-item,\n  .pc-win,\n  .pc-select-menu,\n  .pc-dialog,\n  .pc-switch .pc-track,\n  .pc-switch .pc-thumb {\n    transition-duration: 1ms !important;\n    animation-duration: 1ms !important;\n  }\n}\n\n/* 窄屏：窗口铺满，侧栏回到窗口内部 */\n@media (max-width: 1100px) {\n  .pc-wrap {\n    margin-left: 0;\n  }\n  .pc-win, .pc-wrap.pc-has-right .pc-win {\n    width: 100vw;\n    height: 100dvh;\n    border-radius: 0;\n  }\n  .pc-head { padding: 12px 16px 8px; }\n  .pc-body { margin-top: 64px; }\n  .pc-rail, .pc-rail:hover {\n    top: 56px;\n    left: 12px;\n    right: auto;\n    max-width: calc(100vw - 192px);\n    transform: none;\n    flex-direction: row;\n    overflow-x: auto;\n    scrollbar-width: none;\n  }\n  .pc-rail-right, .pc-rail-right:hover {\n    left: auto;\n    right: 12px;\n    max-width: none;\n  }\n  .pc-rail-item { flex: none; }\n  .pc-rail:hover .pc-rail-item {\n    width: 40px;\n  }\n  .pc-rail-item .pc-rail-text {\n    display: none;\n  }\n}\n@media (max-width: 640px) {\n  .pc-rail-right { display: none; }\n  .pc-rail:not(.pc-rail-right) { max-width: calc(100vw - 24px); }\n  .pc-body { padding-inline: 12px; }\n  .pc-row { flex-wrap: wrap; gap: 8px; }\n  .pc-row-l { flex: 1 1 160px; }\n  .pc-row-r { width: auto; max-width: 100%; flex-wrap: wrap; }\n  .pc-btn-row, .pc-field { flex-wrap: wrap; }\n}\n\n/* ---------- 颜色行 / 滑杆 / 文本域 / 列表 ---------- */\n.pc-row:has(.pc-color-box) .pc-row-r {\n  width: min(240px, 100%);\n}\n@media (max-width: 640px) {\n  .pc-row:has(.pc-color-box) .pc-row-r {\n    width: 100%;\n  }\n}\n.pc-color-box {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  min-width: 0;\n}\n.pc-color-box .pc-input {\n  flex: 1;\n  min-width: 0;\n  height: 40px;\n  border-radius: 8px;\n}\n.pc-color-eye {\n  position: relative;\n  display: grid;\n  place-items: center;\n  flex: 0 0 40px;\n  height: 40px;\n  border: 1px solid var(--pc-border);\n  border-radius: 8px;\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n}\n.pc-color-eye::before {\n  content: '';\n  position: absolute;\n  inset: auto 8px 4px;\n  height: 4px;\n  border-radius: 8px;\n  background: var(--pc-picked, transparent);\n}\n.pc-color-eye:hover {\n  background: var(--pc-fill-2);\n}\n.pc-color-eye:has(:focus-visible) {\n  outline: 2px solid var(--pc-accent);\n  outline-offset: 2px;\n}\n.pc-color {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  padding: 0;\n  margin: 0;\n  opacity: 0;\n  cursor: pointer;\n}\n.pc-range {\n  flex: 1;\n  min-width: 80px;\n  height: 22px;\n  margin: 0;\n  accent-color: var(--pc-accent);\n  background: transparent;\n  cursor: pointer;\n}\n.pc-hint {\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n  white-space: nowrap;\n}\n.pc-textarea {\n  width: 100%;\n  box-sizing: border-box;\n  padding: 10px 12px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;\n  resize: vertical;\n}\n.pc-file {\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n.pc-editors {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n}\n.pc-editor-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 8px 0;\n}\n.pc-editor-row + .pc-editor-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-editor-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 0.9375rem;\n  color: var(--pc-text-1);\n}\n.pc-editor-ops {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.pc-editor-drag {\n  flex: none;\n  width: 16px;\n  color: var(--pc-text-4);\n  cursor: grab;\n  user-select: none;\n  letter-spacing: -1px;\n}\n.pc-editor-row {\n  cursor: default;\n}\n.pc-editor-row.pc-dragging {\n  opacity: 0.45;\n}\n.pc-editor-row.pc-dropping {\n  box-shadow: inset 0 2px 0 var(--pc-accent);\n}\n.pc-editor-edit {\n  padding: 8px 0 12px 24px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n/* ---------- 只读信息表 ---------- */\n.pc-kv {\n  width: 100%;\n}\n.pc-kv-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 6px 0;\n  font-size: 0.9375rem;\n}\n.pc-kv-row + .pc-kv-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-kv-k {\n  color: var(--pc-text-2);\n}\n.pc-kv-v {\n  color: var(--pc-text-1);\n  font-weight: 600;\n}\n.pc-btn-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n}\n.pc-row-bottom {\n  margin-top: 6px;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 整行字段（输入框 + 按钮） ---------- */.pc-field {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n}\n.pc-field .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-notice {\n  margin-bottom: 12px;\n  padding: 10px 12px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 后缀词表 ---------- */.pc-suffix-list {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n}\n.pc-suffix-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 10px 0;\n}\n.pc-suffix-row + .pc-suffix-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-suffix-text {\n  min-width: 0;\n  overflow-wrap: anywhere;\n  font-size: 0.9375rem;\n  color: var(--pc-text-1);\n}\n.pc-suffix-ops {\n  flex-shrink: 0;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.pc-suffix-empty {\n  padding: 12px 0;\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-suffix-add {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n}\n.pc-suffix-add .pc-input {\n  flex: 1;\n}\n\n/* ---------- 色块选择 ---------- */.pc-swatches {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n  padding: 4px 0 2px;\n}\n\n.pc-swatch {\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: 8px;\n  cursor: pointer;\n  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);\n  transition: transform 160ms ease, box-shadow 160ms ease;\n  position: relative;\n}\n\n.pc-swatch:hover {\n  transform: translateY(-1px);\n}\n\n.pc-swatch.pc-on {\n  transform: scale(1.12);\n  box-shadow: 0 0 0 2px var(--pc-content-solid), 0 0 0 4px var(--pc-accent);\n}\n\n.pc-swatch-pick {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--pc-fill-1);\n  color: var(--pc-text-2);\n  overflow: hidden;\n}\n\n.pc-swatch-pick input {\n  position: absolute;\n  inset: 0;\n  opacity: 0;\n  cursor: pointer;\n  border: 0;\n  padding: 0;\n}\n\n.pc-color-chip {\n  display: inline-block;\n  width: 56px;\n  height: 28px;\n  border-radius: 8px;\n  box-shadow: inset 0 0 0 1px var(--pc-border);\n}\n\n/* ---------- 关于页：链接与贡献者 ---------- */\n.pc-about {\n  width: 100%;\n}\n.pc-link-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));\n  gap: 8px;\n  width: 100%;\n}\n.pc-link-card {\n  --lc: var(--pc-accent);\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  height: 40px;\n  padding: 0 10px;\n  border-radius: var(--pc-radius);\n  background: color-mix(in oklab, var(--lc) 12%, transparent);\n  color: var(--lc);\n  text-decoration: none;\n  font-size: 0.8125rem;\n  font-weight: 600;\n  white-space: nowrap;\n  transition: background 160ms ease;\n}\n.pc-link-card:not(.is-off):hover {\n  background: color-mix(in oklab, var(--lc) 22%, transparent);\n}\n.pc-link-card.is-off {\n  cursor: default;\n}\n.pc-link-card.is-github { --lc: var(--pc-brand-github); }\n.pc-link-card.is-pickcat { --lc: var(--pc-accent); }\n.pc-link-card.is-gitee { --lc: var(--pc-brand-gitee); }\n.pc-link-card.is-moss { --lc: var(--pc-brand-moss); }\n.pc-link-card.is-union { --lc: var(--pc-brand-union); }\n.pc-link-ico {\n  flex: 0 0 18px;\n  width: 18px;\n  height: 18px;\n  object-fit: contain;\n  border-radius: 4px;\n}\n.pc-link-card span {\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n/* ---------- 分段按钮（胶囊，选中实心） ---------- */\n.seg {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  padding: 3px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-full);\n  background: var(--pc-fill-1);\n}\n.seg-btn {\n  border: 0;\n  padding: 6px 14px;\n  border-radius: var(--pc-radius-full);\n  background: transparent;\n  color: var(--pc-text-2);\n  font: inherit;\n  font-size: 0.8125rem;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;\n}\n.seg-btn:hover {\n  color: var(--pc-text-1);\n}\n.seg-btn.on {\n  background: var(--pc-accent);\n  color: #fff;\n  box-shadow: 0 2px 10px var(--pc-accent-30);\n}\n\n/* 原生 file input 藏起来，用按钮触发 */\n.pc-file {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  opacity: 0;\n  pointer-events: none;\n}\n\n/* ---------- 关于页顶部品牌区 ---------- */\n.pc-about-hero {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0 20px;\n}\n.pc-about-logo img {\n  display: block;\n  width: min(280px, 56%);\n  height: auto;\n  margin: 0 auto;\n}\n.pc-about-logo .lg-dark {\n  display: none;\n}\n:host(.pc-dark) .pc-about-logo .lg-light {\n  display: none;\n}\n:host(.pc-dark) .pc-about-logo .lg-dark {\n  display: block;\n}\n.pc-about-name {\n  margin-top: 2px;\n  font-size: 1.125rem;\n  font-weight: 700;\n  line-height: 1.3;\n  color: var(--pc-text-1);\n}\n.pc-about-ver {\n  font-size: 0.8125rem;\n  font-weight: 600;\n  color: var(--pc-text-2);\n}\n.pc-about-sub {\n  font-size: 0.75rem;\n  color: var(--pc-text-3);\n  text-align: center;\n  max-width: 34em;\n  line-height: 1.6;\n}\n\n/* 关于页卡片：三段（链接 / 数据与调试 / 贡献者） */\n.pc-about-card {\n  display: flex;\n  flex-direction: column;\n  gap: 24px;\n  padding: 20px 16px;\n  border-radius: var(--pc-radius);\n  background: var(--pc-fill-alt);\n  border: 1px solid var(--pc-border);\n  backdrop-filter: blur(calc(var(--pc-blur) * 0.6)) saturate(var(--pc-sat));\n  box-shadow: var(--pc-edge), var(--pc-shadow-1);\n}\n.pc-about-sec {\n  width: 100%;\n}\n.pc-about-h {\n  margin: 0 0 10px;\n  font-size: 1rem;\n  font-weight: 700;\n  color: var(--pc-text-1);\n}\n.pc-about-btns {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n.pc-about-btn {\n  height: 38px;\n  padding: 0 14px;\n  gap: 6px;\n  border-radius: var(--pc-radius);\n  font-size: 0.8125rem;\n  font-weight: 600;\n}\n.pc-about-btn svg {\n  opacity: 0.8;\n}\n.pc-about-note {\n  margin-top: 8px;\n  white-space: normal;\n  line-height: 1.5;\n}\n.pc-about-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  margin-top: 16px;\n  padding-top: 16px;\n  border-top: 1px solid var(--pc-border);\n}\n.pc-about-row-l {\n  min-width: 0;\n}\n.pc-about-row-title {\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-1);\n}\n.pc-about-row-desc {\n  margin-top: 4px;\n  font-size: 0.8125rem;\n  line-height: 1.5;\n  color: var(--pc-text-2);\n}\n.pc-contrib-list {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n}\n.pc-contrib {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.pc-contrib-avatar {\n  flex: 0 0 42px;\n  width: 42px;\n  height: 42px;\n  border-radius: 50%;\n  object-fit: cover;\n  background: var(--pc-fill-1);\n  border: 1px solid var(--pc-border);\n}\n.pc-contrib-main {\n  min-width: 0;\n}\n.pc-contrib-name {\n  display: flex;\n  align-items: baseline;\n  flex-wrap: wrap;\n  gap: 6px;\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-1);\n  line-height: 1.4;\n}\n.pc-contrib-handle {\n  font-size: 0.75rem;\n  font-weight: 400;\n  color: var(--pc-text-3);\n}\n.pc-contrib-desc {\n  margin-top: 3px;\n  font-size: 0.8125rem;\n  line-height: 1.5;\n  color: var(--pc-text-2);\n}\n\n/* ---------- 已装列表 ---------- */\n.pc-list {\n  width: 100%;\n}\n.pc-list-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 12px 0;\n}\n.pc-list-row + .pc-list-row {\n  border-top: 1px solid var(--pc-border);\n}\n.pc-list-main {\n  min-width: 0;\n  flex: 1;\n}\n.pc-list-title {\n  font-size: 0.9375rem;\n  font-weight: 600;\n  color: var(--pc-text-1);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.pc-list-meta {\n  margin-top: 4px;\n  font-size: 0.8125rem;\n  line-height: 1.5;\n  color: var(--pc-text-2);\n}\n.pc-list-ops {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n.pc-list-head {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 10px;\n  width: 100%;\n}\n.pc-list-head-label {\n  font-size: 0.875rem;\n  color: var(--pc-text-2);\n}\n.pc-empty {\n  padding: 18px 0;\n  text-align: center;\n  font-size: 0.875rem;\n  color: var(--pc-text-3);\n}\n\n/* ---------- 角色形象选择 ---------- */\n.pc-pets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  width: 100%;\n}\n.pc-pet {\n  width: 56px;\n  height: 56px;\n  padding: 4px;\n  border: 1px solid var(--pc-border);\n  border-radius: var(--pc-radius-half);\n  background: var(--pc-fill-1);\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;\n}\n.pc-pet img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: contain;\n  pointer-events: none;\n}\n.pc-pet:hover {\n  border-color: var(--pc-accent-40);\n}\n.pc-pet.pc-on {\n  border-color: var(--pc-accent);\n  box-shadow: 0 0 0 2px var(--pc-accent-20);\n  transform: translateY(-1px);\n}\n\n/* ---------- 页内二级分区（站点定制） ---------- */\n.pc-sub {\n  display: flex;\n  align-items: flex-start;\n  gap: 20px;\n  margin-top: 4px;\n}\n.pc-subnav {\n  flex: 0 0 148px;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding-top: 4px;\n  position: sticky;\n  top: 0;\n}\n.pc-subnav-item {\n  height: 36px;\n  padding: 0 12px;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  color: var(--pc-text-2);\n  font-family: inherit;\n  font-size: 0.875rem;\n  text-align: left;\n  cursor: pointer;\n  transition: background var(--pc-dur) ease, color var(--pc-dur) ease;\n}\n.pc-subnav-item:hover {\n  background: var(--pc-fill-1);\n  color: var(--pc-text-1);\n}\n.pc-subnav-item.pc-on {\n  background: var(--pc-fill-2);\n  color: var(--pc-text-1);\n  font-weight: 600;\n}\n.pc-subcontent {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n.pc-subpage {\n  display: none;\n}\n.pc-subpage.pc-on {\n  display: block;\n}\n.pc-subcontent .pc-card {\n  margin-left: 0;\n  margin-right: 0;\n}\n\n@media (max-width: 1100px) {\n  .pc-sub {\n    flex-direction: column;\n    gap: 12px;\n  }\n  .pc-subnav {\n    position: static;\n    flex: none;\n    flex-direction: row;\n    padding-top: 0;\n    overflow-x: auto;\n  }\n  .pc-subnav-item {\n    flex: 0 0 auto;\n  }\n}\n\n/* ---------- 图片选择（图片地址 / 本地文件二选一） ---------- */\n.pc-picker {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  min-width: 0;\n}\n.pc-pick-shot {\n  flex: none;\n  width: 96px;\n  height: 96px;\n  border: 1px solid var(--pc-border);\n  border-radius: 12px;\n  background: var(--pc-fill-1);\n  background-size: cover;\n  background-position: center;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  overflow: hidden;\n}\n.pc-pick-shot.pc-css {\n  background-color: var(--pc-fill-1);\n}\n.pc-pick-img {\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n  display: none;\n}\n.pc-pick-ph {\n  font-size: 0.75rem;\n  color: var(--pc-text-2);\n  text-align: center;\n  padding: 4px;\n}\n.pc-pick-side {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.pc-pick-body {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n}\n.pc-pick-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n.pc-pick-row .pc-input {\n  flex: 1;\n  min-width: 0;\n}\n.pc-pick-name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 0.8125rem;\n  color: var(--pc-text-2);\n}\n.pc-pick-hint {\n  white-space: normal;\n}\n.pc-pick-field {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  min-width: 0;\n}\n.pc-pick-field .pc-picker {\n  flex: 1;\n  min-width: 0;\n}\n.pc-pick-field > .pc-btn {\n  flex: none;\n}\n\n@media (max-width: 720px) {\n  .pc-picker {\n    flex-direction: column;\n  }\n  .pc-pick-field {\n    flex-wrap: wrap;\n  }\n}\n\n.pc-local-pick {\n  display: inline-flex;\n  flex: none;\n}\n\n/* 图片选择里的二选一：按内容宽度收紧，不要撑满整行 */\n.pc-pick-side > .seg {\n  align-self: flex-start;\n}\n";
 "use strict";
 /** 极简 DOM 助手。不引入框架：面板是「静态行 + 少量状态」。 */
 var PC;
@@ -178,6 +178,16 @@ var PC;
     /* 后补：颜色选择器的吸管图标（MingCute color-picker-fill） */
     LINE.eyedrop = "<path fill=\"currentColor\" d=\"M18.942 9.289c.256.648.375 1.286.213 1.978c-.129.555-.414 1.023-.8 1.437c-.088.095-.705.745-.984.938a2.02 2.02 0 0 1-1.969.174c-.289-.133-.339-.202-.582-.405l-6.485 6.485a3.16 3.16 0 0 1-2.122.879h-2c-.382-.022-.725-.206-.898-.56a1 1 0 0 1-.102-.44v-2c.01-.3.025-.488.103-.779c.139-.517.413-.955.776-1.343l6.485-6.485c-.203-.243-.272-.292-.405-.582a2.02 2.02 0 0 1 .174-1.969c.193-.279.843-.896.938-.984c.414-.386.882-.67 1.437-.8c.692-.162 1.33-.043 1.978.213l1.535-1.535c.325-.302.672-.543 1.092-.697c2.2-.803 4.45 1.152 3.964 3.443c-.123.58-.414 1.067-.813 1.497Zm-13.729 9.486h1c.279-.014.501-.106.707-.293l6.486-6.485l-1.414-1.415l-6.486 6.486a1.08 1.08 0 0 0-.293.707Z\"/>";
     FILL.eyedrop = LINE.eyedrop;
+    /* 后补：关于页链接用的品牌图标（GitHub / Gitee 来自 Simple Icons，CC0；群组来自 MingCute group-fill） */
+    LINE.github = "<path fill=\"currentColor\" d=\"M12 .297c-6.63 0-12 5.373-12 12c0 5.303 3.438 9.8 8.205 11.385c.6.113.82-.258.82-.577c0-.285-.01-1.04-.015-2.04c-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729c1.205.084 1.838 1.236 1.838 1.236c1.07 1.835 2.809 1.305 3.495.998c.108-.776.417-1.305.76-1.605c-2.665-.3-5.466-1.332-5.466-5.93c0-1.31.465-2.38 1.235-3.22c-.135-.303-.54-1.523.105-3.176c0 0 1.005-.322 3.3 1.23c.96-.267 1.98-.399 3-.405c1.02.006 2.04.138 3 .405c2.28-1.552 3.285-1.23 3.285-1.23c.645 1.653.24 2.873.12 3.176c.765.84 1.23 1.91 1.23 3.22c0 4.61-2.805 5.625-5.475 5.92c.42.36.81 1.096.81 2.22c0 1.606-.015 2.896-.015 3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12\"/>";
+    FILL.github = LINE.github;
+    LINE.gitee = "<path fill=\"currentColor\" d=\"M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12a12 12 0 0 0 12-12A12 12 0 0 0 12 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.63c0 .327.266.592.593.592h5.63c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-4.15a.59.59 0 0 1-.592-.592v-1.482a.593.593 0 0 1 .593-.592h6.815c.327 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H5.926a.593.593 0 0 1-.593-.593V9.778a4.444 4.444 0 0 1 4.445-4.444h8.296Z\"/>";
+    FILL.gitee = LINE.gitee;
+    LINE.group = "<path fill=\"currentColor\" d=\"M13.466 13.027c2.059.238 3.476 1.944 3.534 3.973v1.5c-.024.535-.272 1.019-.743 1.295A1.6 1.6 0 0 1 15.5 20h-12c-.535-.024-1.019-.271-1.295-.743A1.6 1.6 0 0 1 2 18.5V17c.065-2.266 1.734-3.935 4-4h7ZM19 19v-2l-.029-.538C18.815 14.998 18.108 13.923 17 13h2c.538.018 1.046.136 1.514.41q.334.195.607.469c.573.573.852 1.32.879 2.121v1.5c-.024.535-.272 1.019-.743 1.295A1.6 1.6 0 0 1 20.5 19Zm-.593-12.973a3 3 0 0 1 1.714.852c2.018 2.017.295 5.475-2.528 5.094a3 3 0 0 1-1.714-.852c-2.018-2.017-.295-5.475 2.528-5.094M9.99 3.026a4.5 4.5 0 0 1 2.525 1.133c3.227 2.914.814 8.281-3.505 7.815a4.5 4.5 0 0 1-2.525-1.133C3.258 7.927 5.671 2.56 9.99 3.026\"/>";
+    FILL.group = LINE.group;
+    /* 后补：标题栏「热重载」按钮（MingCute refresh-1-line） */
+    LINE.reload = "<path fill=\"currentColor\" d=\"M19.521 9.287c-.488-1.415-1.427-2.683-2.605-3.6a8.04 8.04 0 0 0-3.457-1.553c-5.27-.985-10.043 3.493-9.404 8.818c.53 4.412 4.622 7.581 9.031 6.975a8.07 8.07 0 0 0 4.802-2.509l.401-.47c.096-.123.372-.566.568-.725c.587-.476 1.498-.126 1.617.62c.083.521-.297.931-.59 1.311l-.5.591a9.94 9.94 0 0 1-4.555 2.847a10.034 10.034 0 0 1-12.242-6.216C.395 9.368 4.496 2.771 10.846 2.065a10 10 0 0 1 3.781.287a10.05 10.05 0 0 1 6.937 6.726c.219.701.351 1.429.409 2.161c.057.72.076 1.533-.799 1.752c-.319.08-.608.009-.885-.151l-2.673-1.802l-.246-.232c-.249-.3-.303-.73-.157-1.089c.42-1.037 1.502-.61 2.308-.43\"/>";
+    FILL.reload = LINE.reload;
     function icon(name, size = 20, solid = false) {
         const body = (solid ? FILL : LINE)[name] || (solid ? FILL : LINE).about;
         const svg = document.createElementNS(NS, 'svg');
@@ -225,11 +235,9 @@ var PC;
                直接拿 e.target 做 root.contains / menu.contains 永远是 false，
                结果就是「菜单一按就关、选项点不中、再点按钮关了又开」。 */
             const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-            for (const n of path) {
-                if (n === root || n === menu || root.contains(n) || menu.contains(n))
-                    return;
-            }
-            if (root.contains(e.target) || menu.contains(e.target))
+            if (path.includes(root) || path.includes(menu))
+                return;
+            if (e.target instanceof Node && (root.contains(e.target) || menu.contains(e.target)))
                 return;
             close();
         }
@@ -271,17 +279,25 @@ var PC;
             root.classList.add('pc-open');
             renderMenu();
             const host = root.getRootNode().host ? root.getRootNode() : document.body;
+            if (!host)
+                return close();
             host.appendChild(menu);
             menu.style.visibility = 'hidden';
             place();
             menu.style.visibility = '';
-            setTimeout(function () {
-                document.addEventListener('mousedown', onDocDown, true);
-                window.addEventListener('scroll', close, true);
-                window.addEventListener('resize', close, true);
-            }, 0);
+            document.addEventListener('mousedown', onDocDown, true);
+            window.addEventListener('scroll', close, true);
+            window.addEventListener('resize', close, true);
+            PC.onLeave(close);
         });
-        return root;
+        return Object.assign(root, {
+            setValue(next) {
+                value = o.options.some(item => item.value === next) ? next : o.value;
+                labelEl.textContent = pickLabel();
+                if (open)
+                    renderMenu();
+            },
+        });
     }
     PC.Select = Select;
     function Input(o) {
@@ -383,6 +399,7 @@ var PC;
             label: '清除',
             variant: 'ghost',
             onClick: () => {
+                mode = 'url';
                 urlVal = '';
                 dataVal = '';
                 urlIn.value = '';
@@ -406,16 +423,21 @@ var PC;
         function paint() {
             segUrl.classList.toggle('on', mode === 'url');
             segFile.classList.toggle('on', mode === 'file');
-            PC.clear(body);
-            body.appendChild(mode === 'url' ? urlRow : fileRow);
+            // 网址预览刷新时保留输入框、光标和输入法组合状态。
             const row = mode === 'url' ? urlRow : fileRow;
-            row.appendChild(clearBtn);
+            if (body.firstElementChild !== row) {
+                body.replaceChildren(row);
+                if (o.hint)
+                    body.appendChild(PC.h('div', { class: 'pc-hint pc-pick-hint', text: o.hint }));
+            }
+            if (clearBtn.parentNode !== row)
+                row.appendChild(clearBtn);
             for (const b of actionBtns)
-                row.appendChild(b);
-            if (o.hint)
-                body.appendChild(PC.h('div', { class: 'pc-hint pc-pick-hint', text: o.hint }));
+                if (b.parentNode !== row)
+                    row.appendChild(b);
             const raw = (mode === 'url' ? urlVal : dataVal).trim();
             seg.querySelectorAll('.seg-btn').forEach((x) => x.setAttribute('aria-pressed', x === (mode === 'url' ? segUrl : segFile) ? 'true' : 'false'));
+            shot.classList.remove('pc-err');
             shot.style.background = '';
             shot.classList.remove('pc-css');
             img.onerror = () => {
@@ -438,7 +460,7 @@ var PC;
                 img.removeAttribute('src');
                 img.src = src;
             }
-            else if (/^(repeating-)?(linear|radial|conic)-gradient\(/i.test(raw) || /^#[0-9a-fA-F]{3,8}$/.test(raw) || /^(rgba?|hsla?|oklch|oklab|lab|lch|color)\(/i.test(raw)) {
+            else if (/^url\(/i.test(raw) || /^(repeating-)?(linear|radial|conic)-gradient\(/i.test(raw) || /^#[0-9a-fA-F]{3,8}$/.test(raw) || /^(rgba?|hsla?|oklch|oklab|lab|lch|color)\(/i.test(raw)) {
                 /* 背景框允许写 CSS 渐变 / 颜色，预览直接刷背景 */
                 img.style.display = 'none';
                 ph.style.display = 'none';
@@ -457,12 +479,12 @@ var PC;
             if (urlVal.trim())
                 dataVal = '';
             fileName.textContent = '未选择图片';
-            if (urlTimer)
-                clearTimeout(urlTimer);
+            clearTimeout(urlTimer);
             urlTimer = window.setTimeout(() => { urlTimer = 0; paint(); }, 300);
             if (o.onChange)
                 o.onChange();
         });
+        PC.onLeave(() => clearTimeout(urlTimer));
         segUrl.addEventListener('click', () => {
             if (mode === 'url')
                 return;
@@ -536,8 +558,9 @@ var PC;
             url() { return urlVal.trim(); },
             data() { return dataVal; },
             set(u, d) {
-                urlVal = u || '';
-                dataVal = d || '';
+                const local = /^data:image\//i.test(u);
+                urlVal = local ? '' : u || '';
+                dataVal = d || (local ? u : '');
                 urlIn.value = urlVal;
                 if (!dataVal)
                     fileInput.value = '';
@@ -636,7 +659,7 @@ var PC;
             solid.classList.add('pc-ico-solid');
             const btn = PC.h('button', {
                 class: 'pc-rail-item' + (tab.id === activeId ? ' pc-on' : ''),
-                attrs: { type: 'button', title: tab.label },
+                attrs: { type: 'button', title: tab.label, 'data-tab': tab.id, 'aria-label': tab.label },
                 on: { click: () => onSelect(tab.id) },
             }, line, solid, PC.h('span', { class: 'pc-rail-text', text: tab.label }));
             items[tab.id] = btn;
@@ -662,11 +685,11 @@ var PC;
         const rail = PC.Rail(o.tabs, current, function (id) {
             go(id);
         });
-        const win = PC.h('div', { class: 'pc-win', attrs: { role: 'dialog', 'aria-modal': 'true' } }, PC.h('div', { class: 'pc-head' }, PC.h('span', { text: o.title }), PC.h('button', {
+        const win = PC.h('div', { class: 'pc-win', attrs: { role: 'dialog', 'aria-modal': 'true' } }, PC.h('div', { class: 'pc-head' }, PC.h('span', { text: o.title }), PC.h('div', { class: 'pc-head-actions' }, ...(o.headButtons || []), PC.h('button', {
             class: 'pc-close',
             attrs: { type: 'button', title: '关闭', 'aria-label': '关闭' },
             on: { click: () => close() },
-        }, PC.icon('close', 18))), body);
+        }, PC.icon('close', 18)))), body);
         // 导航放在窗口外面（窗口有 overflow:hidden，放里面会被裁掉）
         let actionRail = null;
         if (o.actions && o.actions.length) {
@@ -681,6 +704,7 @@ var PC;
         const wrap = PC.h('div', { class: 'pc-wrap' + (actionRail ? ' pc-has-right' : '') }, ...kids);
         mask.appendChild(wrap);
         function render() {
+            PC.leavePage();
             PC.clear(body);
             const page = o.pages[current];
             if (page)
@@ -691,19 +715,22 @@ var PC;
             if (!o.pages[id])
                 return;
             current = id;
-            render();
+            if (mask.classList.contains('pc-open'))
+                render();
             body.scrollTop = 0;
         }
         function open() {
+            mask.inert = false;
             mask.classList.add('pc-open');
             render();
         }
         function close() {
+            PC.leavePage();
             mask.classList.remove('pc-open');
+            mask.inert = true;
             if (o.onClose)
                 o.onClose();
         }
-        render();
         return {
             el: mask,
             open: open,
@@ -722,6 +749,16 @@ var PC;
 var PC;
 (function (PC) {
     PC.hasChrome = () => typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
+    // 分区重建/关闭时统一释放存储订阅、外部菜单和待提交编辑。
+    const disposers = new Set();
+    function onLeave(fn) { disposers.add(fn); }
+    PC.onLeave = onLeave;
+    function leavePage() {
+        for (const dispose of disposers)
+            dispose();
+        disposers.clear();
+    }
+    PC.leavePage = leavePage;
     PC.Store = {
         get(keys, done) {
             if (!PC.hasChrome())
@@ -746,7 +783,7 @@ var PC;
         on(keys, cb) {
             if (!PC.hasChrome() || !chrome.storage.onChanged)
                 return;
-            chrome.storage.onChanged.addListener((changes, area) => {
+            const listener = (changes, area) => {
                 if (area !== 'local')
                     return;
                 const hit = {};
@@ -755,7 +792,9 @@ var PC;
                         hit[k] = changes[k].newValue;
                 if (Object.keys(hit).length)
                     cb(hit);
-            });
+            };
+            chrome.storage.onChanged.addListener(listener);
+            onLeave(() => chrome.storage.onChanged.removeListener(listener));
         },
     };
     /** 宿主桥：content.js 提供的「写存储 + 立刻重新应用」。
@@ -780,17 +819,8 @@ var PC;
             if (done)
                 done();
         },
-        /** 打开旧版设置面板并切到指定 tab（回退通道）。 */
-        openOldPanel(tabId) {
-            const h = window.__pickcatHost;
-            if (h && typeof h.openOldPanel === 'function') {
-                try {
-                    h.openOldPanel(tabId);
-                }
-                catch (e) {
-                    /* 忽略 */
-                }
-            }
+        openAssistant(tab) {
+            this.call('openAssistant', tab);
         },
         /** PickScribe 开放接口的连接状态（只读快照）。 */
         linkStatus() {
@@ -1011,11 +1041,12 @@ var PC;
         /* ---------- 词表 ---------- */
         const listBox = PC.h('div', { class: 'pc-suffix-list' });
         const addInput = PC.Input({ placeholder: '输入新词，例如：喵' });
+        addInput.maxLength = 12;
         const addBtn = PC.Button({
             label: '添加',
             variant: 'primary',
             onClick: () => {
-                const text = (addInput.value || '').trim().slice(0, 12);
+                const text = (addInput.value || '').trim();
                 if (!text)
                     return;
                 if (list.length >= 12)
@@ -1031,13 +1062,14 @@ var PC;
             },
         });
         addInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter')
+            if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229)
                 addBtn.click();
         });
         function saveList() {
             PC.Store.set({ [K_LIST]: list });
         }
         function paintList() {
+            addBtn.disabled = list.length >= 12;
             PC.clear(listBox);
             if (!list.length) {
                 listBox.appendChild(PC.h('div', { class: 'pc-suffix-empty', text: '还没有词，加一个试试。' }));
@@ -1077,7 +1109,7 @@ var PC;
                 }),
                 PC.SettingsRow({
                     title: '随机挑一个',
-                    desc: '词表里有多个词时，每次随机取一个；关掉则按顺序轮换。',
+                    desc: '词表里有多个词时，每次随机取一个。关闭后按顺序轮换。',
                     control: randomSwitch,
                 }),
                 PC.SettingsRow({
@@ -1086,39 +1118,31 @@ var PC;
                     control: toastSwitch,
                 }),
             ]),
-            PC.SettingsGroup('词表', '最多 12 个，每个都可以单独停用。', [
+            PC.SettingsGroup('词表', '最多添加 12 个词，每个最多 12 字。已有长词和超出数量的旧词会保留。', [
                 PC.FullRow(listBox),
                 PC.FullRow(PC.h('div', { class: 'pc-suffix-add' }, addInput, addBtn)),
             ]),
         ]);
-        /* ---------- 读初始值 ---------- */
-        PC.Store.get(KEYS, (res) => {
-            ;
-            onSwitch.querySelector('input').checked = res[K_ON] === true;
-            randomSwitch.querySelector('input').checked = res[K_RANDOM] === true;
-            toastSwitch.querySelector('input').checked = res[K_TOAST] !== false;
-            const mode = res[K_MODE] === 'sentence' ? 'sentence' : 'line';
-            const label = modeSelect.querySelector('.pc-select-label');
-            if (label)
-                label.textContent = mode === 'sentence' ? '按句加（标点前）' : '按行加（换行时）';
-            list = Array.isArray(res[K_LIST]) && res[K_LIST].length ? res[K_LIST].slice(0, 12) : [{ text: '喵', enabled: true }];
-            list = list.map((s) => ({ text: String(s && s.text ? s.text : '').slice(0, 12), enabled: s ? s.enabled !== false : true }));
-            paintList();
-        });
-        /* ---------- 外部改动同步（旧面板改、或另一个标签页改） ---------- */
-        PC.Store.on(KEYS, (ch) => {
-            const inside = wrap.contains(document.activeElement);
-            if (ch[K_ON] !== undefined)
-                onSwitch.querySelector('input').checked = !!ch[K_ON];
-            if (ch[K_RANDOM] !== undefined)
-                randomSwitch.querySelector('input').checked = !!ch[K_RANDOM];
-            if (ch[K_TOAST] !== undefined)
-                toastSwitch.querySelector('input').checked = ch[K_TOAST] !== false;
-            if (ch[K_LIST] !== undefined && !inside) {
-                list = Array.isArray(ch[K_LIST]) ? ch[K_LIST].slice(0, 12) : [];
+        function sync(values) {
+            if (K_ON in values)
+                onSwitch.querySelector('input').checked = values[K_ON] === true;
+            if (K_RANDOM in values)
+                randomSwitch.querySelector('input').checked = values[K_RANDOM] === true;
+            if (K_TOAST in values)
+                toastSwitch.querySelector('input').checked = values[K_TOAST] !== false;
+            if (K_MODE in values)
+                modeSelect.setValue(values[K_MODE] === 'sentence' ? 'sentence' : 'line');
+            if (K_LIST in values) {
+                // 只限制新词。旧版允许更长的词和超过 12 项的列表，空数组表示用户已全部删除。
+                const raw = values[K_LIST];
+                list = Array.isArray(raw)
+                    ? raw.filter(s => s && typeof s.text === 'string').map(s => ({ ...s, enabled: s.enabled !== false }))
+                    : [{ text: '喵', enabled: true }];
                 paintList();
             }
-        });
+        }
+        PC.Store.get(KEYS, res => sync({ [K_LIST]: undefined, ...res }));
+        PC.Store.on(KEYS, sync);
         return wrap;
     }
     PC.TypingPage = TypingPage;
@@ -1142,10 +1166,12 @@ var PC;
         shortcuts: 'pickcatKitten4',
         siteTheme: 'pickcatSiteTheme',
         editors: 'pickcatEditors',
+        links: 'pickcatCustomLinks',
+        legacy: 'pickcatShortcutOn',
     };
     const KEY_LIST = [
         K.logo, K.logoLight, K.logoDark, K.logoSplit, K.bgUrl, K.bgBase64, K.mask, K.cursor, K.cursorCustom,
-        K.hideCat, K.categoryList, K.creationGrid, K.shortcuts, K.siteTheme, K.editors,
+        K.hideCat, K.categoryList, K.creationGrid, K.shortcuts, K.siteTheme, K.editors, K.links, K.legacy,
     ];
     const blankTheme = () => ({ colors: {}, header: {}, footer: {}, aside: {}, main: {}, card: {}, css: '' });
     function SiteThemePage(_ctx) {
@@ -1184,11 +1210,39 @@ var PC;
             });
             return PC.h('span', { class: 'pc-local-pick' }, btn, file);
         }
-        function queueSave() {
-            if (saveTimer)
-                clearTimeout(saveTimer);
-            saveTimer = window.setTimeout(() => PC.Host.apply({ [K.siteTheme]: theme }), 260);
+        let pending = {};
+        let left = false;
+        const refreshFields = [];
+        function overlay(base, delta) {
+            const next = { ...base };
+            for (const key of Object.keys(delta)) {
+                next[key] = key === 'css' ? delta[key] : { ...next[key], ...delta[key] };
+            }
+            return next;
         }
+        function change(group, field, value) {
+            if (left)
+                return;
+            if (group === 'css')
+                pending.css = value;
+            else
+                pending[group] = { ...pending[group], [field]: value };
+            theme = overlay(theme, pending);
+            clearTimeout(saveTimer);
+            saveTimer = window.setTimeout(flush, 260);
+        }
+        function flush() {
+            clearTimeout(saveTimer);
+            if (!Object.keys(pending).length)
+                return;
+            const delta = pending;
+            pending = {};
+            if (PC.Host.available())
+                PC.Host.call('saveSiteTheme', delta);
+            else
+                PC.Store.get([K.siteTheme], res => PC.Store.set({ [K.siteTheme]: overlay(normalizeTheme(res[K.siteTheme]), delta) }));
+        }
+        PC.onLeave(() => { left = true; flush(); });
         /* ---------- 站点 Logo ---------- */
         const logoLightPicker = PC.ImagePicker({
             placeholder: '亮色下的 logo（未分开时就是唯一的 logo）：图床直链或图片 ID',
@@ -1277,61 +1331,53 @@ var PC;
         const creationGrid = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.creationGrid]: v }) });
         const shortcuts = PC.Switch({ checked: false, onChange: (v) => PC.Host.apply({ [K.shortcuts]: v }) });
         /* ---------- 站点配色 ---------- */
-        function colorRow(label, desc, get, set) {
-            const text = PC.Input({ value: get(), placeholder: '留空 = 跟随站点' });
-            const picker = PC.h('input', { class: 'pc-color', attrs: { type: 'color', title: '点这里挑颜色' } });
-            const sync = (v) => {
-                text.value = v;
-                picker.classList.toggle('pc-empty', !v);
-                if (/^#[0-9a-fA-F]{6}$/.test(v))
-                    picker.value = v.toLowerCase();
-            };
-            sync(get());
+        // 保留 CSS 原值。原生取色板只认六位 sRGB，手输短色值、rgb() 等时单独换算预览。
+        const sample = document.createElement('canvas');
+        sample.width = sample.height = 1;
+        const pixel = sample.getContext('2d', { willReadFrequently: true });
+        function pickerHex(value) {
+            if (/^#[0-9a-f]{6}$/i.test(value))
+                return value.toLowerCase();
+            if (!pixel || !value)
+                return '#000000';
+            pixel.clearRect(0, 0, 1, 1);
+            pixel.fillStyle = '#000000';
+            pixel.fillStyle = value;
+            pixel.fillRect(0, 0, 1, 1);
+            const rgb = pixel.getImageData(0, 0, 1, 1).data.slice(0, 3);
+            return '#' + Array.from(rgb, n => n.toString(16).padStart(2, '0')).join('');
+        }
+        function colorRow(key, label, desc) {
+            const text = PC.Input({ value: '', placeholder: '跟随站点' });
+            text.setAttribute('aria-label', label + '色值');
+            const title = '打开' + label + '取色板';
+            const picker = PC.h('input', { class: 'pc-color', attrs: { type: 'color', title, 'aria-label': title } });
+            // 原生输入覆盖整个滴管，鼠标、触屏和键盘都直接打开浏览器取色板。
+            const eye = PC.h('label', { class: 'pc-color-eye' }, PC.icon('eyedrop', 20), picker);
+            function preview(value) {
+                const valid = value && CSS.supports('color', value);
+                eye.style.setProperty('--pc-picked', valid ? value : 'transparent');
+                const hex = pickerHex(valid ? value : '');
+                if (picker.value !== hex)
+                    picker.value = hex;
+            }
+            refreshFields.push(() => {
+                if (text.matches(':focus'))
+                    return;
+                text.value = theme.colors?.[key] || '';
+                preview(text.value);
+            });
             picker.addEventListener('input', () => {
-                set(picker.value);
-                sync(picker.value);
-                queueSave();
+                text.value = picker.value;
+                preview(text.value);
+                change('colors', key, text.value);
             });
             text.addEventListener('input', () => {
-                const v = text.value.trim();
-                set(v);
-                picker.classList.toggle('pc-empty', !v);
-                if (/^#[0-9a-fA-F]{6}$/.test(v))
-                    picker.value = v.toLowerCase();
-                queueSave();
+                const value = text.value.trim();
+                preview(value);
+                change('colors', key, value);
             });
-            /* 吸管：从屏幕任意位置取一个颜色（Chrome 95+ / Edge 95+）。不支持就不显示按钮。 */
-            const ED = window.EyeDropper;
-            const tools = PC.h('div', { class: 'pc-color-tools' }, picker);
-            if (typeof ED === 'function') {
-                const eye = PC.h('button', { class: 'pc-color-eye', attrs: { type: 'button', title: '从屏幕上取色', 'aria-label': '从屏幕上取色' } }, PC.icon('eyedrop', 16));
-                eye.addEventListener('click', () => {
-                    try {
-                        const ed = new ED();
-                        ed.open()
-                            .then((r) => {
-                            const hex = String((r && r.sRGBHex) || '').toLowerCase();
-                            if (!/^#[0-9a-f]{6}$/.test(hex))
-                                return;
-                            set(hex);
-                            sync(hex);
-                            queueSave();
-                        })
-                            .catch(() => {
-                            /* 用户按 Esc 取消 */
-                        });
-                    }
-                    catch (e) {
-                        /* 忽略 */
-                    }
-                });
-                tools.appendChild(eye);
-            }
-            return PC.SettingsRow({
-                title: label,
-                desc: desc,
-                control: PC.h('div', { class: 'pc-color-box' }, text, tools),
-            });
+            return PC.SettingsRow({ title: label, desc, control: PC.h('div', { class: 'pc-color-box' }, text, eye) });
         }
         const radiusValue = PC.h('span', { class: 'pc-slider-value', text: '跟随站点' });
         const radiusRange = PC.h('input', {
@@ -1342,47 +1388,41 @@ var PC;
             label: '跟随站点',
             variant: 'ghost',
             onClick: () => {
-                if (theme.colors)
-                    theme.colors.radius = '';
+                change('colors', 'radius', '');
                 radiusValue.textContent = '跟随站点';
-                queueSave();
             },
         });
         radiusRange.addEventListener('input', () => {
             const v = Number(radiusRange.value);
-            if (theme.colors)
-                theme.colors.radius = v + 'px';
+            change('colors', 'radius', v + 'px');
             radiusValue.textContent = v + 'px';
-            queueSave();
         });
         /* ---------- 页眉 / 页脚 / 侧栏 ---------- */
         function textRow(label, desc, placeholder, get, set) {
             const input = PC.Input({ value: get(), placeholder: placeholder });
             input.addEventListener('input', () => {
                 set(input.value.trim());
-                queueSave();
             });
+            refreshFields.push(() => { if (!input.matches(':focus'))
+                input.value = get(); });
             return PC.SettingsRow({ title: label, desc: desc, control: input });
         }
         const headerHide = PC.Switch({
             checked: false,
             onChange: (v) => {
-                theme.header = Object.assign({}, theme.header, { hide: v });
-                queueSave();
+                change('header', 'hide', v);
             },
         });
         const footerHide = PC.Switch({
             checked: false,
             onChange: (v) => {
-                theme.footer = Object.assign({}, theme.footer, { hide: v });
-                queueSave();
+                change('footer', 'hide', v);
             },
         });
         const asideHide = PC.Switch({
             checked: false,
             onChange: (v) => {
-                theme.aside = Object.assign({}, theme.aside, { hide: v });
-                queueSave();
+                change('aside', 'hide', v);
             },
         });
         const shadowSelect = PC.Select({
@@ -1395,8 +1435,7 @@ var PC;
                 { value: 'strong', label: '重' },
             ],
             onChange: (v) => {
-                theme.card = Object.assign({}, theme.card, { shadow: v });
-                queueSave();
+                change('card', 'shadow', v);
             },
         });
         const cssArea = PC.h('textarea', {
@@ -1404,21 +1443,32 @@ var PC;
             attrs: { rows: 6, placeholder: '例如：\narticle { border-left: 3px solid var(--ui-primary) !important; }' },
         });
         cssArea.addEventListener('input', () => {
-            theme.css = cssArea.value;
-            queueSave();
+            change('css', '', cssArea.value);
         });
         const cssClear = PC.Button({
             label: '清空自定义 CSS',
             variant: 'ghost',
             onClick: () => {
                 cssArea.value = '';
-                theme.css = '';
-                queueSave();
+                change('css', '', '');
             },
         });
         /* ---------- 创作入口列表 ---------- */
         const editorListBox = PC.h('div', { class: 'pc-editors' });
-        let editors = null;
+        let editors = normalizeEditors(null);
+        let customLinks = [];
+        let legacy = {};
+        const builtins = {
+            'sc:kitten4': 'Kitten4', 'sc:kitten3': 'Kitten3', 'sc:boxplay': 'BoxPlay', 'sc:voxa': 'VOXA',
+        };
+        function editorKeys() {
+            // 只在实际拖动时写排序。未排序的条目按当前页面顺序、已发现的站点、内置和自定义入口补齐。
+            const live = window.__pickcatHost?.editorKeys?.() || [];
+            const custom = customLinks.map(link => 'custom:' + link.id);
+            const known = new Set([...live, ...Object.keys(editors.meta), ...Object.keys(builtins), ...custom]);
+            const order = new Set([...editors.order, ...known]);
+            return [...order].filter(key => known.has(key) && (!key.startsWith('custom:') || custom.includes(key)));
+        }
         function editorLabel(key) {
             if (!editors)
                 return key;
@@ -1430,9 +1480,9 @@ var PC;
                 return meta.title;
             if (key.indexOf('site:') === 0)
                 return key.slice(5);
-            if (key.indexOf('sc:') === 0)
-                return key.slice(3);
-            return '自定义入口';
+            if (key in builtins)
+                return builtins[key];
+            return customLinks.find(link => 'custom:' + link.id === key)?.title || '自定义入口';
         }
         function saveEditors() {
             PC.Host.apply({ [K.editors]: editors });
@@ -1440,13 +1490,14 @@ var PC;
         function moveKey(from, to) {
             if (!editors || from === to)
                 return;
-            const arr = editors.order;
+            const arr = editorKeys();
             const a = arr.indexOf(from);
             const b = arr.indexOf(to);
             if (a < 0 || b < 0)
                 return;
             arr.splice(a, 1);
             arr.splice(b, 0, from);
+            editors.order = arr;
             saveEditors();
             paintEditors();
         }
@@ -1467,7 +1518,7 @@ var PC;
                 if (d)
                     one.desc = d;
                 else
-                    one.desc = '';
+                    delete one.desc;
                 const ic = iconIn.value.trim();
                 if (ic)
                     one.icon = ic;
@@ -1490,7 +1541,7 @@ var PC;
         }
         function paintEditors() {
             PC.clear(editorListBox);
-            const order = editors && Array.isArray(editors.order) ? editors.order : [];
+            const order = editorKeys();
             if (!order.length) {
                 editorListBox.appendChild(PC.h('div', {
                     class: 'pc-suffix-empty',
@@ -1501,7 +1552,8 @@ var PC;
             let dragging = '';
             order.forEach((key) => {
                 const prefs = (editors.prefs && editors.prefs[key]) || {};
-                const hidden = prefs.hidden === true;
+                const hidden = typeof prefs.hidden === 'boolean' ? prefs.hidden
+                    : key.startsWith('sc:') && legacy[key.slice(3)] === false;
                 let openEdit = false;
                 const editBox = PC.h('div', {});
                 const editBtn = PC.Button({
@@ -1553,13 +1605,11 @@ var PC;
                         label: '删除',
                         variant: 'ghost',
                         onClick: () => {
-                            const arr = editors.order;
-                            const at = arr.indexOf(key);
-                            if (at >= 0)
-                                arr.splice(at, 1);
-                            if (editors.prefs)
-                                delete editors.prefs[key];
-                            saveEditors();
+                            customLinks = customLinks.filter(link => 'custom:' + link.id !== key);
+                            editors.order = editors.order.filter((entry) => entry !== key);
+                            delete editors.prefs[key];
+                            delete editors.meta[key];
+                            PC.Host.apply({ [K.links]: customLinks, [K.editors]: editors });
                             paintEditors();
                         },
                     })
@@ -1606,6 +1656,10 @@ var PC;
                     PC.Store.get(['pickcatCustomLinks'], (res) => {
                         const raw = res.pickcatCustomLinks;
                         const list = Array.isArray(raw) ? raw.slice() : [];
+                        if (list.length >= 24) {
+                            err.textContent = '最多添加 24 个自定义入口。';
+                            return;
+                        }
                         const id = 'c' + Date.now().toString(36);
                         list.push({
                             id: id,
@@ -1614,19 +1668,11 @@ var PC;
                             icon: iconIn.value.trim(),
                             desc: descIn.value.trim().slice(0, 60),
                         });
-                        PC.Host.apply({ pickcatCustomLinks: list });
-                        PC.Store.get(['pickcatEditors'], (r2) => {
-                            const eds = r2.pickcatEditors;
-                            if (eds && Array.isArray(eds.order)) {
-                                editors = eds;
-                                if (eds.order.indexOf('custom:' + id) < 0)
-                                    eds.order.push('custom:' + id);
-                                paintEditors();
-                            }
-                        });
+                        customLinks = list;
+                        PC.Host.apply({ [K.links]: list });
+                        paintEditors();
                         addOpen = false;
                         paintAdd();
-                        err.textContent = '已添加，刷新页面后出现在创作栏里。';
                     });
                 },
             }), PC.Button({
@@ -1658,14 +1704,14 @@ var PC;
                 ]),
             ],
             color: [
-                PC.SettingsGroup('站点配色', '留空就是跟随站点，只有填了才会覆盖。', [
-                    colorRow('主色', '按钮、链接与选中态都跟着它。', () => (theme.colors && theme.colors.primary) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { primary: v }); }),
-                    colorRow('页面背景', '站点最底层的颜色。', () => (theme.colors && theme.colors.bg) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { bg: v }); }),
-                    colorRow('页眉 / 页脚背景', '顶栏与底栏共用。', () => (theme.colors && theme.colors.shell) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { shell: v }); }),
-                    colorRow('卡片背景', '帖子卡片、侧栏卡片的底色。', () => (theme.colors && theme.colors.card) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { card: v }); }),
-                    colorRow('正文颜色', '正文文字的颜色。', () => (theme.colors && theme.colors.text) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { text: v }); }),
-                    colorRow('次要文字', '时间、计数这类浅一点的字。', () => (theme.colors && theme.colors.muted) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { muted: v }); }),
-                    colorRow('边框', '分割线与描边。', () => (theme.colors && theme.colors.border) || '', (v) => { theme.colors = Object.assign({}, theme.colors, { border: v }); }),
+                PC.SettingsGroup('站点配色', '点击滴管打开取色板，也可以输入色值。清空后跟随站点。', [
+                    colorRow('primary', '主色', '主按钮、强调链接和选中态。'),
+                    colorRow('bg', '页面背景', '卡片外的页面底色，位于自定义背景图下方。'),
+                    colorRow('shell', '页眉 / 页脚背景', '顶栏与底栏共用，优先使用「布局」里单独设置的颜色。'),
+                    colorRow('card', '卡片背景', '帖子列表、分区和侧栏卡片的底色。'),
+                    colorRow('text', '正文颜色', '帖子正文和主内容区的默认文字。'),
+                    colorRow('muted', '次要文字', '摘要、时间和计数等辅助文字。'),
+                    colorRow('border', '边框', '分割线与描边。'),
                     PC.FullRow(PC.h('div', { class: 'pc-field' }, PC.h('span', { class: 'pc-hint', text: '全局圆角' }), radiusRange, radiusValue, radiusFollow)),
                 ]),
             ],
@@ -1686,16 +1732,16 @@ var PC;
                 ]),
                 PC.SettingsGroup('页眉 / 页脚 / 侧栏', '隐藏或自己改尺寸与底色。', [
                     PC.SettingsRow({ title: '隐藏页眉', desc: '藏掉顶部导航。', control: headerHide }),
-                    textRow('页眉高度', '例如 64px，留空跟随站点。', '例如 64px', () => (theme.header && theme.header.height) || '', (v) => { theme.header = Object.assign({}, theme.header, { height: v }); }),
-                    textRow('页眉背景', '留空跟随站点。', '留空跟随站点', () => (theme.header && theme.header.bg) || '', (v) => { theme.header = Object.assign({}, theme.header, { bg: v }); }),
-                    textRow('页眉文字色', '留空跟随站点。', '留空跟随站点', () => (theme.header && theme.header.text) || '', (v) => { theme.header = Object.assign({}, theme.header, { text: v }); }),
+                    textRow('页眉高度', '例如 64px，留空跟随站点。', '例如 64px', () => (theme.header && theme.header.height) || '', v => change('header', 'height', v)),
+                    textRow('页眉背景', '留空跟随站点。', '留空跟随站点', () => (theme.header && theme.header.bg) || '', v => change('header', 'bg', v)),
+                    textRow('页眉文字色', '留空跟随站点。', '留空跟随站点', () => (theme.header && theme.header.text) || '', v => change('header', 'text', v)),
                     PC.SettingsRow({ title: '隐藏页脚', desc: '藏掉底部版权与友链。', control: footerHide }),
-                    textRow('页脚背景', '留空跟随站点。', '留空跟随站点', () => (theme.footer && theme.footer.bg) || '', (v) => { theme.footer = Object.assign({}, theme.footer, { bg: v }); }),
-                    textRow('页脚文字色', '留空跟随站点。', '留空跟随站点', () => (theme.footer && theme.footer.text) || '', (v) => { theme.footer = Object.assign({}, theme.footer, { text: v }); }),
-                    textRow('页脚内边距', '例如 16px 24px。', '例如 16px 24px', () => (theme.footer && theme.footer.padding) || '', (v) => { theme.footer = Object.assign({}, theme.footer, { padding: v }); }),
+                    textRow('页脚背景', '留空跟随站点。', '留空跟随站点', () => (theme.footer && theme.footer.bg) || '', v => change('footer', 'bg', v)),
+                    textRow('页脚文字色', '留空跟随站点。', '留空跟随站点', () => (theme.footer && theme.footer.text) || '', v => change('footer', 'text', v)),
+                    textRow('页脚内边距', '例如 16px 24px。', '例如 16px 24px', () => (theme.footer && theme.footer.padding) || '', v => change('footer', 'padding', v)),
                     PC.SettingsRow({ title: '隐藏侧栏', desc: '藏掉右侧分区导航。', control: asideHide }),
-                    textRow('侧栏宽度', '例如 288px。', '例如 288px', () => (theme.aside && theme.aside.width) || '', (v) => { theme.aside = Object.assign({}, theme.aside, { width: v }); }),
-                    textRow('主内容最大宽度', '例如 1280px。', '例如 1280px', () => (theme.main && theme.main.width) || '', (v) => { theme.main = Object.assign({}, theme.main, { width: v }); }),
+                    textRow('侧栏宽度', '例如 288px。', '例如 288px', () => (theme.aside && theme.aside.width) || '', v => change('aside', 'width', v)),
+                    textRow('主内容最大宽度', '例如 1280px。', '例如 1280px', () => (theme.main && theme.main.width) || '', v => change('main', 'width', v)),
                     PC.SettingsRow({ title: '卡片阴影', desc: '影响卡片、下拉与窗口的层次感。', control: shadowSelect }),
                 ]),
             ],
@@ -1740,7 +1786,7 @@ var PC;
         for (const t of subTabs) {
             const btn = PC.h('button', {
                 class: 'pc-subnav-item',
-                attrs: { type: 'button', role: 'tab' },
+                attrs: { type: 'button', role: 'tab', 'data-subtab': t.id },
                 on: {
                     click: () => {
                         showSub(t.id);
@@ -1771,20 +1817,9 @@ var PC;
             shortcuts.querySelector('input').checked = res[K.shortcuts] === true;
             paintCursor(res[K.cursor] || 'default');
             cursorPicker.set(res[K.cursorCustom] || '');
-            theme = normalizeTheme(res[K.siteTheme]);
-            headerHide.querySelector('input').checked = !!(theme.header && theme.header.hide);
-            footerHide.querySelector('input').checked = !!(theme.footer && theme.footer.hide);
-            asideHide.querySelector('input').checked = !!(theme.aside && theme.aside.hide);
-            cssArea.value = theme.css || '';
-            const rad = (theme.colors && theme.colors.radius) || '';
-            if (rad) {
-                const n = parseInt(rad, 10);
-                if (!isNaN(n)) {
-                    radiusRange.value = String(n);
-                    radiusValue.textContent = n + 'px';
-                }
-            }
-            paintShadow((theme.card && theme.card.shadow) || '');
+            paintTheme(res[K.siteTheme]);
+            customLinks = Array.isArray(res[K.links]) ? res[K.links] : [];
+            legacy = res[K.legacy] || {};
             editors = normalizeEditors(res[K.editors]);
             paintEditors();
             if (!PC.Host.available()) {
@@ -1817,59 +1852,67 @@ var PC;
             return e;
         }
         function paintCursor(value) {
-            const label = cursorSelect.querySelector('.pc-select-label');
-            if (!label)
-                return;
-            const map = {
-                default: '默认指针',
-                style1: '款式 1',
-                style2: '款式 2',
-                style3: '款式 3',
-                style6: '万圣款',
-                custom: '自定义',
-            };
-            label.textContent = map[value] || '默认指针';
+            cursorSelect.setValue(value || 'default');
         }
-        function paintShadow(value) {
-            const label = shadowSelect.querySelector('.pc-select-label');
-            if (!label)
-                return;
-            const map = { '': '跟随站点', none: '去掉阴影', soft: '轻', mid: '中', strong: '重' };
-            label.textContent = map[value] || '跟随站点';
+        function paintTheme(raw) {
+            theme = overlay(normalizeTheme(raw), pending);
+            refreshFields.forEach(sync => sync());
+            headerHide.querySelector('input').checked = !!theme.header?.hide;
+            footerHide.querySelector('input').checked = !!theme.footer?.hide;
+            asideHide.querySelector('input').checked = !!theme.aside?.hide;
+            if (!cssArea.matches(':focus') && cssArea.value !== theme.css)
+                cssArea.value = theme.css || '';
+            const rad = theme.colors?.radius || '';
+            radiusRange.value = String(parseInt(rad, 10) || (rad ? 0 : 8));
+            radiusValue.textContent = rad || '跟随站点';
+            shadowSelect.setValue(theme.card?.shadow || '');
         }
         /* ---------- 外部改动同步（旧面板也在写同一批键） ---------- */
         PC.Store.on(KEY_LIST, (ch) => {
-            const inside = wrap.contains(document.activeElement);
-            if (ch[K.logoSplit] !== undefined)
-                logoSplit.querySelector('input').checked = !!ch[K.logoSplit];
-            if (ch[K.mask] !== undefined)
-                maskSwitch.querySelector('input').checked = !!ch[K.mask];
-            if (ch[K.hideCat] !== undefined)
-                hideCat.querySelector('input').checked = !!ch[K.hideCat];
-            if (ch[K.categoryList] !== undefined)
-                categoryList.querySelector('input').checked = !!ch[K.categoryList];
-            if (ch[K.creationGrid] !== undefined)
-                creationGrid.querySelector('input').checked = !!ch[K.creationGrid];
-            if (ch[K.shortcuts] !== undefined)
-                shortcuts.querySelector('input').checked = !!ch[K.shortcuts];
-            if (ch[K.cursor] !== undefined)
-                paintCursor(ch[K.cursor]);
-            if (ch[K.cursorCustom] !== undefined && !inside)
-                cursorPicker.set(ch[K.cursorCustom] || '');
-            if (ch[K.editors] !== undefined && !inside) {
-                editors = normalizeEditors(ch[K.editors]);
-                paintEditors();
-            }
-            if (!inside) {
-                if (ch[K.logoLight] !== undefined)
-                    logoLightPicker.set(ch[K.logoLight] || '');
-                else if (ch[K.logo] !== undefined)
-                    logoLightPicker.set(ch[K.logo] || '');
-                if (ch[K.logoDark] !== undefined)
-                    logoDarkPicker.set(ch[K.logoDark] || '');
-                if (ch[K.bgUrl] !== undefined || ch[K.bgBase64] !== undefined) {
-                    PC.Store.get([K.bgUrl, K.bgBase64], (r) => bgPicker.set(r[K.bgUrl] || '', r[K.bgBase64] || ''));
+            if (K.siteTheme in ch) {
+                if (!ch[K.siteTheme]) {
+                    clearTimeout(saveTimer);
+                    pending = {};
                 }
+                paintTheme(ch[K.siteTheme]);
+            }
+            const editing = (picker) => !!picker.el.querySelector('input:focus');
+            if (K.logoSplit in ch)
+                logoSplit.querySelector('input').checked = !!ch[K.logoSplit];
+            if (K.mask in ch)
+                maskSwitch.querySelector('input').checked = !!ch[K.mask];
+            if (K.hideCat in ch)
+                hideCat.querySelector('input').checked = !!ch[K.hideCat];
+            if (K.categoryList in ch)
+                categoryList.querySelector('input').checked = !!ch[K.categoryList];
+            if (K.creationGrid in ch)
+                creationGrid.querySelector('input').checked = !!ch[K.creationGrid];
+            if (K.shortcuts in ch)
+                shortcuts.querySelector('input').checked = !!ch[K.shortcuts];
+            if (K.cursor in ch)
+                paintCursor(ch[K.cursor]);
+            if (K.cursorCustom in ch && !editing(cursorPicker))
+                cursorPicker.set(ch[K.cursorCustom] || '');
+            if (K.editors in ch || K.links in ch || K.legacy in ch) {
+                if (K.links in ch)
+                    customLinks = Array.isArray(ch[K.links]) ? ch[K.links] : [];
+                if (K.legacy in ch)
+                    legacy = ch[K.legacy] || {};
+                if (K.editors in ch)
+                    editors = normalizeEditors(ch[K.editors]);
+                if (!editorListBox.querySelector('.pc-editor-edit :focus'))
+                    paintEditors();
+            }
+            if (!editing(logoLightPicker) && (K.logoLight in ch || K.logo in ch)) {
+                logoLightPicker.set(ch[K.logoLight] || ch[K.logo] || '');
+            }
+            if (K.logoDark in ch && !editing(logoDarkPicker))
+                logoDarkPicker.set(ch[K.logoDark] || '');
+            if (K.bgUrl in ch || K.bgBase64 in ch) {
+                PC.Store.get([K.bgUrl, K.bgBase64], r => {
+                    if (!left && !editing(bgPicker))
+                        bgPicker.set(r[K.bgUrl] || '', r[K.bgBase64] || '');
+                });
             }
         });
         paintAdd();
@@ -1877,10 +1920,12 @@ var PC;
     }
     PC.SiteThemePage = SiteThemePage;
 })(PC || (PC = {}));
-/** 关于页：顶部品牌区 + 链接 + 数据操作 + 面板切换 + 致谢。 */
+/** 关于页：BewlyBewly 风格的大 logo + 单卡片（链接 / 数据与调试 / 贡献者）。 */
 var PC;
 (function (PC) {
     function assetUrl(p) {
+        if (/^(https?:|data:)/i.test(p))
+            return p;
         try {
             const c = window.chrome;
             if (c && c.runtime && typeof c.runtime.getURL === 'function')
@@ -1891,57 +1936,120 @@ var PC;
         }
         return p;
     }
+    const ABOUT_LINKS = [
+        { label: 'GitHub', cls: 'is-github', iconName: 'github', href: 'https://github.com/lszh2012/Pickcat-Plus' },
+        { label: 'pickcat', cls: 'is-pickcat', img: 'icons/icon.svg' },
+        { label: 'gitee', cls: 'is-gitee', iconName: 'gitee' },
+        { label: 'moss', cls: 'is-moss', img: 'icons/moss.png' },
+        { label: 'Pickcat adds Union', cls: 'is-union', iconName: 'group' },
+    ];
+    const ABOUT_CONTRIBUTORS = [
+        {
+            name: 'Grant',
+            handle: '@GrantPome',
+            desc: 'PickScribe 作者；本扩展的富文本编辑器与联动接口来自他的项目',
+            avatar: 'https://pic1.imgdb.cn/i/035LW7qFM75p09lVGbcmqT.png',
+        },
+        {
+            name: 'Helen.S',
+            handle: '@Helencpu',
+            desc: 'Pickcat Pro 的作者，为此插件贡献了「自定义站点 LOGO」的功能',
+            avatar: 'https://pic1.imgdb.cn/i/035LWFgooQg8WAMGp33v4G.png',
+        },
+        {
+            name: 'BewlyBewly',
+            desc: '设置面板的视觉参考（亚克力、胶囊导航与关于页布局）',
+            avatar: 'https://pic1.imgdb.cn/i/035LW7qDazF1bdfi31on4L.png',
+        },
+        {
+            name: 'MingCute Icon',
+            handle: '@Richard9394',
+            desc: '设置面板图标（按需内联，MIT / Apache-2.0）',
+            avatar: 'https://pic1.imgdb.cn/i/035LW7qPUYAC468Iqk3Jdq.png',
+        },
+        {
+            name: '原664766020',
+            desc: 'Pickcat Pro+ 的作者，为此插件贡献了「整站自定义」的功能',
+            avatar: 'https://pic1.imgdb.cn/i/035LWLZyfT49QbjwcPbTFS.png',
+        },
+        {
+            name: 'PlanarMods',
+            desc: '为 PICKCAT Plus 2.99.1 beta 提供了一份详细的 issue 功能审查，对开发起到了一定的帮助作用',
+            avatar: 'https://pic1.imgdb.cn/i/035LWa9ZqcF9fwxSnirwFP.png',
+        },
+    ];
     function AboutPage(ctx) {
-        const wrap = PC.h('div');
-        const ver = ctx.version + (ctx.channel ? ' ' + ctx.channel : '');
-        const v2Hint = PC.h('div', { class: 'pc-hint' });
-        const updNote = PC.h('div', { class: 'pc-hint' });
-        const resetNote = PC.h('div', { class: 'pc-hint' });
-        let resetArmed = false;
-        const linkCard = (iconName, label, href) => PC.h('a', { class: 'pc-link-card', attrs: { href: href, target: '_blank', rel: 'noopener' } }, PC.icon(iconName, 18), PC.h('span', { text: label }));
-        const v2Switch = PC.Switch({
-            checked: true,
-            onChange: (on) => {
-                PC.Store.set({ pickcat_ui_v2: on });
-                paintV2(on);
-            },
-        });
-        function paintV2(on) {
-            v2Hint.textContent = on ? '齿轮点开就是这个新面板。' : '齿轮点开会回到旧版设置；想回来把开关打开即可。';
+        const wrap = PC.h('div', { class: 'pc-about' });
+        const ver = ctx.channel.includes(ctx.version) ? ctx.channel : [ctx.version, ctx.channel].filter(Boolean).join(' ');
+        /* ---------- 顶部品牌区 ---------- */
+        const hero = PC.h('div', { class: 'pc-about-hero' }, PC.h('div', { class: 'pc-about-logo' }, PC.h('img', { class: 'lg-light', attrs: { src: assetUrl('icons/black_logo_about.png'), alt: 'PICKCAT Plus' } }), PC.h('img', { class: 'lg-dark', attrs: { src: assetUrl('icons/white_logo_about.png'), alt: 'PICKCAT Plus' } })), PC.h('div', { class: 'pc-about-name', text: 'PICKCAT Plus' }), PC.h('div', { class: 'pc-about-ver', text: 'v' + ver }), PC.h('div', {
+            class: 'pc-about-sub',
+            text: '社区开发者维护的非官方增强，不是点猫官方出品。',
+        }));
+        /* ---------- 链接：只有 GitHub 可点，其余四个先占位 ---------- */
+        const linkGrid = PC.h('div', { class: 'pc-link-grid' });
+        for (const link of ABOUT_LINKS) {
+            let ico;
+            if (link.img) {
+                ico = PC.h('img', { class: 'pc-link-ico', attrs: { src: assetUrl(link.img), alt: '', 'aria-hidden': 'true' } });
+            }
+            else {
+                ico = PC.icon(link.iconName || 'about', 18);
+                ico.classList.add('pc-link-ico');
+            }
+            const kids = [ico, PC.h('span', { text: link.label })];
+            if (link.href) {
+                linkGrid.appendChild(PC.h('a', { class: 'pc-link-card ' + link.cls, attrs: { href: link.href, target: '_blank', rel: 'noopener' } }, ...kids));
+            }
+            else {
+                linkGrid.appendChild(PC.h('div', { class: 'pc-link-card is-off ' + link.cls, attrs: { title: '链接暂未定，先占个位', 'aria-disabled': 'true' } }, ...kids));
+            }
         }
-        PC.Store.get(['pickcat_ui_v2'], (res) => {
-            const raw = res.pickcat_ui_v2;
-            const on = raw !== false;
-            const input = v2Switch.querySelector('input');
-            if (input)
-                input.checked = on;
-            paintV2(on);
-        });
-        const resetBtn = PC.Button({
-            label: '重置所有设置',
-            variant: 'ghost',
-            onClick: () => {
-                if (!resetArmed) {
-                    resetArmed = true;
-                    resetBtn.textContent = '确定清空？';
-                    resetNote.textContent = '再点一次就清空全部配置（不含站点账号数据）。';
-                    setTimeout(() => {
-                        if (!resetArmed)
-                            return;
-                        resetArmed = false;
-                        resetBtn.textContent = '重置所有设置';
-                        resetNote.textContent = '';
-                    }, 4000);
+        const linkSec = PC.h('section', { class: 'pc-about-sec' }, PC.h('h3', { class: 'pc-about-h', text: '链接' }), linkGrid);
+        /* ---------- 数据与调试：沿用原来的功能 ---------- */
+        const updNote = PC.h('div', { class: 'pc-hint pc-about-note' });
+        const resetNote = PC.h('div', { class: 'pc-hint pc-about-note' });
+        let resetArmed = false;
+        const makeBtn = (iconName, label, onClick) => {
+            const labelEl = PC.h('span', { text: label });
+            const btn = PC.h('button', { class: 'pc-btn pc-about-btn', attrs: { type: 'button' }, on: { click: onClick } }, PC.icon(iconName, 16), labelEl);
+            return { btn, labelEl };
+        };
+        const upd = makeBtn('check', '检查更新', () => {
+            updNote.textContent = '正在检查…';
+            PC.Host.checkUpdate((r) => {
+                if (!r) {
+                    updNote.textContent = '主程序还没就绪，稍后再试。';
                     return;
                 }
-                resetArmed = false;
-                resetBtn.textContent = '重置所有设置';
-                resetNote.textContent = '正在重置…';
-                PC.Host.resetAll(() => {
-                    resetNote.textContent = '已重置，刷新页面后生效。';
-                });
-            },
+                const latest = String(r.latest || '');
+                const cur = String(r.current || '');
+                updNote.textContent =
+                    !latest ? '检查失败，请稍后重试。' : r.newer ? '有新版本 v' + latest + '（当前 v' + cur + '）' : '已是最新 v' + (cur || ver);
+            });
         });
+        const reset = makeBtn('reset', '重置所有设置', () => {
+            if (!resetArmed) {
+                resetArmed = true;
+                reset.labelEl.textContent = '确定清空？';
+                resetNote.textContent = '再点一次就清空全部配置（不含站点账号数据）。';
+                setTimeout(() => {
+                    if (!resetArmed)
+                        return;
+                    resetArmed = false;
+                    reset.labelEl.textContent = '重置所有设置';
+                    resetNote.textContent = '';
+                }, 4000);
+                return;
+            }
+            resetArmed = false;
+            reset.labelEl.textContent = '重置所有设置';
+            resetNote.textContent = '正在重置…';
+            PC.Host.resetAll(() => {
+                resetNote.textContent = '已重置，刷新页面后生效。';
+            });
+        });
+        const tour = makeBtn('about', '再看一次新手引导', () => PC.Host.call('replayTour'));
         const devSwitch = PC.Switch({
             checked: false,
             onChange: (on) => PC.Store.set({ pickcat_dev_mode: on }),
@@ -1952,59 +2060,19 @@ var PC;
             if (input)
                 input.checked = !!raw;
         });
-        const hero = PC.h('div', { class: 'pc-about-hero' }, PC.h('div', { class: 'pc-about-logo' }, PC.h('img', { class: 'lg-light', attrs: { src: assetUrl('icons/black_logo_about.png'), alt: 'PICKCAT Plus' } }), PC.h('img', { class: 'lg-dark', attrs: { src: assetUrl('icons/white_logo_about.png'), alt: 'PICKCAT Plus' } })), PC.h('div', { class: 'pc-about-ver', text: 'v' + ver }), PC.h('div', {
-            class: 'pc-about-sub',
-            text: '社区开发者维护的非官方增强，不是点猫官方出品。',
-        }), PC.h('div', { class: 'pc-btn-row pc-about-actions' }, PC.Button({
-            label: '检查更新',
-            onClick: () => {
-                updNote.textContent = '正在检查…';
-                PC.Host.checkUpdate((r) => {
-                    if (!r) {
-                        updNote.textContent = '主程序还没就绪，稍后再试。';
-                        return;
-                    }
-                    const latest = String(r.latest || '');
-                    const cur = String(r.current || '');
-                    updNote.textContent =
-                        latest && latest !== cur ? '有新版本 v' + latest + '（当前 v' + cur + '）' : '已是最新 v' + (cur || ver);
-                });
-            },
-        }), PC.Button({
-            label: 'GitHub 仓库',
-            variant: 'ghost',
-            onClick: () => window.open('https://github.com/lszh2012/Pickcat-Plus', '_blank', 'noopener'),
-        })), updNote);
-        PC.append(wrap, [
-            hero,
-            PC.SettingsGroup('链接', '遇到问题先看文档，再提 Issue。', [
-                PC.FullRow(PC.h('div', { class: 'pc-link-row' }, linkCard('site', 'GitHub 仓库', 'https://github.com/lszh2012/Pickcat-Plus'))),
-            ]),
-            PC.SettingsGroup('数据与调试', '只动本扩展自己的配置。', [
-                PC.SettingsRow({
-                    title: '重置所有设置',
-                    desc: '清空本扩展的全部配置，不会动站点账号数据。',
-                    control: resetBtn,
-                    bottom: resetNote,
-                }),
-                PC.SettingsRow({
-                    title: '开发者模式',
-                    desc: '在控制台输出详细信息，排查问题时再开。',
-                    control: devSwitch,
-                }),
-            ]),
-            PC.SettingsGroup('设置面板', '新版覆盖了旧版的全部功能，旧版只剩「按 tab 布局」这一种形态。', [
-                PC.SettingsRow({
-                    title: '使用新版设置面板',
-                    desc: '关掉之后，点右边那颗齿轮 / 悬浮球会打开旧版面板。',
-                    control: v2Switch,
-                    bottom: v2Hint,
-                }),
-            ]),
-            PC.SettingsGroup('致谢', '没有这些项目和作者，这个扩展会少一大半东西。', [
-                PC.FullRow(PC.h('div', { class: 'pc-credit' }, PC.h('p', { text: 'Grant（@GrantPome）· PickScribe 开放接口与联动' }), PC.h('p', { text: 'Helen.S（@Helencpu）· 万圣夜惊魂主题' }), PC.h('p', { text: 'BewlyBewly · 设置面板的视觉参考' }), PC.h('p', { text: 'MingCute · 面板图标' }))),
-            ]),
-        ]);
+        const devRow = PC.h('div', { class: 'pc-about-row' }, PC.h('div', { class: 'pc-about-row-l' }, PC.h('div', { class: 'pc-about-row-title', text: '开发者模式' }), PC.h('div', { class: 'pc-about-row-desc', text: '在控制台输出详细信息，排查问题时再开。' })), devSwitch);
+        const dataSec = PC.h('section', { class: 'pc-about-sec' }, PC.h('h3', { class: 'pc-about-h', text: '数据与调试' }), PC.h('div', { class: 'pc-about-btns' }, upd.btn, reset.btn, tour.btn), updNote, resetNote, devRow);
+        /* ---------- 贡献者：一列一个，左头像右贡献 ---------- */
+        const contribList = PC.h('div', { class: 'pc-contrib-list' });
+        for (const c of ABOUT_CONTRIBUTORS) {
+            const nameLine = PC.h('div', { class: 'pc-contrib-name' }, c.name);
+            if (c.handle)
+                nameLine.appendChild(PC.h('span', { class: 'pc-contrib-handle', text: c.handle }));
+            contribList.appendChild(PC.h('div', { class: 'pc-contrib' }, PC.h('img', { class: 'pc-contrib-avatar', attrs: { src: assetUrl(c.avatar), alt: c.name, loading: 'eager' } }), PC.h('div', { class: 'pc-contrib-main' }, nameLine, PC.h('div', { class: 'pc-contrib-desc', text: c.desc }))));
+        }
+        const contribSec = PC.h('section', { class: 'pc-about-sec' }, PC.h('h3', { class: 'pc-about-h', text: '贡献者' }), contribList);
+        const card = PC.h('div', { class: 'pc-about-card' }, linkSec, dataSec, contribSec);
+        PC.append(wrap, [hero, card]);
         return wrap;
     }
     PC.AboutPage = AboutPage;
@@ -2035,9 +2103,43 @@ var PC;
         const box = PC.h('div', {});
         let cfg = {};
         let keyEditing = false;
+        let edits = {};
+        let saving = 0;
+        function flush() {
+            clearTimeout(saving);
+            saving = 0;
+            const next = edits;
+            edits = {};
+            if (Object.keys(next).length)
+                patch(next);
+        }
+        function edit(value) {
+            edits = { ...edits, ...value };
+            clearTimeout(saving);
+            saving = window.setTimeout(flush, 260);
+        }
+        PC.onLeave(flush);
+        const sourceNote = PC.h('div', { class: 'pc-hint' });
+        function syncSource() {
+            const peer = PC.Host.linkStatus();
+            const preferPeer = cfg.preferPeer !== false;
+            for (const btn of box.querySelectorAll('#aiSrcSeg .seg-btn')) {
+                const on = btn.getAttribute('data-src') === (preferPeer ? 'peer' : 'self');
+                btn.classList.toggle('on', on);
+                btn.setAttribute('aria-pressed', String(on));
+            }
+            sourceNote.textContent = !preferPeer ? '只读取当前页面的正文。'
+                : peer?.ready && peer.actions?.includes('post.context') && peer.permissions?.readPost !== false
+                    ? '已连接 PickScribe。优先读取 Markdown，读取失败时使用当前页面。'
+                    : 'PickScribe 暂时无法提供正文，将直接读取当前页面。';
+        }
+        redrawLink = syncSource;
+        PC.onLeave(() => { redrawLink = undefined; });
         const keyNote = PC.h('div', { class: 'pc-hint' });
         const tail = PC.h('div', {});
         function patch(p) {
+            if (saving)
+                flush();
             cfg = Object.assign({}, cfg, p);
             if (PC.Host.available())
                 PC.Host.setAiCfg(p);
@@ -2048,15 +2150,30 @@ var PC;
             PC.clear(tail);
             const hasKey = !!(cfg.key && String(cfg.key).trim());
             if (hasKey && !keyEditing) {
-                keyNote.textContent = 'Key 已保存（存在本地浏览器里，不上传）。';
-                tail.appendChild(PC.Button({
+                keyNote.textContent = 'Key 已保存在本机，仅用于你配置的接口。';
+                let armedUntil = 0;
+                const clearKey = PC.Button({
+                    label: '清除 Key',
+                    variant: 'ghost',
+                    onClick: () => {
+                        if (Date.now() >= armedUntil) {
+                            armedUntil = Date.now() + 5000;
+                            clearKey.textContent = '确认清除';
+                            window.setTimeout(() => { clearKey.textContent = '清除 Key'; }, 5000);
+                            return;
+                        }
+                        patch({ key: '' });
+                        paintKey();
+                    },
+                });
+                tail.append(PC.Button({
                     label: '换一个 Key',
                     variant: 'ghost',
                     onClick: () => {
                         keyEditing = true;
                         paintKey();
                     },
-                }));
+                }), clearKey);
                 return;
             }
             keyNote.textContent = hasKey ? '粘贴新的 Key 覆盖旧的。' : '没填 Key：角色能点开，但发消息会提示先配置。';
@@ -2160,14 +2277,12 @@ var PC;
                     on: {
                         click: () => {
                             patch({ preferPeer: o.v === 'peer' });
-                            Array.prototype.forEach.call(seg.querySelectorAll('.seg-btn'), (x) => {
-                                x.classList.toggle('on', x.getAttribute('data-src') === o.v);
-                            });
+                            syncSource();
                         },
                     },
                 }));
             }
-            tail.innerHTML = '';
+            PC.clear(tail);
             paintKey();
             const sideSel = PC.Select({
                 options: [
@@ -2188,9 +2303,10 @@ var PC;
                 onChange: (v) => patch({ petMirror: v }),
             });
             PC.append(box, [
-                PC.SettingsGroup('基本', '角色和编辑器辅助都靠这里的总开关。', [
+                PC.SettingsGroup('AI 助手', '聊天与写作共用一个抽屉。用量按本机日期汇总，可按功能或模型查看。', [
+                    PC.FullRow(PC.h('div', { class: 'pc-btn-row' }, PC.Button({ label: '打开助手', variant: 'ghost', onClick: () => PC.Host.openAssistant('chat') }), PC.Button({ label: '查看用量', variant: 'ghost', onClick: () => PC.Host.openAssistant('usage') }))),
                     PC.SettingsRow({ title: '启用 AI 助手', desc: '关掉后角色消失，聊天与总结都停用。', control: enabled }),
-                    PC.SettingsRow({ title: '显示角色', desc: '页面右下角那只猫。', control: petOn }),
+                    PC.SettingsRow({ title: '显示角色', desc: '点击角色打开聊天。隐藏后仍可从这里打开助手。', control: petOn }),
                     PC.SettingsRow({
                         title: '编辑器选区辅助',
                         desc: '在帖子编辑器里选中文字，弹出润色/纠错的浮条。',
@@ -2225,8 +2341,8 @@ var PC;
                     PC.SettingsRow({ title: '方向', desc: '贴哪一边。', control: sideSel }),
                     PC.SettingsRow({ title: '镜像', desc: '贴左边时是否水平翻转。', control: mirrorSel }),
                 ]),
-                PC.SettingsGroup('连接', 'Key 只存在本地，请求直连你填的接口，不经过任何中转。', [
-                    PC.SettingsRow({ title: 'API Key', desc: '填了才会联网；不填就是纯离线面板。', bottom: keyNote, control: [] }),
+                PC.SettingsGroup('连接', 'API Key 保存在本机，随请求发送给你配置的接口。', [
+                    PC.SettingsRow({ title: 'API Key', desc: '请先确认下方的接口地址。', bottom: keyNote, control: [] }),
                     PC.FullRow(tail),
                     PC.SettingsRow({
                         title: '模型',
@@ -2241,11 +2357,11 @@ var PC;
                     }),
                     PC.SettingsRow({
                         title: '自定义模型名',
-                        desc: '例如 qwen-plus、glm-4；填了会盖掉上面的选择。',
+                        desc: '填写后优先使用该模型，例如 qwen-plus。',
                         control: PC.Input({
                             value: cfg.modelCustom || '',
                             placeholder: '留空就用上面的',
-                            onInput: (v) => patch({ modelCustom: v }),
+                            onInput: (v) => edit({ modelCustom: v }),
                         }),
                     }),
                     PC.SettingsRow({
@@ -2254,35 +2370,35 @@ var PC;
                         control: PC.Input({
                             value: cfg.base || '',
                             placeholder: 'https://api.deepseek.com/chat/completions',
-                            onInput: (v) => patch({ base: v }),
+                            onInput: (v) => edit({ base: v }),
                         }),
                     }),
                 ]),
                 PC.SettingsGroup('总结', '进帖子时自动读正文并总结。', [
-                    PC.SettingsRow({ title: '进帖自动总结', desc: '打开帖子时角色会跳一下并开始总结。', control: autosum }),
+                    PC.SettingsRow({ title: '进帖自动总结', desc: '进入帖子后自动总结，可能消耗 token。', control: autosum }),
                     PC.SettingsRow({
                         title: '保存总结',
-                        desc: '开着：同一帖只总结一次；关掉：每次点开都重新总结。',
+                        desc: '自动总结时优先使用本机已保存的结果。',
                         control: sumcache,
                     }),
                     PC.SettingsRow({
                         title: '正文从哪来',
-                        desc: '装 PickScribe 时优先用它的接口读（解析后的 Markdown 更准），读不到再回落读页面。',
+                        bottom: sourceNote,
                         control: seg,
                     }),
                 ]),
-                PC.SettingsGroup('提示词', '留空就用内置的；改动即时生效。', [
+                PC.SettingsGroup('提示词', '留空使用内置提示词，输入后自动保存。', [
                     PC.SettingsRow({ title: '系统提示词', desc: '决定聊天的语气和边界。', control: [] }),
                     PC.FullRow(PC.h('textarea', {
                         class: 'pc-textarea',
                         attrs: { rows: '4', placeholder: '留空 = 内置' },
-                        on: { input: (e) => patch({ systemPrompt: e.target.value }) },
+                        on: { input: (e) => edit({ systemPrompt: e.target.value }) },
                     })),
                     PC.SettingsRow({ title: '总结提示词', desc: '可以用 {content} 占位正文。', control: [] }),
                     PC.FullRow(PC.h('textarea', {
                         class: 'pc-textarea',
                         attrs: { rows: '3', placeholder: '留空 = 内置' },
-                        on: { input: (e) => patch({ sumPrompt: e.target.value }) },
+                        on: { input: (e) => edit({ sumPrompt: e.target.value }) },
                     })),
                     PC.FullRow(PC.h('div', { class: 'pc-btn-row' }, PC.Button({
                         label: '恢复默认提示词',
@@ -2292,9 +2408,9 @@ var PC;
                             paint();
                         },
                     }), PC.Button({
-                        label: '去旧版看完整设置',
+                        label: '清空总结缓存',
                         variant: 'ghost',
-                        onClick: () => PC.Host.openOldPanel('tab-ai'),
+                        onClick: () => PC.Host.call('clearSummaryCache'),
                     }))),
                 ]),
             ]);
@@ -2303,6 +2419,7 @@ var PC;
                 areas[0].value = cfg.systemPrompt || '';
             if (areas[1])
                 areas[1].value = cfg.sumPrompt || '';
+            syncSource();
         }
         function load() {
             PC.Store.get(['pickcat_ai_cfg'], (res) => {
@@ -2313,15 +2430,20 @@ var PC;
         }
         load();
         PC.Store.on(['pickcat_ai_cfg'], (ch) => {
-            if (!ch.pickcat_ai_cfg)
+            cfg = ch.pickcat_ai_cfg || {};
+            syncSource();
+            const root = box.getRootNode();
+            if (!box.isConnected || keyEditing || saving || box.contains(root.activeElement))
                 return;
-            if (keyEditing)
-                return;
-            load();
+            paint();
         });
         return box;
     }
     PC.AiPage = AiPage;
+    /* ---------------- 联动 ---------------- */
+    let redrawLink;
+    function refreshLink() { redrawLink?.(); }
+    PC.refreshLink = refreshLink;
     function LinkPage(ctx) {
         const box = PC.h('div', {});
         const kv = PC.h('div', { class: 'pc-kv' });
@@ -2333,6 +2455,8 @@ var PC;
         function render() {
             PC.clear(kv);
             const ready = !!(st && st.ready);
+            btnWrite.textContent = st?.confirming ? '确认写入' : '写进编辑器';
+            btnSum.disabled = !ready || st?.page !== 'post';
             kv.appendChild(row('PickScribe', ready ? '已连上 v' + ((st && st.version) || '?') : '没检测到'));
             if (ready && st) {
                 const perms = st.permissions || {};
@@ -2341,7 +2465,7 @@ var PC;
                 kv.appendChild(row('写编辑器', perms.writeEditor ? '允许' : '默认关闭'));
                 kv.appendChild(row('用它的 AI 额度', perms.aiQuota ? '允许' : '默认关闭'));
                 kv.appendChild(row('当前页面', st.page || '未知'));
-                note.textContent = '读正文优先走它的接口（解析后的 Markdown 更准），读不到再回落读页面。';
+                note.textContent = st.message || '可在 AI 助手中选择正文来源。';
             }
             else {
                 note.textContent = '装 PickScribe 后刷新页面，它会广播 hello，这边就自动连上。';
@@ -2371,11 +2495,13 @@ var PC;
             st = PC.Host.available() ? (PC.Host.linkStatus() || null) : null;
             render();
         }
-        box.appendChild(PC.SettingsGroup('PickScribe 开放接口', '两个扩展各自独立运行，只通过页面消息通信，不共享账号与输入内容。', [
+        box.appendChild(PC.SettingsGroup('PickScribe 开放接口', '通过页面消息请求 PickScribe 读写正文。写入前会显示内容预览，需要再次确认。', [
             PC.FullRow(kv),
             PC.FullRow(note),
             PC.FullRow(PC.h('div', { class: 'pc-btn-row' }, btnPost, btnRead, btnWrite, btnSum, PC.Button({ label: '重新检测', variant: 'primary', onClick: () => load() }))),
         ]));
+        redrawLink = load;
+        PC.onLeave(() => { redrawLink = undefined; });
         load();
         return box;
     }
@@ -2408,6 +2534,9 @@ var PC;
         }
     };
     const siteIsDark = () => {
+        const host = window.__pickcatHost;
+        if (host?.isDarkMode)
+            return host.isDarkMode();
         const root = document.documentElement;
         const body = document.body;
         /* 站点是显式给了 light/dark 类，就必须以它为准；
@@ -2457,12 +2586,69 @@ var PC;
             },
             set: (patch) => {
                 cfg = PC.normalizeUiCfg(Object.assign({}, cfg, patch));
-                PC.applyTheme(host, cfg, !!o.dark);
+                PC.applyTheme(host, cfg, siteIsDark());
                 saveCfg(cfg);
             },
         };
+        /* 标题栏右侧两个按钮：明暗切换 + 热重载（刷新页面） */
+        const themeBtn = PC.h('button', {
+            class: 'pc-head-btn',
+            attrs: { type: 'button', id: 'pc-head-theme' },
+            on: {
+                click: () => {
+                    const host = window.__pickcatHost;
+                    if (host && typeof host.toggleSiteTheme === 'function') {
+                        try {
+                            host.toggleSiteTheme();
+                        }
+                        catch (e) {
+                            /* 忽略 */
+                        }
+                        setTimeout(paintThemeBtn, 450);
+                        return;
+                    }
+                    /* 本地预览没有主程序：直接翻 <html> 的类 */
+                    const root = document.documentElement;
+                    if (!root)
+                        return;
+                    const dark = root.classList.contains('dark');
+                    root.classList.toggle('dark', !dark);
+                    root.classList.toggle('light', dark);
+                    paintThemeBtn();
+                },
+            },
+        });
+        const paintThemeBtn = () => {
+            const dark = siteIsDark();
+            const label = dark ? '切换到亮色模式' : '切换到暗色模式';
+            themeBtn.setAttribute('title', label);
+            themeBtn.setAttribute('aria-label', label);
+            PC.clear(themeBtn);
+            themeBtn.appendChild(PC.icon(dark ? 'sun' : 'moon', 18));
+        };
+        paintThemeBtn();
+        const reloadBtn = PC.h('button', {
+            class: 'pc-head-btn',
+            attrs: {
+                type: 'button',
+                id: 'pc-head-reload',
+                title: '热重载：刷新当前页面，让扩展改动生效',
+                'aria-label': '热重载',
+            },
+            on: {
+                click: () => {
+                    try {
+                        location.reload();
+                    }
+                    catch (e) {
+                        /* 忽略 */
+                    }
+                },
+            },
+        }, PC.icon('reload', 18));
         const shell = PC.Shell({
             title: 'PICKCAT Plus 设置',
+            headButtons: [themeBtn, reloadBtn],
             tabs: [
                 { id: 'sitetheme', label: '站点定制', icon: 'site' },
                 { id: 'typing', label: '输入增强', icon: 'typing' },
@@ -2483,32 +2669,49 @@ var PC;
                 })),
             },
             onClose: () => {
+                dispose();
                 if (o.onClose)
                     o.onClose();
             },
-            actions: [
-                { id: 'theme', label: '明暗', icon: 'moon' },
-                { id: 'top', label: '回到顶部', icon: 'up' },
-                { id: 'close', label: '关闭', icon: 'close' },
-            ],
-            onAction: (id) => {
-                if (id === 'theme')
-                    PC.Host.toggleSiteTheme();
-                else if (id === 'top')
-                    shell.body.scrollTop = 0;
-                else if (id === 'close')
-                    shell.close();
-            },
         });
         shellHost.appendChild(shell.el);
-        (document.body || document.documentElement).appendChild(host);
+        const parent = document.body || document.documentElement;
+        if (parent)
+            parent.appendChild(host);
         PC.applyTheme(host, cfg, !!o.dark);
-        /* 站点自己切了明暗（或者我们的月亮球切了）时，面板要跟着变，不能停在打开时那一套 */
-        try {
-            const mo = new MutationObserver(() => PC.applyTheme(host, cfg, siteIsDark()));
-            mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+        let frame = 0;
+        const sync = () => {
+            if (!frame)
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    if (host.isConnected)
+                        PC.applyTheme(host, cfg, siteIsDark());
+                    paintThemeBtn();
+                });
+        };
+        const observer = new MutationObserver(sync);
+        for (const el of [document.documentElement, document.body]) {
+            if (el)
+                observer.observe(el, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-mode'] });
         }
-        catch (e) { /* 无所谓 */ }
+        const system = window.matchMedia('(prefers-color-scheme: dark)');
+        system.addEventListener('change', sync);
+        // 面板整个存活期间都接收重置，避免下一次调整滑杆时把旧主题又写回去。
+        const onCfg = (changes, area) => {
+            if (area !== 'local' || !changes[CFG_KEY])
+                return;
+            cfg = PC.normalizeUiCfg(changes[CFG_KEY].newValue);
+            sync();
+        };
+        if (hasChrome())
+            chrome.storage.onChanged.addListener(onCfg);
+        const dispose = () => {
+            if (hasChrome())
+                chrome.storage.onChanged.removeListener(onCfg);
+            observer.disconnect();
+            system.removeEventListener('change', sync);
+            cancelAnimationFrame(frame);
+        };
         return {
             open: shell.open,
             close: shell.close,
@@ -2523,15 +2726,24 @@ var PC;
     PC.mount = mount;
     /** 本地预览入口。 */
     function mountPreview() {
-        const panel = mount({ version: '3.0.0', channel: 'preview' });
+        const panel = mount({ version: '2.99.3', channel: 'beta' });
         panel.open();
         return panel;
     }
     PC.mountPreview = mountPreview;
     let livePanel = null;
+    let opening = 0;
     /** 扩展内打开：读存储里的外观配置，明暗跟随站点。 */
     function openPanel(tabId) {
+        if (livePanel?.isOpen()) {
+            if (tabId)
+                livePanel.go(tabId);
+            return;
+        }
+        const ticket = ++opening;
         PC.readCfg((cfg) => {
+            if (ticket !== opening)
+                return;
             const info = versionInfo();
             const panel = mount({
                 dark: siteIsDark(),
@@ -2547,7 +2759,8 @@ var PC;
     }
     PC.openPanel = openPanel;
     function closePanel() {
-        if (livePanel)
+        opening++;
+        if (livePanel?.isOpen())
             livePanel.close();
     }
     PC.closePanel = closePanel;
